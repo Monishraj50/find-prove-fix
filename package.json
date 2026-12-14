@@ -1,0 +1,17 @@
+{
+  "name": "qa-tester",
+  "version": "0.1.0",
+  "description": "Automated website QA: crawl a site and test every page, then produce a report",
+  "main": "src/runner.js",
+  "bin": { "qa-test": "cli.js" },
+  "scripts": {
+    "start": "node server.js",
+    "test-site": "node cli.js",
+    "demo": "node demo-site/serve.js"
+  },
+  "dependencies": {
+    "axe-core": "^4.10.0",
+    "express": "^4.21.0",
+    "playwright": "*"
+  }
+}
