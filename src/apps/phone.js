@@ -244,7 +244,7 @@ async function runOnPhone(app, phone, t) {
     // ---- every screen ----
     if (on('clicking') || on('accessibility') || on('forms')) {
       const walk = await explore();
-      const taps = [...known.values()].reduce((n, s) => n + s.page.actions.filter((a) => !/skipped/.test(a.result)).length, 0);
+      const taps = [...known.values()].reduce((n, s) => n + s.page.actions.filter((a) => !/skipped|hidden/.test(a.result)).length, 0);
       if (walk.blank) {
         if (on('accessibility')) add('accessibility', 'major', 'Screen readers find nothing in this app', 'Android knows no text and no button on its screens.', 'Describe texts and buttons for TalkBack. Apps that draw everything themselves, such as games, need extra code for this.');
         if (on('clicking')) none('clicking', 'The app draws its screens itself, as games do, and does not tell Android about its buttons. Only random use can try it');
@@ -292,7 +292,7 @@ async function runOnPhone(app, phone, t) {
     const begin = Date.now(), long = 60000 * (t.minutes || 15 * Math.min(Math.max(pace, 1), 2)), most = { taps: 400, screens: t.screens || 40 }, asked = new Set(), blame = ['clicking', 'forms', 'accessibility'].find(on);
     // Three rows of a list that lead to the same screen are enough. Rows that lead to different screens are all tried.
     const left = (x) => x.todo.filter(({ kind }) => { const l = x.leads[kind]; return !(l?.length >= 3 && new Set(l).size === 1 && l[0] !== x.sign); });
-    let taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null, last = null, stay = null; // stay: it only scrolled, so it is still the same screen
+    let secret = false, taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null, last = null, stay = null; // stay: it only scrolled, so it is still the same screen
     const scrolled = new Map();
     while (taps < most.taps && stuck < 10 && blind < 3 && Date.now() - begin < long) {
       log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * Math.max(taps / most.taps, (Date.now() - begin) / long));
@@ -381,7 +381,10 @@ async function runOnPhone(app, phone, t) {
       }
       const before = print(ui), button = on('clicking') && /Button|Image/.test(target.type), was = button || last?.before !== before ? await picture() : last.was;
       last = { before, was };
-      if (!visible(was, target.box, size)) { s.hidden.set(next.id, next.label); ready = ui; continue; }
+      // Banking apps, for example, forbid pictures of their screens. Then nothing at all can be seen, and the picture says nothing about this control.
+      const words = ui.filter((n) => n.pkg === app.pkg && !n.inside.length && (n.text || n.desc) && n.box[1] > size[1] * 0.06); // below the bar with the clock
+      if (was && words.length && !words.some((n) => visible(was, n.box, size))) secret = true;
+      else if (!visible(was, target.box, size)) { s.hidden.set(next.id, next.label); ready = ui; continue; }
       s.done.add(next.id);
       taps++;
       stuck = s.visits = 0;
@@ -415,12 +418,12 @@ async function runOnPhone(app, phone, t) {
       }
       ready = after;
       s.page.actions = s.page.actions.filter((a) => a.label !== next.label || a.result !== 'asks for a permission'); // it was tapped again to allow what was refused before
-      s.page.actions.push({ label: next.label, result: same() ? 'no reaction' : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
-      if (button && same()) add('clicking', 'minor', 'Button shows no reaction', `"${next.label}" was tapped twice, and nothing changed on the screen`, 'Connect it to an action, or show that something happened.', s.page);
+      s.page.actions.push({ label: next.label, result: same() ? (secret ? 'unclear without pictures' : 'no reaction') : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
+      if (button && same() && !secret) add('clicking', 'minor', 'Button shows no reaction', `"${next.label}" was tapped twice, and nothing changed on the screen`, 'Connect it to an action, or show that something happened.', s.page);
     }
     for (const s of known.values()) for (const [n, label] of s.hidden) if (![...known.values()].some((x) => x.done.has(n) || x.todo.some((y) => y.id === n))) s.page.actions.push({ label, result: 'hidden behind something else' });
     const over = Date.now() - begin >= long, rest = [...known.values()].reduce((n, s) => n + left(s).length, 0);
-    return { blank: known.size > 0 && [...known.values()].every((s) => s.blank), rest: over ? `. The ${Math.round(long / 60000)} minutes were over before everything was tried` : rest ? `. ${rest} more could not be reached again` : '' };
+    return { blank: known.size > 0 && [...known.values()].every((s) => s.blank), rest: `${over ? `. The ${Math.round(long / 60000)} minutes were over before everything was tried` : rest ? `. ${rest} more could not be reached again` : ''}${secret ? '. The app forbids pictures of its screens, so they are empty in this report' : ''}` };
   }
 
   /** Scrolls quickly down and up again. Android counts the pictures that came too late. */
@@ -680,10 +683,11 @@ async function installFiles(file, app, phone) {
   return out;
 }
 
+const read = new WeakMap(), image = (png) => read.get(png) || (read.set(png, PNG.sync.read(png)), read.get(png)); // each picture is unpacked only once
 /** Is there anything to see at this place? Android also lists controls that are hidden behind a panel. size: that of the screen, held upright. */
 function visible(png, box, size) {
   if (!png) return true;
-  const { width, height, data } = PNG.sync.read(png), scale = width / (width < height === size[0] < size[1] ? size[0] : size[1]);
+  const { width, height, data } = image(png), scale = width / (width < height === size[0] < size[1] ? size[0] : size[1]);
   const [a, b, c, d] = box.map((v, i) => Math.max(0, Math.min(i % 2 ? height : width, Math.round(v * scale)))), first = (Math.floor((b + d) / 2) * width + Math.floor((a + c) / 2)) * 4;
   const other = (x, y) => { const i = (y * width + x) * 4; return Math.max(Math.abs(data[i] - data[first]), Math.abs(data[i + 1] - data[first + 1]), Math.abs(data[i + 2] - data[first + 2])) > 12; };
   for (let y = b; y < d; y++) for (let x = a; x < c; x++) if (other(x, y)) return true;
@@ -697,7 +701,7 @@ function visible(png, box, size) {
 /** Two pictures of the screen differ if more than a blinking cursor changed. The top is left out, because the clock is there. */
 function different(a, b) {
   if (!a || !b) return false;
-  const [x, y] = [a, b].map((file) => PNG.sync.read(file)), dots = (p) => new Uint32Array(new Uint8Array(p.data).buffer), [p, q] = [dots(x), dots(y)];
+  const [x, y] = [a, b].map(image), dots = (p) => new Uint32Array(new Uint8Array(p.data).buffer), [p, q] = [dots(x), dots(y)];
   if (x.width !== y.width || x.height !== y.height) return true;
   let n = 0;
   for (let i = Math.round(x.height * 0.06) * x.width; i < p.length; i++) if (p[i] !== q[i]) n++;

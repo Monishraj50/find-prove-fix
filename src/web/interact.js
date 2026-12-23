@@ -14,9 +14,11 @@ const listControls = (selector) => {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e);
     const label = ((e.tagName !== 'SELECT' && e.innerText) || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || (e.tagName === 'INPUT' ? e.value : '') || e.title || e.querySelector('img')?.alt || '').trim().replace(/\s+/g, ' ').slice(0, 50);
     const kind = e.tagName === 'SELECT' ? 'select' : e.form && /^(submit|image)$/.test(e.type) ? 'submit' : 'click';
-    const id = [e.tagName, e.type, label, e.closest('header,nav,footer') ? 'frame' : 'main'].join('|');
+    // Buttons without a name are told apart by their code and their picture.
+    const code = label ? '' : e.id ? `#${e.id}` : e.classList.length ? `.${[...e.classList].slice(0, 3).join('.')}` : '', icon = label ? '' : e.querySelector('use')?.getAttribute('href') || e.querySelector('path')?.getAttribute('d')?.slice(0, 40) || e.querySelector('img')?.getAttribute('src')?.slice(-40) || e.querySelector('i,span')?.className || '';
+    const id = [e.tagName, e.type, label || code + icon, e.closest('header,nav,footer') ? 'frame' : 'main'].join('|');
     count[id] = (count[id] || 0) + 1;
-    return { index, id, nth: count[id], label, kind, options: e.options?.length, area: e.closest('header,nav,footer') ? 'frame' : 'main', use: r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && (!e.checkVisibility || e.checkVisibility()) && !e.disabled && e.getAttribute('aria-disabled') !== 'true' };
+    return { index, id, nth: count[id], label, code, kind, options: e.options?.length, area: e.closest('header,nav,footer') ? 'frame' : 'main', use: r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && (!e.checkVisibility || e.checkVisibility()) && !e.disabled && e.getAttribute('aria-disabled') !== 'true' };
   }).filter((c) => c.use);
 };
 
@@ -52,12 +54,12 @@ async function explore({ ctx, blocked }, p, tried, max = 15) {
     }
     let changed = false;
     for (const c of todo) {
-      const label = c.label || '(no label)', note = (result) => actions.push({ label, result });
+      const label = c.label || `(no label${c.code ? `, ${c.code}` : ''})`, note = (result) => actions.push({ label, result });
       if (RISKY_LABEL.test(c.label)) { note('skipped, could change something'); continue; }
       if (c.kind === 'submit') { note('checked under Forms'); continue; }
       if (changed) await openPage(); // one click must not influence the next
       changed = false;
-      const now = (await page.evaluate(listControls, CONTROLS)).find((x) => x.id === c.id && x.nth === c.nth);
+      const list = await page.evaluate(listControls, CONTROLS), now = list.find((x) => x.id === c.id && x.nth === c.nth) || (!c.label && list.find((x) => x.index === c.index && !x.label));
       if (!now) continue;
       const el = page.locator(CONTROLS).nth(now.index), before = await state(now.index), writes = blocked(page);
       seen.reset();

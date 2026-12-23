@@ -116,6 +116,11 @@ test('controls without a name, or with the same name, are told apart', () => {
   const row = (text, y) => `<node text="${text}" class="android.widget.TextView" bounds="[10,${y}][200,${y + 40}]" /><node text="" class="android.widget.Switch" clickable="true" checkable="true" bounds="[260,${y}][340,${y + 40}]" />`;
   assert.deepEqual(readScreen(`<node class="android.widget.FrameLayout" bounds="[0,0][360,720]">${row('News', 100)}${row('Sound', 160)}</node>`).filter((n) => n.tap).map(called), ['Switch (next to "News")', 'Switch (next to "Sound")']);
 });
+test('an app that forbids pictures of its screens is still tested completely', async () => {
+  const r = await phone('clean', { mode: 'secret', only: ['clicking'] }), way = (x) => x.pages.slice(1).flatMap((p) => p.actions.map((a) => `${a.label}: ${a.result}`));
+  assert.match(r.methods.find((m) => m.id === 'clicking').note, /forbids pictures of its screens/);
+  assert.ok(way(r).length > 5); assert.ok(!way(r).some((x) => /hidden|no reaction/.test(x)), way(r).join('; '));
+});
 test('a control counts only if there is something to see at its place', () => {
   const at = (paint, box, size = [100, 200]) => { const png = new PNG({ width: 200, height: 400 }); for (let y = 0; y < 400; y++) for (let x = 0; x < 200; x++) png.data.set([...paint(x, y), 255], (y * 200 + x) * 4); return visible(PNG.sync.write(png), box, size); }; // the picture has twice as many dots
   const white = [255, 255, 255], red = [255, 0, 0], inside = (x, y, [a, b, c, d]) => x >= a * 2 && y >= b * 2 && x < c * 2 && y < d * 2, box = [60, 20, 84, 44];
