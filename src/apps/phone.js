@@ -22,7 +22,8 @@ const INSTALL = {
 };
 
 // Websites are guarded: nothing that changes data gets through. An app is not, so more labels are left alone.
-const risky = (label) => RISKY_LABEL.test(label) || /\b(sign ?up|register|create (an |my )?account|subscribe|post|share|invite|call|upload|install|update|reset)\b/i.test(label);
+/** Nothing on a phone stops what a button does, so more words count here. "Cancel" alone only closes a window. */
+const risky = (label) => !/^cancel$/i.test(label.trim()) && (RISKY_LABEL.test(label) || /\b(sign ?up|register|create (an |my )?account|subscribe|post|share|invite|call|upload|install|update|reset|clear|empty|archive|block|leave|follow|unfollow|upgrade)\b|registrier|registrar|inscri|регистр|注册|註冊|登録|가입/i.test(label));
 /** What nobody expects in a field. The longest comes last, because clearing it would take too long. */
 const ODD = [['leaving the fields empty', ''], ['typing signs into the fields', '\'"<b>&;%$\\{}'], ['typing a far too large number into the fields', '-99999999999999999999.5'], ['typing a very long text into the fields', 'Averylongtext.'.repeat(32)]]; // no spaces: outside of a field, a space presses a button
 
@@ -38,7 +39,7 @@ async function runOnPhone(app, phone, t) {
   let doing = 'starting', pace = quick, shots = 0, typedSecret = false, leaked = false, frozen = null, life = 0, loggedIn = false;
   const settle = (ms = 700) => wait(ms * pace), key = (k) => sh(`input keyevent ${k}`);
   /** Escape closes the keyboard. Without an open keyboard, many Android versions take it as "back" and leave the screen. */
-  const hideKeyboard = () => sh("dumpsys input_method | grep -q 'mInputShown=true' && input keyevent 111");
+  const hideKeyboard = () => sh("dumpsys input_method | grep -q 'mInputShown=true' && input keyevent 111 && echo hidden");
 
   if (app.bundle) return noneOf('An App Bundle cannot be installed directly. Test an APK that was made from it');
   if (/^package:/m.test(await sh(`pm path ${quote(app.pkg)}`))) {
@@ -131,15 +132,16 @@ async function runOnPhone(app, phone, t) {
     if (offline) await connect(true).catch(() => {});
     if (weak) await slow(false).catch(() => {});
     if (saving) await saver(false).catch(() => {});
-    await sh(`cmd statusbar send-disable-flag none; rm -f ${READER}`).catch(() => {});
+    await sh(`cmd statusbar send-disable-flag none; rm -f ${READER} /data/local/tmp/oat/*/qa-reader.*; rmdir /data/local/tmp/oat/* /data/local/tmp/oat 2>/dev/null`).catch(() => {}); // Android makes a faster copy of the reader there
     if (installed) await raw(['uninstall', app.pkg], { timeout: 120000 }).catch(() => {});
   };
 
   /** Shows a screen for the first time: takes a picture, checks it, and lists what can be tapped. */
   const remember = async (ui, name, sign) => {
     const up = (n, test) => { for (let x = n.parent; x; x = x.parent) if (test(x)) return true; return false; }, menu = ui.find((n) => /(List|Grid)View$/.test(n.type) && n.box[2] - n.box[0] < size[0] * 0.9);
-    const title = ui.find((n) => n.text && !n.field && !n.tap && (/title/i.test(n.id) || up(n, (x) => /toolbar|action_?bar/i.test(x.id))) && !up(n, (x) => x.tap)), many = [...known.values()].filter((s) => s.name === name).length;
-    const s = { name, page: { url: many ? `${name} (${many + 1})` : name, title: title ? title.text : menu ? `Menu: ${menu.inside.map(spoken).filter(Boolean).slice(0, 4).join(', ')}` : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), hidden: new Map(), todo: [], rows: {}, leads: {}, scrolls: 0 };
+    const words = ui.filter((n) => (n.text || n.desc) && !n.field && !n.tap && !up(n, (x) => x.tap)), bar = (n) => up(n, (x) => /toolbar|action_?bar/i.test(x.id)); // a heading says more than the bar, which often only names the app
+    const title = words.find((n) => /title/i.test(n.id) && !bar(n)) || words.find(bar) || (!menu && words.find((n) => n.box[1] < size[1] * 0.25)), many = [...known.values()].filter((s) => s.name === name).length;
+    const s = { name, page: { url: many ? `${name} (${many + 1})` : name, title: title ? spoken(title) : menu ? `Menu: ${menu.inside.map(spoken).filter(Boolean).slice(0, 4).join(', ')}` : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), hidden: new Map(), todo: [], rows: {}, leads: {}, scrolls: 0 };
     known.set(sign, s);
     pages.push(s.page);
     const file = await shot(`screen-${++shots}`);
@@ -160,7 +162,7 @@ async function runOnPhone(app, phone, t) {
       // Rows of a list share their id. Many modern apps have no ids at all: there, rows are equally wide neighbours in a list.
       const kind = n.id ? `${n.type}#${n.id}` : n.parent?.scrolls && n.parent.inside.filter((x) => x.type === n.type && x.box[0] === n.box[0] && x.box[2] === n.box[2]).length >= 3 ? `${n.type} in a list` : id(n);
       s.rows[kind] = (s.rows[kind] || 0) + 1;
-      if (s.rows[kind] <= 12) s.todo.push({ id: id(n), kind, label: called(n) });
+      if (s.rows[kind] <= 12) s.todo.push({ id: id(n), kind, label: called(n), low: s.scrolls });
     }
   };
   const fillFields = async (ui) => {
@@ -287,8 +289,9 @@ async function runOnPhone(app, phone, t) {
     const begin = Date.now(), long = 60000 * (t.minutes || 15 * Math.min(Math.max(pace, 1), 2)), most = { taps: 400, screens: t.screens || 40 }, asked = new Set(), blame = ['clicking', 'forms', 'accessibility'].find(on);
     // Three rows of a list that lead to the same screen are enough. Rows that lead to different screens are all tried.
     const left = (x) => x.todo.filter(({ kind }) => { const l = x.leads[kind]; return !(l?.length >= 3 && new Set(l).size === 1 && l[0] !== x.sign); });
-    let taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null, last = null;
-    while (taps < most.taps && stuck < 6 && blind < 3 && Date.now() - begin < long) {
+    let taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null, last = null, stay = null; // stay: it only scrolled, so it is still the same screen
+    const scrolled = new Map();
+    while (taps < most.taps && stuck < 10 && blind < 3 && Date.now() - begin < long) {
       log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * Math.max(taps / most.taps, (Date.now() - begin) / long));
       let ui = ready || await look(); // what was seen after the last tap is good enough for the next one
       ready = null;
@@ -317,11 +320,14 @@ async function runOnPhone(app, phone, t) {
       const blank = !ui.some((n) => n.pkg === app.pkg && (n.tap || n.field || n.text || n.desc));
       if (blank && empty++ < 4) { await settle(2000); continue; } // still loading?
       empty = 0;
-      const name = await activity(), sign = `${name}\n${[...new Set(ui.filter((n) => n.pkg === app.pkg).map((n) => `${n.type}#${n.id}`))].sort().join()}\n${ui.some((n) => n.id) ? '' : ui.map((n) => n.text).filter(Boolean).slice(0, 4)}`;
-      let s = known.get(sign);
+      if (ui.some((n) => n.field && n.focused) && /hidden/.test(await hideKeyboard())) { await settle(); ui = (await look()) || ui; } // a keyboard lies over the lower buttons
+      const name = await activity(), sign = signature(name, ui.filter((n) => n.pkg === app.pkg));
+      let s = stay || known.get(sign) || scrolled.get(sign);
+      if (stay && !known.has(sign)) scrolled.set(sign, stay);
+      stay = null;
       const came = from;
       from = null;
-      if (came) (came.s.leads[came.kind] ||= []).push(sign);
+      if (came) (came.s.leads[came.kind] ||= []).push(s ? s.sign : sign);
       if (!s) {
         if (known.size >= most.screens) { stuck++; await key(4); await settle(); continue; }
         s = Object.assign(await remember(ui, name, sign), { sign, via: came, visits: 0, blank });
@@ -336,14 +342,20 @@ async function runOnPhone(app, phone, t) {
       }
       s.todo = left(s);
       const next = s.todo.shift(), target = next && ui.find((n) => id(n) === next.id);
-      if (next && !(target && free(target))) { s.done.add(next.id); continue; }
+      const down = async () => { await sh(`input swipe ${size[0] / 2 | 0} ${size[1] * 0.75 | 0} ${size[0] / 2 | 0} ${size[1] * 0.3 | 0} 300`); await settle(); };
+      if (next && !target) { // it is further down, and the screen starts at the top again
+        if (next.low && !next.sought) { next.sought = true; s.todo.unshift(next); for (let i = 0; i < next.low; i++) await down(); stay = s; } else s.done.add(next.id);
+        continue;
+      }
+      if (next && !free(target)) { s.hidden.set(next.id, next.label); ready = ui; continue; }
       if (!next) {
-        if (s.scrolls < 2 && ui.some((n) => n.scrolls)) { // look further down before leaving
+        if (s.scrolls < 8 && !s.bottom && ui.some((n) => n.scrolls)) { // look further down before leaving
           if (!s.scrolls++ && on('speed') && !lame() && moves.length < 3) await smooth(s);
-          await sh(`input swipe ${size[0] / 2 | 0} ${size[1] * 0.75 | 0} ${size[0] / 2 | 0} ${size[1] * 0.3 | 0} 300`);
-          await settle();
+          await down();
           const more = await look();
           if (more && more[0].pkg === app.pkg) list(s, more);
+          s.bottom = !more || print(more) === print(ui) || (s.scrolls >= 3 && !s.todo.length); // the end, or only more of the same
+          if (more && more[0].pkg === app.pkg) { ready = more; stay = s; }
           continue;
         }
         if (on('forms') && !s.odd && oddScreens < 6 && ui.some((n) => n.field && n.enabled)) { s.odd = true; oddScreens++; await oddInput(s); continue; }
@@ -682,6 +694,11 @@ function different(a, b) {
   for (let i = Math.round(x.height * 0.06) * x.width; i < p.length; i++) if (p[i] !== q[i]) n++;
   return n > p.length * 0.0005;
 }
+/** What makes a screen this screen and not another one. Apps made with Flutter, Compose or web pages do not name their parts, so there the first words count. */
+function signature(name, ui) {
+  const parts = [...new Set(ui.map((n) => `${n.type}#${n.id}`))].sort(), named = new Set(ui.map((n) => n.id).filter((x) => x && !/^(content|decor_content_parent|action_bar\w*|\w*stub|\w+BarBackground)$/.test(x)));
+  return [name, parts, ui.find((n) => n.type === 'WebView')?.text, named.size < 3 ? ui.map((n) => n.text || n.desc).filter((x) => x && !/\d/.test(x)).slice(0, 5) : ''].join('\n');
+}
 /** Texts that are missing or cut off with large letters. Android gives only the visible part of a text, so a cut text ends exactly where an area ends that did not grow with it. */
 function tooLarge(before, now) {
   const areas = (n) => { const l = []; for (let a = n.parent; a; a = a.parent) { const margin = Math.min(...a.inside.map((x) => x.box[1])) - a.box[1]; l.push({ height: a.box[3] - a.box[1], full: n.box[3] >= a.box[3] || Math.abs(a.box[3] - margin - n.box[3]) <= 1 }); } return l; };
@@ -733,4 +750,4 @@ function checkScreen(ui, density, [width, height]) {
   return out;
 }
 
-module.exports = { runOnPhone, pickPhone, checkScreen, underBars, tooLarge, different, visible };
+module.exports = { runOnPhone, pickPhone, checkScreen, underBars, tooLarge, different, visible, signature, risky };

@@ -8,12 +8,13 @@ testing it covers, what is missing, and what is worth building next. The researc
 
 **Done** means that the test exists, finds a planted mistake and stays silent on a clean example.
 **Emulator** means the same, checked on the real Android 8, 11 and 16 in Google's emulator, which is a phone inside the
-computer. These tests still have to prove themselves on phones in the hand.
+computer. It was done with the shop app of this project and with free apps made in different ways: classic Android, Compose,
+Flutter and web pages inside an app. These tests still have to prove themselves on phones in the hand.
 
 | Kind of testing | Websites | Android apps | iPhone apps |
 |---|---|---|---|
 | Functional and smoke | Done | Emulator | Needs a Mac |
-| Clicking through every screen | Done, reads only | Emulator | Needs a Mac |
+| Clicking through every screen, also behind a login | Done, reads only | Emulator | Needs a Mac |
 | User journeys, start to end | Done, with video | Emulator, with video | Needs a Mac |
 | Forms and wrong input | Done | Emulator | Needs a Mac |
 | Random use (monkey) | Done | Emulator | Needs a Mac |

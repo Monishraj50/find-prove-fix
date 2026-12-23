@@ -90,7 +90,7 @@ function readScreen(xml) {
     if (m[0] === '</node>') { open.pop(); continue; }
     const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map(([, k, v, w]) => [k, plain(v ?? w)])), yes = (k) => a[k] === 'true';
     const n = { text: (a.text || '').trim(), desc: (a['content-desc'] || '').trim(), hint: (a.hint || '').trim(), id: (a['resource-id'] || '').split('/').pop(), type: (a.class || '').split('.').pop(), pkg: a.package || '', box: (a.bounds?.match(/-?\d+/g) || [0, 0, 0, 0]).map(Number),
-      tap: yes('clickable'), checkable: yes('checkable'), checked: yes('checked'), selected: yes('selected'), enabled: a.enabled !== 'false', scrolls: yes('scrollable'), password: yes('password'), layer: Number(a['drawing-order']) || 0, inside: [], parent: open.at(-1) };
+      tap: yes('clickable'), checkable: yes('checkable'), checked: yes('checked'), selected: yes('selected'), focused: yes('focused'), enabled: a.enabled !== 'false', scrolls: yes('scrollable'), password: yes('password'), layer: Number(a['drawing-order']) || 0, inside: [], parent: open.at(-1) };
     if (m[2] && /^(status|navigation)BarBackground$/.test(n.id)) continue; // coloured areas of the phone itself, which come and go
     n.field = /EditText$|AutoComplete/.test(n.type);
     n.maybeHint = n.field && a.hint === undefined && !!n.text; // older Android versions show a hint like typed text

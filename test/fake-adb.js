@@ -4,6 +4,7 @@
 // The mode "old" behaves like a slow phone with Android 8, as seen on the real system in Google's emulator.
 const fs = require('fs');
 const zlib = require('zlib');
+if (/ screenrecord /.test(process.argv.join(' '))) process.exit(); // it runs beside the other commands, so it must not touch the memory file
 const PKG = 'com.demo.shop', file = process.env.FAKE_PHONE, bad = process.env.FAKE_APP === 'buggy', mode = process.env.FAKE_MODE || '', old = mode === 'old';
 const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { log: [], set: { 'system accelerometer_rotation': '1', 'system font_scale': '1.0' }, night: 'no', leaked: 1, t: 0, history: [] };
 const out = (t) => process.stdout.write(t), line = (t) => out(`${t}\n`);
@@ -13,7 +14,7 @@ s.history.push(user.join(' '));
 const stamp = () => { s.t += 1; return `12-23 10:${String(10 + Math.floor(s.t / 60)).padStart(2, '0')}:${String(s.t % 60).padStart(2, '0')}.000`; };
 const crash = (error, message, place) => { const t = stamp(), p = `${t}  4321  4321 E AndroidRuntime: `; s.log.push(`${p}FATAL EXCEPTION: main`, `${p}Process: ${PKG}, PID: 4321`, `${p}java.lang.RuntimeException: Unable to do it`, `${p}\tat android.app.ActivityThread.main(ActivityThread.java:8000)`, `${p}Caused by: ${error}: ${message}`, `${p}\tat android.os.Looper.loop(Looper.java:1)`, `${p}\tat ${PKG}.${place}`); s.running = false; s.app = null; };
 const open = (screen) => { s.scroll = 0; s.stack = [...(s.stack || []), screen]; };
-const start = () => { if (!s.running) { s.running = true; s.stack = ['Main']; s.fields = {}; } s.app = PKG; };
+const start = () => { if (!s.running) { s.running = true; s.stack = ['Main']; s.fields = {}; if (!bad && !old) { s.keyboard = true; s.focus = 'email'; } } s.app = PKG; }; // the keyboard opens by itself, as in many apps
 const wide = () => s.set['system user_rotation'] === '1';
 
 // ---- the app: [type, id, text, description, box in dp, more] ----
@@ -42,7 +43,7 @@ function screen() {
 const rows = (n) => (n[5]?.rows || []).map((t, i) => ['LinearLayout', '', t, '', [n[4][0], n[4][1] + i * 50, n[4][2], n[4][1] + i * 50 + 48]]);
 const xml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function dump() {
-  const node = ([type, id, text, desc, b, m = {}], pkg, inner = '') => `<node index="0" text=${text.includes('"') ? `'${xml(text).replace(/&quot;/g, '"').replace(/'/g, '&apos;')}'` : `"${xml(text)}"`} resource-id="${pkg}:id/${id}" class="android.widget.${type}" package="${pkg}" content-desc="${xml(desc)}" checkable="${!!m.check}" checked="${!!m.checked}" clickable="${!!m.tap}" enabled="true" focusable="true" focused="false" scrollable="${!!m.scroll}" long-clickable="false" password="${!!m.password}" selected="false"${m.hint && !old ? ` hint="${m.hint}"` : ''} bounds="[${b[0] * 3},${b[1] * 3}][${b[2] * 3},${b[3] * 3}]"${inner ? `>${inner}</node>` : ' />'}`;
+  const node = ([type, id, text, desc, b, m = {}], pkg, inner = '') => `<node index="0" text=${text.includes('"') ? `'${xml(text).replace(/&quot;/g, '"').replace(/'/g, '&apos;')}'` : `"${xml(text)}"`} resource-id="${pkg}:id/${id}" class="android.widget.${type}" package="${pkg}" content-desc="${xml(desc)}" checkable="${!!m.check}" checked="${!!m.checked}" clickable="${!!m.tap}" enabled="true" focusable="true" focused="${!!id && s.focus === id}" scrollable="${!!m.scroll}" long-clickable="false" password="${!!m.password}" selected="false"${m.hint && !old ? ` hint="${m.hint}"` : ''} bounds="[${b[0] * 3},${b[1] * 3}][${b[2] * 3},${b[3] * 3}]"${inner ? `>${inner}</node>` : ' />'}`;
   if (s.window) return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">${node(['FrameLayout', 'content', '', '', [0, 200, 360, 500]], 'android', [['TextView', 'alertTitle', "System UI isn't responding", '', [40, 210, 320, 260]], ['Button', 'aerr_close', 'Close app', '', [40, 300, 320, 370], { tap: 1 }], ['Button', 'aerr_wait', 'Wait', '', [40, 430, 320, 490], { tap: 1 }]].map((n) => node(n, 'android')).join(''))}</hierarchy>`;
   const pkg = s.ask ? 'com.google.android.permissioncontroller' : s.app || 'com.android.launcher3';
   const list = pkg === 'com.android.launcher3' ? [['TextView', 'icon', 'Shop', '', [10, 10, 90, 90], { tap: 1 }]] : screen();
@@ -51,6 +52,7 @@ function dump() {
 function tap(x, y) {
   if (s.window) { if (y >= 1290) s.window = false; else s.killed = true; return; }
   if (!s.app && !s.ask) return;
+  if (s.keyboard && y > 480 * 3) return; // the keyboard lies there
   const entry = screen().flatMap(rows).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3);
   if (entry) { s.stack.pop(); return open(entry[2].split(' ')[0]); }
   const hit = screen().filter((n) => !n[5]?.scroll).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
@@ -103,7 +105,7 @@ function shell(cmd) {
   if ((m = c.match(/^input swipe \d+ (\d+) \d+ (\d+)/))) { s.scroll = Math.max(0, Math.min(2, (s.scroll || 0) + (Number(m[1]) > Number(m[2]) ? 1 : -1))); return undefined; }
   if ((m = c.match(/^input text (.*)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '') + m[1].replace(/%s/g, ' '); return undefined; }
   if ((m = c.match(/^input keyevent 123((?: 67)+)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '').slice(0, -m[1].length / 3); return undefined; }
-  if (/^dumpsys input_method/.test(c)) { if (s.keyboard && /&& input keyevent 111$/.test(c)) s.keyboard = false; return undefined; }
+  if (/^dumpsys input_method/.test(c)) { if (s.keyboard && /&& input keyevent 111( |$)/.test(c)) { s.keyboard = false; if (/echo hidden/.test(c)) line('hidden'); } return undefined; }
   if (/^dumpsys window/.test(c)) return line(`  mCurrentFocus=Window{9f57597 u0 ${s.window ? 'Application Not Responding: com.android.systemui' : `${PKG}/${PKG}.Main`}}`);
   if (/^input keyevent (4|111|KEYCODE_BACK)$/.test(c)) { if (s.keyboard) s.keyboard = false; else if (s.ask) s.ask = false; else if (s.app) { s.stack.pop(); if (!s.stack.length) { s.app = null; s.running = false; } } return undefined; }
   if (/KEYCODE_HOME/.test(c)) { s.app = null; return undefined; }
@@ -126,4 +128,5 @@ else if (user[0] === 'emu') { if (user[2] === 'speed') s.net = user[3]; line('OK
 else if (user[0] === 'pull') line('1 file pulled');
 else if (user[0] === 'push') { s.pushed = true; line('reader.dex: 1 file pushed, 0 skipped.'); }
 else if (user[0] === 'shell') for (const part of user.slice(1).join(' ').split(/;|>\/dev\/null 2>&1/)) shell(part);
-fs.writeFileSync(file, JSON.stringify(s));
+fs.writeFileSync(`${file}.new`, JSON.stringify(s));
+fs.renameSync(`${file}.new`, file);

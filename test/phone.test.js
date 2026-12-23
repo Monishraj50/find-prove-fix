@@ -6,7 +6,7 @@ const path = require('path');
 const { find, show, has, tmp } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { readCrashes, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
-const { checkScreen, underBars, tooLarge } = require('../src/apps/phone');
+const { checkScreen, underBars, tooLarge, signature, risky } = require('../src/apps/phone');
 
 const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella\npress back\nclick Umbrella\nexpect text umbrella\npress back\nclick Red shoes';
 async function phone(app, { mode = '', installed, ...opts } = {}) {
@@ -100,6 +100,17 @@ test('formats of older and newer phones', () => {
   const ui = readScreen(`<hierarchy rotation="0"><node text="" resource-id="a:id/row" class="android.widget.LinearLayout" package="a" content-desc="" clickable="true" enabled="true" bounds="[0,0][100,90]"><node text="Tom &amp; &quot;Jo&quot; &#10;x" class="android.widget.TextView" package="a" bounds="[0,-5][100,50]" /></node></hierarchy>`);
   assert.deepEqual([ui.length, called(ui[0]), ui[1].box], [2, 'Tom & "Jo" \nx', [0, -5, 100, 50]]); assert.equal(readScreen('ERROR: could not get idle state.'), null);
   assert.deepEqual(readScreen('<hierarchy><node text="a > b/>" class="x.EditText" bounds="[0,0][1,1]" /><node text="c" /></hierarchy>').map((n) => n.text), ['a > b/>', 'c']);
+});
+test('buttons that delete, buy, send or log out are left alone in many languages', () => {
+  const is = (l, yes) => assert.deepEqual(l.filter((x) => risky(x) !== yes), []);
+  is(['Delete list', 'Buy now', 'Log out', 'Send', 'Share', 'Cancel order', 'Clear history', 'Konto löschen', 'Jetzt kaufen', 'Abmelden', 'Eliminar', 'Comprar ahora', 'Cerrar sesión', 'Supprimer', "J'achète", 'Se déconnecter', 'Cancella', 'Paga', 'Excluir conta', 'Sair', 'Verwijderen', 'Usuń', 'Kup teraz', 'Hesabı sil', 'Satın al', 'Удалить', 'Купить', 'حذف الحساب', 'खाता हटाएं', 'अभी खरीदें', 'Hapus', 'Beli', '删除账户', '立即购买', '削除する', 'ログアウト', '삭제', '로그아웃'], true);
+  is(['Cancel', 'Settings', 'Silver', 'Believe', 'Ordinary', 'Compare', 'Kupfer', 'Einstellungen', 'Buscar', 'Suche', 'Paramètres', 'Настройки', 'सेटिंग', '设置', '設定', '검색'], false);
+});
+test('screens are told apart, also in apps that do not name their parts', () => {
+  const screen = (...parts) => signature('Main', parts.map(([type, id, text]) => ({ type, id, text, desc: '' })));
+  const [home, settings, later] = [['Home', 'Welcome', '3 new'], ['Settings', 'Language', '3 new'], ['Home', 'Welcome', '4 new']].map((l) => screen(['FrameLayout', 'content', ''], ...l.map((t) => ['View', '', t]))); // Flutter, Compose
+  assert.notEqual(home, settings); assert.equal(home, later, 'numbers may change');
+  const named = (t) => screen(['TextView', 'title', t], ['Button', 'buy', 'Buy'], ['ImageView', 'photo', '']); assert.equal(named('Red shoes'), named('Hat'), 'one product page is like the next');
 });
 test('answers of the real Android 8, 11 and 16 are read correctly', () => {
   // Recorded with the practice apps in Google's emulator.
