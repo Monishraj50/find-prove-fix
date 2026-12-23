@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QA Tester prototype</title>
+<meta name="claude:search" content="Clickable prototype of QA Tester, a tool that tests websites, Android and iPhone apps and source code, and gives a report with a grade, the problems and how to fix them. A person picks a sample, chooses the tests, watches them run and reads the report. White or dark pages with yellow blocks and coloured marks. Similar to a test lab, website checker or app scanner.">
 <meta name="description" content="Tests websites, apps and source code, and gives a report about it">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23ffd84a' d='M0 0h8v8H0z'/%3E%3C/svg%3E">
 <style>/* One style for the reports, the dashboard and the prototype. */
@@ -74,7 +75,7 @@ footer.band{color:var(--soft);font-size:14px}
 .more{border-block:1px solid var(--line)}.more>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px 28px;padding:8px 0 20px}.more label>span,.field>span{display:block;font-weight:600;padding-bottom:4px}.steps-help{grid-column:1/-1}.steps-help .chips{padding-top:8px}.tick{display:grid;grid-template-columns:20px minmax(0,1fr);gap:12px;align-items:start;align-self:end;padding-bottom:10px;cursor:pointer}.more .tick>span{font-weight:400;padding:0}.checks{display:flex;flex-wrap:wrap;gap:8px 18px}.checks label{display:flex;gap:8px;align-items:center;min-height:32px}
 .error{display:flex;gap:9px;align-items:flex-start;font-weight:600;padding-top:10px}.error .mark{margin-top:4px}
 .run{display:grid;gap:18px}.run .now{font-size:clamp(56px,9vw,112px);line-height:1;font-weight:700;letter-spacing:-.03em}.track{height:14px;background:var(--zone);border-radius:7px;overflow:hidden}.track i{display:block;height:100%;background:var(--slab);transition:width .3s}.log{height:190px;overflow:auto;font-size:14px;color:var(--soft);border-top:1px solid var(--line);padding-top:10px}
-.history td{vertical-align:middle}.history .g{font-weight:700;font-size:22px}.spark{width:120px;height:32px}.spark path{fill:none;stroke:var(--soft);stroke-width:2}.spark circle{fill:light-dark(#257de0,#338ced)}
+.history td{vertical-align:middle}.history td:first-child{width:36%}.history .g{font-weight:700;font-size:22px}.spark{width:120px;height:32px}.spark path{fill:none;stroke:var(--soft);stroke-width:2}.spark circle{fill:light-dark(#257de0,#338ced)}
 @media(max-width:900px){.top,.two{grid-template-columns:minmax(0,1fr)}.problem{grid-template-columns:minmax(0,1fr)}.links{position:static}}
 @media(max-width:600px){.board{columns:1}.page,.page.phone{grid-template-columns:minmax(0,1fr)}.page.phone .shot{max-width:200px}.go{grid-template-columns:minmax(0,1fr)}.bars li{grid-template-columns:minmax(0,1fr) 74px}.bars li span{grid-column:1/-1;padding-bottom:0}
 table.stack{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;text-align:left}.stack td[data-l]::before{content:attr(data-l) " ";color:var(--soft)}.stack td:empty{display:none}}
@@ -731,5 +732,6 @@ ${reports.length ? `<h2 style="margin-bottom:14px">Earlier tests</h2><div class=
   })();
 }());
 </script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>
 </html>

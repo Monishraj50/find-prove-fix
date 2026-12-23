@@ -54,11 +54,12 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
   const day = new Date(runs.at(-1).report.startedAt).toLocaleDateString('en-GB', { dateStyle: 'long' });
   const note = `<p class="note">This is a prototype. The pages are those of the real tool, and the results were recorded from real test runs on ${day}: a sample shop with planted mistakes, two public practice apps and a sample project. A test that really takes minutes is shown in a few seconds.</p>`;
   const html = read('public', 'index.html')
-    .replace('<title>QA Tester</title>', '<title>QA Tester prototype</title>')
+    .replace('<title>QA Tester</title>', `<title>QA Tester prototype</title>\n<meta name="claude:search" content="Clickable prototype of QA Tester, a tool that tests websites, Android and iPhone apps and source code, and gives a report with a grade, the problems and how to fix them. A person picks a sample, chooses the tests, watches them run and reads the report. White or dark pages with yellow blocks and coloured marks. Similar to a test lab, website checker or app scanner.">`)
     .replace('<link rel="stylesheet" href="style.css">', () => `<style>${CSS}</style>`)
     .replace('<p id="news"', () => `${note}\n<p id="news"`)
     .replace('<script src="view.js"></script>\n<script src="app.js"></script>', () => `<script>window.QA_SAMPLE = ${inside(JSON.stringify(sample))};\n${module('methods.js')}\n${module('scoring.js')}</script>\n${[read('prototype', 'api.js'), read('public', 'view.js'), read('public', 'app.js')].map((js) => `<script>\n${inside(js)}</script>`).join('\n')}`);
   const out = path.join(__dirname, 'qa-tester-prototype.html');
-  fs.writeFileSync(out, html);
+  // keep-input.html: when the page is published on claude.ai, a new version puts back what people typed. It does nothing elsewhere.
+  fs.writeFileSync(out, html.replace('</body>', () => `${read('prototype', 'keep-input.html')}</body>`));
   console.log(`${out}: ${(html.length / 1e6).toFixed(1)} MB, ${runs.length} recorded runs, ${kept.size} pictures`);
 })();
