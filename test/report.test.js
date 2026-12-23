@@ -118,6 +118,24 @@ test('screens of an app are compared without the clock, and only on the same pho
     assert.deepEqual(run('3', 3, { Main: picture(90, 200, button) }).visual, [], 'another phone of the same size');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('screens of an app with one window are recognised by what is on them, not by their number', () => {
+  const dir = tmp(), run = (day, screens) => {
+    const out = path.join(dir, `${day}`), slow = { method: 'speed', severity: 'major', title: 'Slow list', detail: '' };
+    fs.mkdirSync(out);
+    const pages = screens.map(([key, title, look, bad], i) => { fs.writeFileSync(path.join(out, `${i}.png`), picture(90, 200, look)); return { key, title, url: i ? `Main (${i + 1})` : 'Main', issues: bad ? [slow] : [], screenshots: { phone: `${i}.png` } }; });
+    const report = { kind: 'android', target: 'a.apk', devices: ['Phone'], startedAt: `2026-12-0${day}T00:00:00.000Z`, methods: METHODS.android.map((m) => ({ id: m.id, ran: true })), pages };
+    fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report));
+    return compareWithPrevious(report, out).comparison;
+  };
+  const dark = () => [30, 30, 30], line = (x, y) => (y === 60 && x < 70 ? [0, 0, 0] : stripes(x, y)), row = (x, y) => (y > 60 && y < 90 ? [0, 0, 0] : stripes(x, y));
+  try {
+    run(1, [['a', 'Home', stripes], ['b', 'Settings', dark, true], ['c', 'Help', stripes]]);
+    const c = run(2, [['a', 'Home', stripes], ['c', 'Help', line], ['n', 'Offers', stripes], ['b', 'Settings', dark, true]]); // found in another order, with one new screen
+    assert.deepEqual([c.visual, c.added, c.fixed], [[], [], []]);
+    const d = run(3, [['a', 'Home', stripes], ['x', 'Settings', row]]); // it has a new part, so its title decides
+    assert.deepEqual([d.visual.map((v) => v.url), d.fixed.map((f) => f.title)], [['Main (2)'], ['Slow list']]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('a picture in which the browser repeated one corner is noticed', () => {
   assert.equal(repeats(picture(80, 60, (x, y) => stripes(x % 40, y % 30))), true);
   assert.equal(repeats(picture(80, 60, stripes)), false);

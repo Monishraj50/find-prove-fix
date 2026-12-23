@@ -100,12 +100,31 @@ function readScreen(xml) {
   }
   // Rows of menus and classic lists do not say that they can be tapped, because Android adds this only while a screen reader is on.
   for (const n of nodes) if (/(List|Grid)View$/.test(n.parent?.type) && !everything(n).some((x) => x.tap || x.field)) n.tap = true;
+  if (nodes.length) tellApart(nodes);
   return nodes.length ? nodes : null;
+}
+/** Controls without a name, and controls with the same name, are told apart by the words beside them, or by their place on the screen. */
+function tellApart(nodes) {
+  const same = new Map(), [, , width, height] = nodes[0].box, words = nodes.filter((n) => !n.inside.length && /\p{L}{2}/u.test(n.text || n.desc));
+  for (const n of nodes) if (n.tap || n.field) { const k = `${n.type}|${n.id}|${spoken(n)}`; same.set(k, [...(same.get(k) || []), n]); }
+  for (const l of same.values()) {
+    if (l.length === 1 && (spoken(l[0]) || l[0].id)) continue;
+    const times = {};
+    for (const n of l) {
+      const [a, b, c, d] = n.box, row = words.filter((x) => Math.min(d, x.box[3]) - Math.max(b, x.box[1]) > Math.min(d - b, x.box[3] - x.box[1]) / 2), third = (v, all) => Math.max(0, Math.min(2, Math.floor((3 * v) / all)));
+      const beside = row.filter((x) => x.box[2] <= a + 1).sort((x, y) => y.box[2] - x.box[2])[0] || row.filter((x) => x.box[0] >= c - 1).sort((x, y) => x.box[0] - y.box[0])[0];
+      // Flutter puts the titles of all rows into one description of the box around them, sometimes with a heading before them.
+      const lines = (n.parent?.desc || '').split('\n'), rows = n.parent ? n.parent.inside.filter((x) => x.tap || x.field) : [], more = lines.length - rows.length, title = rows.length > 1 && (more === 0 || more === 1) ? lines[rows.indexOf(n) + more] : beside && spoken(beside);
+      const at = title ? `next to "${title.slice(0, 30)}"` : `${['top', 'middle', 'bottom'][third((b + d) / 2, height)]} ${['left', 'centre', 'right'][third((a + c) / 2, width)]}`;
+      times[at] = (times[at] || 0) + 1;
+      n.where = times[at] > 1 ? `${at}, number ${times[at]}` : at;
+    }
+  }
 }
 const everything = (n) => [n, ...n.inside.flatMap(everything)];
 /** What a person or a screen reader calls this control: its own text or the texts inside it. */
-const spoken = (n) => n.text || n.desc || n.hint || everything(n).slice(1).map((x) => x.text || x.desc).filter(Boolean).join(' ').slice(0, 60);
-const called = (n) => spoken(n) || n.id.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2') || n.type;
+const spoken = (n) => (n.text || n.desc || n.hint || everything(n).slice(1).map((x) => x.text || x.desc).filter(Boolean).join(' ').slice(0, 60)).replace(/\s+/g, ' ');
+const called = (n) => `${spoken(n) || n.id.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2') || n.type}${n.where ? ` (${n.where})` : ''}`;
 
 /** A place where a finger really meets this control. A bar or another control may lie over a part of it. null: it is hidden completely. */
 function aim(n, bars = []) {

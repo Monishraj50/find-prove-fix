@@ -19,19 +19,28 @@ function earlierRuns(report, outDir) {
   return found.sort((a, b) => a.report.startedAt.localeCompare(b.report.startedAt));
 }
 
+/** Which page of the last run is this one? Many apps have one window for everything, and then the number of a screen only says when it was found. So screens are recognised by their parts (key), or by their title. */
+function pair(report, prev) {
+  const pairs = new Map(), left = new Set(prev.pages), take = (p, q) => { if (q) { pairs.set(p, q); left.delete(q); } }, name = (p) => `${p.url.replace(/ \(\d+\)$/, '')}|${p.title}`;
+  for (const p of report.pages) take(p, [...left].find((q) => (p.key ? q.key === p.key : q.url === p.url)));
+  const open = report.pages.filter((p) => p.key && !pairs.has(p));
+  for (const p of open) { const like = [...left].filter((q) => name(q) === name(p)); if (like.length === 1 && open.filter((x) => name(x) === name(p)).length === 1) take(p, like[0]); }
+  return pairs;
+}
+
 function compareWithPrevious(report, outDir) {
   const runs = earlierRuns(report, outDir), last = runs.at(-1);
   if (!last) return { comparison: null, history: [] };
   const prev = last.report;
   // Only pages and methods that ran both times count, otherwise "fixed" would not be true.
   const ran = (r) => new Set(r.methods.filter((m) => m.ran).map((m) => m.id)), [now, then] = [ran(report), ran(prev)];
-  const both = new Set(prev.pages.map((p) => p.url).filter((u) => report.pages.some((p) => p.url === u)));
+  const pairs = pair(report, prev), both = new Map([...pairs].flatMap(([p, q]) => [[p, p.url], [q, p.url]]));
   // Random use meets the same error on another page each time. So it is recognised by its text, and not meeting it does not mean that it was fixed.
-  const sign = (i, p) => (i.method === 'monkey' ? `monkey|${i.title}|${report.kind === 'web' ? i.detail.split(', after ')[0] : ''}` : `${i.method}|${i.title}|${p.url}`);
-  const list = (r) => new Map(r.pages.filter((p) => both.has(p.url)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method)).map((i) => [sign(i, p), { severity: i.severity, title: i.title, page: p.url }])));
+  const sign = (i, p) => (i.method === 'monkey' ? `monkey|${i.title}|${report.kind === 'web' ? i.detail.split(', after ')[0] : ''}` : `${i.method}|${i.title}|${both.get(p)}`);
+  const list = (r) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method)).map((i) => [sign(i, p), { severity: i.severity, title: i.title, page: both.get(p) }])));
   const [a, b] = [list(report), list(prev)], visual = [];
   for (const p of report.pages) for (const screen of ['desktop', 'mobile', 'phone']) {
-    const [x, y] = [p.screenshots[screen], prev.pages.find((q) => q.url === p.url)?.screenshots[screen]];
+    const [x, y] = [p.screenshots[screen], pairs.get(p)?.screenshots[screen]];
     if (!x || !y) continue;
     try {
       const [one, two] = [path.join(outDir, x), path.join(last.dir, y)].map((f) => PNG.sync.read(fs.readFileSync(f))), width = Math.max(one.width, two.width), height = Math.max(one.height, two.height), diff = new PNG({ width, height });
@@ -42,7 +51,7 @@ function compareWithPrevious(report, outDir) {
       // Pictures of different sizes are put on the same white sheet first. One extra row is not a new design.
       const sheets = [one, two].map((img) => { const sheet = new PNG({ width, height }); PNG.bitblt(img, sheet, 0, 0, img.width, img.height, 0, 0); return sheet.data; });
       const percent = (pixelmatch(...sheets, diff.data, width, height, { threshold: 0.1 }) / (width * height)) * 100;
-      if (percent < 0.1) continue;
+      if (percent < (screen === 'phone' ? 0.5 : 0.1)) continue; // in an app, the field with the cursor gets a coloured line
       const file = x.replace(/\.png$/, '-diff.png');
       fs.writeFileSync(path.join(outDir, file), PNG.sync.write(diff));
       visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x });

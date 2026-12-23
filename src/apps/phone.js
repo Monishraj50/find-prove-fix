@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { createHash } = require('crypto');
 const { PNG } = require('pngjs');
 const { issue, some, wait, firstLine } = require('../util');
 const { METHODS } = require('../methods');
@@ -23,7 +24,7 @@ const INSTALL = {
 
 // Websites are guarded: nothing that changes data gets through. An app is not, so more labels are left alone.
 /** Nothing on a phone stops what a button does, so more words count here. "Cancel" alone only closes a window. */
-const risky = (label) => !/^cancel$/i.test(label.trim()) && (RISKY_LABEL.test(label) || /\b(sign ?up|register|create (an |my )?account|subscribe|post|share|invite|call|upload|install|update|reset|clear|empty|archive|block|leave|follow|unfollow|upgrade)\b|registrier|registrar|inscri|регистр|注册|註冊|登録|가입/i.test(label));
+const risky = (label) => !/^cancel$|\bTab \d+ of \d+$/i.test(label.trim()) && (RISKY_LABEL.test(label) || /\b(sign ?up|register|create (an |my )?account|subscribe|post|share|invite|call|upload|install|update|reset|clear|empty|archive|block|leave|follow|unfollow|upgrade)\b|registrier|registrar|inscri|регистр|注册|註冊|登録|가입/i.test(label));
 /** What nobody expects in a field. The longest comes last, because clearing it would take too long. */
 const ODD = [['leaving the fields empty', ''], ['typing signs into the fields', '\'"<b>&;%$\\{}'], ['typing a far too large number into the fields', '-99999999999999999999.5'], ['typing a very long text into the fields', 'Averylongtext.'.repeat(32)]]; // no spaces: outside of a field, a space presses a button
 
@@ -90,12 +91,14 @@ async function runOnPhone(app, phone, t) {
     return null; // games and videos never stand still
   };
   const main = app.components.find(launcher), startName = `${app.pkg}/${main?.name}`;
+  let longest = 0; // the slowest good start so far
   const start = async () => {
-    // Android gives up waiting after ten seconds, although the app may still be on its way. If the app crashes at the start, Android may never answer.
-    const out = await sh(`am start -W -n ${quote(startName)}`, { timeout: 25000 * Math.max(pace, 1) }).catch((e) => { if (!e.late) throw e; return 'Status: timeout'; }), late = /Status: timeout/.test(out);
+    // Android gives up waiting after ten seconds, although the app may still be on its way. If the app crashes at the start, Android 8 never answers.
+    const begin = Date.now(), limit = 25000 * Math.max(pace, 1), out = await sh(`am start -W -n ${quote(startName)}`, { timeout: longest ? Math.min(limit, 10000 + 3 * longest) : limit }).catch((e) => { if (!e.late) throw e; return 'Status: timeout'; }), late = /Status: timeout/.test(out);
     let ok = /Status: ok/.test(out);
     for (let i = 0; late && !ok && i < 10 && (await sh(`pidof ${quote(app.pkg)}`)).trim(); i++) { ok = await inFront(); if (!ok) await settle(1500); }
     const ms = Number(out.match(late ? /WaitTime: (\d+)/ : /TotalTime: (\d+)/)?.[1]);
+    if (ok) longest = Math.max(longest, Date.now() - begin);
     return { ok, ms: Number.isFinite(ms) ? ms : null, out };
   };
   const front = async () => (await sh("dumpsys activity activities | grep -m 1 -E 'ResumedActivity'")).match(/ u\d+ ([\w.]+)\/([\w.$]+)/) || [];
@@ -141,7 +144,7 @@ async function runOnPhone(app, phone, t) {
     const up = (n, test) => { for (let x = n.parent; x; x = x.parent) if (test(x)) return true; return false; }, menu = ui.find((n) => /(List|Grid)View$/.test(n.type) && n.box[2] - n.box[0] < size[0] * 0.9);
     const words = ui.filter((n) => (n.text || n.desc) && !n.field && !n.tap && !up(n, (x) => x.tap)), bar = (n) => up(n, (x) => /toolbar|action_?bar/i.test(x.id)); // a heading says more than the bar, which often only names the app
     const title = words.find((n) => /title/i.test(n.id) && !bar(n)) || words.find(bar) || (!menu && words.find((n) => n.box[1] < size[1] * 0.25)), many = [...known.values()].filter((s) => s.name === name).length;
-    const s = { name, page: { url: many ? `${name} (${many + 1})` : name, title: title ? spoken(title) : menu ? `Menu: ${menu.inside.map(spoken).filter(Boolean).slice(0, 4).join(', ')}` : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), hidden: new Map(), todo: [], rows: {}, leads: {}, scrolls: 0 };
+    const s = { name, page: { key: createHash('sha1').update(sign).digest('hex').slice(0, 10), url: many ? `${name} (${many + 1})` : name, title: title ? spoken(title) : menu ? `Menu: ${menu.inside.map(spoken).filter(Boolean).slice(0, 4).join(', ')}` : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), hidden: new Map(), todo: [], rows: {}, leads: {}, scrolls: 0 };
     known.set(sign, s);
     pages.push(s.page);
     const file = await shot(`screen-${++shots}`);
@@ -413,7 +416,7 @@ async function runOnPhone(app, phone, t) {
       ready = after;
       s.page.actions = s.page.actions.filter((a) => a.label !== next.label || a.result !== 'asks for a permission'); // it was tapped again to allow what was refused before
       s.page.actions.push({ label: next.label, result: same() ? 'no reaction' : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
-      if (button && same()) add('clicking', 'minor', 'Button does nothing', `"${next.label}" was tapped twice`, 'Connect it to an action, or show it as switched off.', s.page);
+      if (button && same()) add('clicking', 'minor', 'Button shows no reaction', `"${next.label}" was tapped twice, and nothing changed on the screen`, 'Connect it to an action, or show that something happened.', s.page);
     }
     for (const s of known.values()) for (const [n, label] of s.hidden) if (![...known.values()].some((x) => x.done.has(n) || x.todo.some((y) => y.id === n))) s.page.actions.push({ label, result: 'hidden behind something else' });
     const over = Date.now() - begin >= long, rest = [...known.values()].reduce((n, s) => n + left(s).length, 0);
@@ -515,7 +518,7 @@ async function runOnPhone(app, phone, t) {
     if (phone.wireless) return none('offline', 'The phone is connected over Wi-Fi, so its connection cannot be switched off. Use a cable');
     await fresh();
     const inTitle = (n) => !!n && (/^(action_bar_container|toolbar)$/i.test(n.id) || inTitle(n.parent));
-    const count = (ui) => (ui || []).filter((n) => n.pkg === app.pkg && n.text.length > 1 && !inTitle(n)).length, normal = count(await look());
+    const count = (ui) => (ui || []).filter((n) => n.pkg === app.pkg && (n.text || n.desc).length > 1 && !inTitle(n)).length, normal = count(await look());
     if (/^emulator-/.test(phone.serial) && await slow(true)) { // a real phone does not let a program slow down its connection
       doing = 'starting on a weak connection';
       await fresh();
@@ -682,8 +685,14 @@ function visible(png, box, size) {
   if (!png) return true;
   const { width, height, data } = PNG.sync.read(png), scale = width / (width < height === size[0] < size[1] ? size[0] : size[1]);
   const [a, b, c, d] = box.map((v, i) => Math.max(0, Math.min(i % 2 ? height : width, Math.round(v * scale)))), first = (Math.floor((b + d) / 2) * width + Math.floor((a + c) / 2)) * 4;
-  for (let y = b; y < d; y++) for (let i = (y * width + a) * 4; i < (y * width + c) * 4; i += 4) if (Math.max(Math.abs(data[i] - data[first]), Math.abs(data[i + 1] - data[first + 1]), Math.abs(data[i + 2] - data[first + 2])) > 12) return true;
-  return false;
+  const other = (x, y) => { const i = (y * width + x) * 4; return Math.max(Math.abs(data[i] - data[first]), Math.abs(data[i + 1] - data[first + 1]), Math.abs(data[i + 2] - data[first + 2])) > 12; };
+  for (let y = b; y < d; y++) for (let x = a; x < c; x++) if (other(x, y)) return true;
+  // One single colour: a filled button differs from what is around it, an empty place does not.
+  let all = 0, edge = 0;
+  const around = (x, y) => { if (x >= 0 && y >= 0 && x < width && y < height) { all++; if (other(x, y)) edge++; } };
+  for (let x = a; x < c; x++) { around(x, b - 3); around(x, d + 2); }
+  for (let y = b; y < d; y++) { around(a - 3, y); around(c + 2, y); }
+  return edge > all / 2;
 }
 /** Two pictures of the screen differ if more than a blinking cursor changed. The top is left out, because the clock is there. */
 function different(a, b) {
@@ -703,9 +712,10 @@ function signature(name, ui) {
 function tooLarge(before, now) {
   const areas = (n) => { const l = []; for (let a = n.parent; a; a = a.parent) { const margin = Math.min(...a.inside.map((x) => x.box[1])) - a.box[1]; l.push({ height: a.box[3] - a.box[1], full: n.box[3] >= a.box[3] || Math.abs(a.box[3] - margin - n.box[3]) <= 1 }); } return l; };
   const cut = (n, was) => { const [l, old] = [areas(n), areas(was)]; return l.length === old.length && l.some((a, i) => a.full && !old[i].full && Math.abs(a.height - old[i].height) <= 1); };
-  return before.filter((n) => n.text.length > 2 && n.pkg === before[0].pkg).flatMap((n) => {
-    const same = now.filter((x) => x.text === n.text && x.id === n.id);
-    return same.length && !same.every((x) => cut(x, n)) ? [] : [`"${n.text.slice(0, 40)}" (${same.length ? 'cut off' : 'not visible'})`];
+  const said = (n) => n.text || (/Image/.test(n.type) ? '' : n.desc); // Flutter passes its texts on as descriptions
+  return before.filter((n) => said(n).length > 2 && n.pkg === before[0].pkg).flatMap((n) => {
+    const same = now.filter((x) => said(x) === said(n) && x.id === n.id);
+    return same.length && !same.every((x) => cut(x, n)) ? [] : [`"${said(n).replace(/\s+/g, ' ').slice(0, 40)}" (${same.length ? 'cut off' : 'not visible'})`];
   });
 }
 /** A row at the edge of a list, or behind a bar of the phone: its text may be out of sight. Then other rows of the same kind have a name. */
@@ -737,12 +747,12 @@ function checkScreen(ui, density, [width, height]) {
   for (const n of ui) {
     const [a, b, c, d] = n.box, w = (c - a) / density, h = (d - b) / density;
     if (w < 2 || h < 2 || !n.enabled || /systemui/.test(n.pkg)) continue;
-    const me = n.id || n.type;
+    const me = n.id || called(n);
     if (n.field) { if (!n.text && !n.desc && !n.hint) fields.push(me); continue; }
     if (!n.tap) continue;
     if (!spoken(n) && !halfHidden(n, ui)) nameless.push(me);
     const cut = a <= 0 || c >= width || b <= 0 || d >= height || n.parent?.scrolls; // partly scrolled away: its real size is unknown
-    if (!cut && (w < 47 || h < 47)) tiny.push(`${called(n)} (${Math.round(w)} x ${Math.round(h)} dp)`);
+    if (!cut && (w < 47 || h < 47)) tiny.push(`${called(n).replace(/\)$/, n.where ? ', ' : ')')}${n.where ? '' : ' ('}${Math.round(w)} x ${Math.round(h)} dp)`);
   }
   if (nameless.length) out.push(issue('accessibility', 'major', 'Buttons without a name', some(nameless), 'Blind people hear only "button". Add android:contentDescription.'));
   if (fields.length) out.push(issue('accessibility', 'major', 'Input fields without a label', some(fields), 'Add android:hint, or a label with android:labelFor.'));

@@ -5,8 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const { find, show, has, tmp } = require('./helpers');
 const { runAppTest } = require('../src/apps');
+const { PNG } = require('pngjs');
 const { readCrashes, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
-const { checkScreen, underBars, tooLarge, signature, risky } = require('../src/apps/phone');
+const { checkScreen, underBars, tooLarge, signature, risky, visible } = require('../src/apps/phone');
 
 const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella\npress back\nclick Umbrella\nexpect text umbrella\npress back\nclick Red shoes';
 async function phone(app, { mode = '', installed, ...opts } = {}) {
@@ -20,7 +21,7 @@ const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !=
 
 test('a buggy app: everything planted is found, risky buttons stay untouched, settings are put back', async () => {
   const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Unicorn' });
-  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button does nothing "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
+  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button shows no reaction "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
     /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts do not fit with the largest text size .*"Terms and conditions" \(not visible\), "Open daily" \(cut off\)/, /App freezes While tapping "Check stock" on Product\. It did not answer for \d+ seconds/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60% of 900 pictures came too late while scrolling on Products/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
   const { phone: p } = r;
   assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
@@ -98,13 +99,31 @@ test('formats of older and newer phones', () => {
   const log = ['12-23 10:00:01.123  900  920 E ActivityManager: ANR in com.a.b (com.a.b/.Main)', '12-23 10:00:01.123  900  920 E ActivityManager: PID: 77', '12-23 10:00:01.123  900  920 E ActivityManager: Reason: Input dispatching timed out', '12-23 10:00:02.000  500  500 F DEBUG   : pid: 77, tid: 77, name: com.a.b  >>> com.a.b <<<', '12-23 10:00:02.000  500  500 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0', '12-23 10:00:02.000  500  500 F DEBUG   :       #00 pc 0000000000012345  /data/app/com.a.b/lib/arm64/libgame.so (draw+12)', '12-23 10:00:03.000  12  12 E AndroidRuntime: FATAL EXCEPTION: main', '12-23 10:00:03.000  12  12 E AndroidRuntime: Process: com.other, PID: 12', '12-23 10:00:03.000  12  12 E AndroidRuntime: java.lang.Error: x'].join('\n');
   assert.deepEqual(readCrashes(log, 'com.a.b').map((c) => `${c.title}: ${c.text}`), ['App freezes: Input dispatching timed out', 'App crashes in its native code: signal 11 (SIGSEGV) in libgame.so (draw+12)']);
   const ui = readScreen(`<hierarchy rotation="0"><node text="" resource-id="a:id/row" class="android.widget.LinearLayout" package="a" content-desc="" clickable="true" enabled="true" bounds="[0,0][100,90]"><node text="Tom &amp; &quot;Jo&quot; &#10;x" class="android.widget.TextView" package="a" bounds="[0,-5][100,50]" /></node></hierarchy>`);
-  assert.deepEqual([ui.length, called(ui[0]), ui[1].box], [2, 'Tom & "Jo" \nx', [0, -5, 100, 50]]); assert.equal(readScreen('ERROR: could not get idle state.'), null);
+  assert.deepEqual([ui.length, called(ui[0]), ui[1].box], [2, 'Tom & "Jo" x', [0, -5, 100, 50]]); assert.equal(readScreen('ERROR: could not get idle state.'), null);
   assert.deepEqual(readScreen('<hierarchy><node text="a > b/>" class="x.EditText" bounds="[0,0][1,1]" /><node text="c" /></hierarchy>').map((n) => n.text), ['a > b/>', 'c']);
 });
 test('buttons that delete, buy, send or log out are left alone in many languages', () => {
   const is = (l, yes) => assert.deepEqual(l.filter((x) => risky(x) !== yes), []);
   is(['Delete list', 'Buy now', 'Log out', 'Send', 'Share', 'Cancel order', 'Clear history', 'Konto löschen', 'Jetzt kaufen', 'Abmelden', 'Eliminar', 'Comprar ahora', 'Cerrar sesión', 'Supprimer', "J'achète", 'Se déconnecter', 'Cancella', 'Paga', 'Excluir conta', 'Sair', 'Verwijderen', 'Usuń', 'Kup teraz', 'Hesabı sil', 'Satın al', 'Удалить', 'Купить', 'حذف الحساب', 'खाता हटाएं', 'अभी खरीदें', 'Hapus', 'Beli', '删除账户', '立即购买', '削除する', 'ログアウト', '삭제', '로그아웃'], true);
   is(['Cancel', 'Settings', 'Silver', 'Believe', 'Ordinary', 'Compare', 'Kupfer', 'Einstellungen', 'Buscar', 'Suche', 'Paramètres', 'Настройки', 'सेटिंग', '设置', '設定', '검색'], false);
+});
+const sample = (file) => fs.readFileSync(path.join(__dirname, 'phone-samples', file), 'utf8');
+test('controls without a name, or with the same name, are told apart', () => {
+  const names = (file) => readScreen(sample(file)).filter((n) => n.tap || n.field).map(called), flutter = names('android-11-flutter.xml');
+  assert.deepEqual(flutter, ['System (next to "Theme")', 'LocalSend', 'System (next to "Language")', 'Switch (next to "Animations")', 'Switch (bottom right)', 'Switch (bottom right, number 2)', 'Receive Tab 1 of 3', 'Send Tab 2 of 3', 'Settings Tab 3 of 3']);
+  assert.equal(new Set(flutter).size, flutter.length); assert.ok(!risky('Send Tab 2 of 3') && risky('Send'), 'a tab only shows another part of the app');
+  assert.deepEqual(names('android-11-start.xml').slice(0, 3), ['menu', 'Email', 'password'], 'an own name or id is enough');
+  const row = (text, y) => `<node text="${text}" class="android.widget.TextView" bounds="[10,${y}][200,${y + 40}]" /><node text="" class="android.widget.Switch" clickable="true" checkable="true" bounds="[260,${y}][340,${y + 40}]" />`;
+  assert.deepEqual(readScreen(`<node class="android.widget.FrameLayout" bounds="[0,0][360,720]">${row('News', 100)}${row('Sound', 160)}</node>`).filter((n) => n.tap).map(called), ['Switch (next to "News")', 'Switch (next to "Sound")']);
+});
+test('a control counts only if there is something to see at its place', () => {
+  const at = (paint, box, size = [100, 200]) => { const png = new PNG({ width: 200, height: 400 }); for (let y = 0; y < 400; y++) for (let x = 0; x < 200; x++) png.data.set([...paint(x, y), 255], (y * 200 + x) * 4); return visible(PNG.sync.write(png), box, size); }; // the picture has twice as many dots
+  const white = [255, 255, 255], red = [255, 0, 0], inside = (x, y, [a, b, c, d]) => x >= a * 2 && y >= b * 2 && x < c * 2 && y < d * 2, box = [60, 20, 84, 44];
+  assert.equal(at((x, y) => (inside(x, y, box) ? red : white), box), true, 'a plain red square');
+  assert.equal(at((x, y) => (inside(x, y, [70, 30, 74, 34]) ? red : white), box), true, 'a small sign');
+  assert.equal(at(() => white, box), false, 'nothing');
+  assert.equal(at((x, y) => (inside(x, y, [40, 46, 100, 60]) || y < 30 ? red : white), box), false, 'hidden behind a panel, with other things nearby');
+  assert.equal(at((x, y) => (inside(x, y, [0, 0, 100, 60]) ? red : white), [0, 0, 100, 60]), true, 'a coloured area at the edge');
 });
 test('screens are told apart, also in apps that do not name their parts', () => {
   const screen = (...parts) => signature('Main', parts.map(([type, id, text]) => ({ type, id, text, desc: '' })));
