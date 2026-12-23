@@ -20,6 +20,8 @@ const wide = () => s.set['system user_rotation'] === '1';
 function screen() {
   const huge = Number(s.set['system font_scale']) > 1.5, f = s.fields || {}, top = (s.stack || ['Main']).at(-1), title = (t) => ['TextView', 'title', t, '', [16, 30, 300, 70]];
   if ((s.airplane || s.net === 'edge') && bad) return [];
+  if (mode === 'game') return [['SurfaceView', '', '', '', [0, 0, 360, 720]]]; // draws everything itself
+  if (s.loading > 0) return [['ProgressBar', '', '', '', [160, 340, 200, 380]]];
   if (s.ask) return [['TextView', 'permission_message', 'Allow Shop to take pictures?', '', [20, 200, 340, 260]], ['Button', 'permission_allow_foreground_only_button', 'While using the app', '', [20, 300, 340, 350], { tap: 1 }], ['Button', 'permission_deny_button', "Don't allow", '', [20, 360, 340, 410], { tap: 1 }]];
   if (top === 'Main') return [title('Shop'),
     ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1, hint: 'Email' }], ['EditText', 'password', f.password ? '•'.repeat(f.password.length) : bad ? '' : 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1, ...(!bad && { hint: 'Password' }) }],
@@ -31,19 +33,24 @@ function screen() {
   if (top === 'Home') return [title(`Welcome ${f.email}`), ['CheckBox', 'news', 'Newsletter', '', [16, 100, 344, 150], { tap: 1, check: 1, checked: s.news }]];
   if (top === 'Products') return [title('Products'), ['ListView', 'list', '', '', [0, 90, 360, 340], { scroll: 1 }], ...['Red shoes', 'Blue shoes', 'Hat', 'Scarf', 'Gloves', 'Belt', 'Coat', 'Socks', 'Shirt', 'Bag', 'Tie', 'Umbrella'].slice((s.scroll || 0) * 4).slice(0, 4).map((t, i) => ['LinearLayout', 'row', '', '', [0, 100 + i * 60, 360, 155 + i * 60], { tap: 1, inner: t }])];
   if (top === 'Product') return [title(s.product), ['TextView', 'price', '20 euros', '', [16, 100, 344, 130]], ...(bad ? [['Button', 'stock', 'Check stock', '', [16, 200, 344, 250], { tap: 1 }]] : [])];
-  return [title('Menu'), ['TextView', 'about', 'About us', '', [16, 100, 344, 130]]];
+  // A menu closes after every choice, and its rows do not say that they can be tapped.
+  if (top === 'Menu') return [['ListView', 'items', '', '', [160, 90, 356, 290], { rows: ['About us', 'Opening hours', 'Delete account', 'Help'] }]];
+  return [title(top), ['TextView', 'text', `Everything about ${top}`, '', [16, 100, 344, 130]]];
 }
+const rows = (n) => (n[5]?.rows || []).map((t, i) => ['LinearLayout', '', t, '', [n[4][0], n[4][1] + i * 50, n[4][2], n[4][1] + i * 50 + 48]]);
 const xml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function dump() {
   const node = ([type, id, text, desc, b, m = {}], pkg, inner = '') => `<node index="0" text=${text.includes('"') ? `'${xml(text).replace(/&quot;/g, '"').replace(/'/g, '&apos;')}'` : `"${xml(text)}"`} resource-id="${pkg}:id/${id}" class="android.widget.${type}" package="${pkg}" content-desc="${xml(desc)}" checkable="${!!m.check}" checked="${!!m.checked}" clickable="${!!m.tap}" enabled="true" focusable="true" focused="false" scrollable="${!!m.scroll}" long-clickable="false" password="${!!m.password}" selected="false"${m.hint && !old ? ` hint="${m.hint}"` : ''} bounds="[${b[0] * 3},${b[1] * 3}][${b[2] * 3},${b[3] * 3}]"${inner ? `>${inner}</node>` : ' />'}`;
   if (s.window) return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">${node(['FrameLayout', 'content', '', '', [0, 200, 360, 500]], 'android', [['TextView', 'alertTitle', "System UI isn't responding", '', [40, 210, 320, 260]], ['Button', 'aerr_close', 'Close app', '', [40, 300, 320, 370], { tap: 1 }], ['Button', 'aerr_wait', 'Wait', '', [40, 430, 320, 490], { tap: 1 }]].map((n) => node(n, 'android')).join(''))}</hierarchy>`;
   const pkg = s.ask ? 'com.google.android.permissioncontroller' : s.app || 'com.android.launcher3';
   const list = pkg === 'com.android.launcher3' ? [['TextView', 'icon', 'Shop', '', [10, 10, 90, 90], { tap: 1 }]] : screen();
-  return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="${wide() ? 1 : 0}">${node(['FrameLayout', 'root', '', '', [0, 0, 360, 720]], pkg, list.map((n) => node(n, pkg, n[5]?.inner ? node(['TextView', 'name', n[5].inner, '', n[4]], pkg) : '')).join('') || ' ')}</hierarchy>`;
+  return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="${wide() ? 1 : 0}">${node(['FrameLayout', 'root', '', '', [0, 0, 360, 720]], pkg, list.map((n) => node(n, pkg, n[5]?.inner ? node(['TextView', 'name', n[5].inner, '', n[4]], pkg) : rows(n).map((r) => node([r[0], r[1], '', '', r[4]], pkg, node(['TextView', 'title', r[2], '', r[4]], pkg))).join(''))).join('') || ' ')}</hierarchy>`;
 }
 function tap(x, y) {
   if (s.window) { if (y >= 1290) s.window = false; else s.killed = true; return; }
   if (!s.app && !s.ask) return;
+  const entry = screen().flatMap(rows).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3);
+  if (entry) { s.stack.pop(); return open(entry[2].split(' ')[0]); }
   const hit = screen().filter((n) => !n[5]?.scroll).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
   s.focus = null; s.toast = id === 'coupon';
   if (id === 'like') s.liked = !s.liked;
@@ -70,14 +77,14 @@ function shell(cmd) {
   if (/^cmd uimode night/.test(c)) { if (w[3]) s.night = w[3]; return line(`Night mode: ${s.night}`); }
   if (/^wm density/.test(c)) return line('Physical density: 480');
   if (/^wm size/.test(c)) return line('Physical size: 1080x2160');
-  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); if (old && cold) { s.window = true; s.mute = 1; return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: timeout\nActivity: ${PKG}/.Main\nWaitTime: 12388\nComplete`); } return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
+  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); if (old && cold) { s.window = true; s.mute = 1; s.loading = 3; return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: timeout\nActivity: ${PKG}/.Main\nWaitTime: 12388\nComplete`); } return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
   if (/^am force-stop/.test(c)) { s.running = false; s.app = null; s.ask = false; return undefined; }
   if (/^am kill/.test(c)) { if (!s.app) { s.running = false; } return undefined; }
   if (/^pidof/.test(c)) return s.running ? line('4321') : undefined;
-  if (/^dumpsys activity/.test(c)) return s.app ? line(`    topResumedActivity=ActivityRecord{5a1 u0 ${PKG}/.${s.stack.at(-1)} t12}`) : line('    topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t1}');
+  if (/^dumpsys activity/.test(c)) return s.app ? line(`    topResumedActivity=ActivityRecord{5a1 u0 ${PKG}/.${s.stack.findLast((x) => x !== 'Menu')} t12}`) : line('    topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t1}');
   if (/^dumpsys gfxinfo/.test(c)) return /reset/.test(c) ? undefined : line(`Total frames rendered: 900\nJanky frames: ${bad ? '540 (60.00%)' : '9 (1.00%)'}\nJanky frames (legacy): ${bad ? '540 (60.00%)' : '9 (1.00%)'}\n50th percentile: 8ms`);
   if (/^dumpsys meminfo/.test(c)) { const open = s.leaked + (s.closed || 0); s.closed = 0; return line(`        TOTAL PSS:    ${80000 + s.leaked * 4000}            TOTAL RSS:   150000\n\n Objects\n               Views:       47         ViewRootImpl:        1\n         AppContexts:        5           Activities: ${String(open).padStart(8)}`); } // closed screens are still counted once, as on the real Android 16
-  if (/^uiautomator dump/.test(c)) { s.unread = s.mute > 0; if (s.unread) s.mute--; return line(s.unread ? 'ERROR: null root node returned by UiTestAutomationBridge.' : 'UI hierchary dumped to: /data/local/tmp/qa.xml'); }
+  if (/^uiautomator dump/.test(c)) { s.unread = s.mute > 0; if (s.unread) s.mute--; else if (s.loading > 0) s.loading--; return line(s.unread ? 'ERROR: null root node returned by UiTestAutomationBridge.' : 'UI hierchary dumped to: /data/local/tmp/qa.xml'); }
   if (/^cat .*qa\.xml/.test(c)) return s.unread ? line('cat: /data/local/tmp/qa.xml: No such file or directory') : out(dump());
   if ((m = c.match(/^logcat -d -v brief \| grep -F (\S+)$/))) return line(s.log.filter((l) => l.includes(m[1])).map((l) => l.replace(/^\S+ \S+\s+(\d+)\s+\d+ (\w) (\S+?)\s*: /, '$2/$3( $1): ')).join('\n'));
   if (/^dumpsys connectivity/.test(c)) return line(`Active default network: ${s.airplane ? 'none' : 101}`);

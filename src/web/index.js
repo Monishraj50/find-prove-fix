@@ -5,7 +5,7 @@ const DEVICES = require('../devices');
 const { METHODS, choose } = require('../methods');
 const { finish, newRun } = require('../finish');
 const { manualChecks } = require('../manual');
-const { issue, attempt, pool, some } = require('../util');
+const { issue, attempt, pool, some, number } = require('../util');
 const { launch, recordMetrics, guardedContext } = require('./browser');
 const { crawl, PARALLEL } = require('./crawl');
 const { checkLinks } = require('./links');
@@ -29,7 +29,6 @@ function prepare(address, opts = {}) {
   const known = (list, all, what) => { const bad = (list || []).filter((x) => !all.includes(x)); if (bad.length) throw new Error(`Unknown ${what}: ${bad.join(', ')}. Choose from: ${all.join(', ')}`); };
   known(opts.devices, Object.keys(DEVICES), 'screen');
   known(opts.browsers, ['firefox', 'webkit'], 'browser');
-  const number = (v, name, min, max, normal) => { if (v === undefined || v === null || v === '') return normal; const n = Number(v); if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${name} must be a number from ${min} to ${max}`); return n; };
   return {
     startUrl: url.href, guessed: !/^https?:/i.test(text) && !local,
     chosen: choose('web', opts), maxPages: number(opts.maxPages, 'Pages', 1, 500, 20),

@@ -34,4 +34,7 @@ async function attempt(method, issues, fn) {
   try { issues.push(...((await fn()) || [])); } catch (e) { issues.push(issue(method, 'info', 'This check could not finish', firstLine(e))); }
 }
 
-module.exports = { attempt, issue, wait, pool, seeded, some, kb, firstLine };
+/** A setting that must be a number. Nothing means the normal value. */
+const number = (v, name, min, max, normal) => { if (v === undefined || v === null || v === '') return normal; const n = Number(v); if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${name} must be a number from ${min} to ${max}`); return n; };
+
+module.exports = { attempt, issue, wait, pool, seeded, some, kb, firstLine, number };

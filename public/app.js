@@ -91,7 +91,7 @@
     const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), l = list();
     const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', authorized: allowed(), seed: number('seed'), flows: $('flows').value };
     if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), login: $('login').value, api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
-    if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), replace: $('replace').checked });
+    if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), minutes: number('minutes'), replace: $('replace').checked });
     if (depth() === 'own') { s.only = known.methods[l].filter((m) => picked[l].has(m.id) && !blocked(m)).map((m) => m.id); if (!s.only.length) return complain('Select at least one test'); }
     $('go').disabled = true;
     try {

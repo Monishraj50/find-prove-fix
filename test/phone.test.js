@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { find, show, has, tmp } = require('./helpers');
 const { runAppTest } = require('../src/apps');
-const { readCrashes, readScreen, called, pickPhone } = require('../src/apps/adb');
+const { readCrashes, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
 const { checkScreen, underBars, tooLarge } = require('../src/apps/phone');
 
 const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella\npress back\nclick Umbrella\nexpect text umbrella\npress back\nclick Red shoes';
@@ -32,6 +32,8 @@ test('a clean app: a journey passes and nothing is reported', async () => {
   const r = await phone('clean', { flows: JOURNEY });
   assert.equal(onPhone(r), '');
   assert.deepEqual(r.pages[1].actions.filter((a) => /Coupon|Like/.test(a.label)).map((a) => a.result), ['works', 'works'], 'a short message or a changed picture is an answer too');
+  const menu = r.pages.find((x) => /^Menu: About us, Opening hours/.test(x.title));
+  assert.deepEqual(menu.actions.map((a) => `${a.label}: ${a.result}`).sort(), ['About us: works', 'Delete account: skipped, could change something', 'Help: works', 'Opening hours: works'], 'a menu is opened again for each of its entries');
   assert.deepEqual([r.flows[0].passed, r.flows[0].steps.length, r.grade], [true, 15, 'A'], r.flows[0].error);
   assert.ok(!JSON.stringify(r).includes('with abc'), 'passwords are not shown');
 });
@@ -41,7 +43,7 @@ test('unusual input: every kind is really typed, and a weak connection is tried 
   const typed = pieces.reduce((all, p) => { if (p !== undefined && all.at(-1) !== undefined) all.push(all.pop() + p); else all.push(p); return all; }, []).filter(Boolean);
   assert.ok(pieces.every((p) => !p || p.replaceAll('%s', ' ').length <= 90), 'pieces are short');
   assert.equal(onPhone(r), ''); assert.match(r.note('forms'), /very long text on 1 screen$/); assert.match(r.note('offline'), /slow connection and in flight mode/);
-  for (const x of [/<b>&;%\$\\\{\}/, /-99999999999999999999\.5/, /(A%svery%slong%stext\.%s){25}/]) assert.equal(typed.filter((h) => x.test(h)).length, 2, `${x}\n${typed.join('\n').slice(0, 600)}`);
+  for (const x of [/<b>&;%\$\\\{\}/, /-99999999999999999999\.5/, /(Averylongtext\.){32}/]) assert.equal(typed.filter((h) => x.test(h)).length, 2, `${x}\n${typed.join('\n').slice(0, 600)}`);
   assert.deepEqual([r.phone.net, r.phone.airplane, r.phone.installed], ['full', false, false]);
   has(await phone('buggy', { mode: 'emulator', only: ['offline'] }), /Empty screen on a weak connection/);
 });
@@ -59,6 +61,10 @@ test('an app that crashes at the start, or cannot be installed, is named as such
   const blocked = await phone('clean', { mode: 'no-taps' });
   assert.equal(onPhone(blocked), ''); assert.match(blocked.note('clicking'), /does not let this program tap.*Security settings/); assert.equal(blocked.phone.installed, undefined, 'nothing is installed then');
   has(await phone('clean', { mode: 'refuse' }), /App cannot be installed The app is not signed correctly \(NO_CERTIFICATES\)/);
+});
+test('an app that draws everything itself, like a game, is said to be one', async () => {
+  const r = await phone('clean', { mode: 'game', only: ['clicking', 'accessibility', 'monkey'] });
+  assert.match(onPhone(r), /^major accessibility: Screen readers find nothing in this app[^\n]*$/); assert.match(r.note('clicking'), /draws its screens itself, as games do/); assert.match(r.note('monkey'), /600 random actions/);
 });
 test('an app that is already on the phone is not touched without permission', async () => {
   const r = await phone('clean', { installed: true });
@@ -96,8 +102,14 @@ test('answers of the real Android 8, 11 and 16 are read correctly', () => {
   assert.deepEqual(underBars(readScreen(real('android-16-title-under-bar.xml')), []), ['Shop (under the title bar)']);
   const rows = readScreen(real('android-16-row-behind-bar.xml')); // the last row has a text, but it is behind the bar of the phone, so Android leaves it out
   assert.equal(rows.filter((n) => n.id === 'row' && !called(n).includes(' ') && called(n) === 'row').length, 1); assert.deepEqual(found(rows), []);
+  // The lowest row lies half behind the buttons of the phone. A tap in its middle would press "Home".
+  const low = rows.find((n) => called(n) === 'row'), keys = { box: [0, 672, 360, 720] };
+  assert.deepEqual([aim(low)[1] > 672, aim(low, [keys])[1] < 672, aim(low, [{ box: [0, 600, 360, 720] }])], [true, true, null]);
+  const title = readScreen(real('android-16-title-under-bar.xml')).find((n) => n.id === 'title'); // the title bar ends at 56 and is drawn later, so it lies on top
+  assert.deepEqual([aim({ ...title, box: [32, 10, 328, 50] }), aim({ ...title, box: [32, 10, 328, 70] })], [null, [180, 58]]);
   const [normal, large] = ['normal', 'large'].map((x) => readScreen(real(`android-8-${x}-text.xml`)));
   assert.deepEqual([tooLarge(normal, large), tooLarge(normal, normal)], [['"Terms and conditions" (cut off)'], []]);
+  assert.deepEqual(readScreen(real('android-8-menu.xml')).filter((n) => n.tap).map(called), ['Create new list', 'Share', 'Delete list', 'About', 'Settings'], 'rows of a menu can be tapped, although Android does not say so');
   assert.equal(readScreen(real('android-8-quotation-marks.xml')).find((n) => n.id === 'email').text, 'say "hi" & <b>');
   assert.ok(readScreen(real('android-8-other-program-frozen.xml')).some((n) => n.id === 'aerr_wait'));
 });

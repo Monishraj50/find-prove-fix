@@ -90,7 +90,7 @@ function readScreen(xml) {
     if (m[0] === '</node>') { open.pop(); continue; }
     const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map(([, k, v, w]) => [k, plain(v ?? w)])), yes = (k) => a[k] === 'true';
     const n = { text: (a.text || '').trim(), desc: (a['content-desc'] || '').trim(), hint: (a.hint || '').trim(), id: (a['resource-id'] || '').split('/').pop(), type: (a.class || '').split('.').pop(), pkg: a.package || '', box: (a.bounds?.match(/-?\d+/g) || [0, 0, 0, 0]).map(Number),
-      tap: yes('clickable'), checkable: yes('checkable'), checked: yes('checked'), selected: yes('selected'), enabled: a.enabled !== 'false', scrolls: yes('scrollable'), password: yes('password'), inside: [], parent: open.at(-1) };
+      tap: yes('clickable'), checkable: yes('checkable'), checked: yes('checked'), selected: yes('selected'), enabled: a.enabled !== 'false', scrolls: yes('scrollable'), password: yes('password'), layer: Number(a['drawing-order']) || 0, inside: [], parent: open.at(-1) };
     if (m[2] && /^(status|navigation)BarBackground$/.test(n.id)) continue; // coloured areas of the phone itself, which come and go
     n.field = /EditText$|AutoComplete/.test(n.type);
     n.maybeHint = n.field && a.hint === undefined && !!n.text; // older Android versions show a hint like typed text
@@ -98,6 +98,8 @@ function readScreen(xml) {
     n.parent?.inside.push(n);
     if (!m[2]) open.push(n);
   }
+  // Rows of menus and classic lists do not say that they can be tapped, because Android adds this only while a screen reader is on.
+  for (const n of nodes) if (/(List|Grid)View$/.test(n.parent?.type) && !everything(n).some((x) => x.tap || x.field)) n.tap = true;
   return nodes.length ? nodes : null;
 }
 const everything = (n) => [n, ...n.inside.flatMap(everything)];
@@ -105,4 +107,12 @@ const everything = (n) => [n, ...n.inside.flatMap(everything)];
 const spoken = (n) => n.text || n.desc || n.hint || everything(n).slice(1).map((x) => x.text || x.desc).filter(Boolean).join(' ').slice(0, 60);
 const called = (n) => spoken(n) || n.id.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2') || n.type;
 
-module.exports = { listPhones, pickPhone, readCrashes, readScreen, spoken, called, quote };
+/** A place where a finger really meets this control. A bar or another control may lie over a part of it. null: it is hidden completely. */
+function aim(n, bars = []) {
+  const line = (x) => { const l = []; for (; x; x = x.parent) l.unshift(x); return l; }, mine = line(n), [a, b, c, d] = n.box;
+  const over = (x) => { const other = line(x), i = other.findIndex((p, k) => p !== mine[k]); return i > 0 && !!mine[i] && other[i].layer > mine[i].layer; }; // newer versions of Android tell what is drawn later
+  const above = [...everything(mine[0]).filter((x) => (x.tap || x.field || x.scrolls || x.id === 'action_bar_container') && over(x)), ...bars].map((x) => x.box);
+  return [[5, 5], [5, 8], [5, 2], [2, 5], [8, 5], [2, 8], [8, 8], [5, 9.5], [5, 0.5]].map(([x, y]) => [a + (c - a) * x / 10, b + (d - b) * y / 10]).find(([x, y]) => !above.some((o) => x >= o[0] && x <= o[2] && y >= o[1] && y <= o[3])) || null;
+}
+
+module.exports = { listPhones, pickPhone, readCrashes, readScreen, spoken, called, aim, quote };

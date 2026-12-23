@@ -16,7 +16,7 @@ npm start                   # then open http://localhost:3000
 ```
 
 To try it out, run `npm run demo` in a second window and test `http://localhost:4000`. This is a small shop with
-planted mistakes. `test/apps/bad.apk` is an app of the same kind.
+planted mistakes. `test/apps/bad.apk` is an app of the same kind, and `test/apps/shop-bad.apk` is one for a phone.
 
 It was developed and tested on Linux. Windows and Mac should work the same way, but nobody has tried it there yet.
 
@@ -73,8 +73,14 @@ applies to all lines after it. An OpenAPI description is found by itself or give
 Install Google's free [Platform-Tools](https://developer.android.com/tools/releases/platform-tools), switch on "USB
 debugging" on the phone, connect it and tap "Allow". The app is installed, used, and removed again, and the phone gets its
 settings back. Use a phone without private data. An app that is already on the phone is only touched with `--replace`.
+Buttons such as "Delete" or "Buy" are not pressed, except by "Random use", which taps anywhere. So log in with a test account.
 
-This part was developed with the documented formats of Android and a pretend phone. It has not run on a real phone yet.
+**No phone?** Google's free [Android Studio](https://developer.android.com/studio) contains virtual phones. Open its
+Device Manager, create a phone and start it. QA Tester finds it by itself, and Platform-Tools are already included.
+
+These ten tests were checked on the real Android 8, 11 and 16 in Google's emulator, with the small shop app of this
+project, once with planted mistakes and once without, and with free apps from F-Droid. They have not met a phone in the
+hand yet, so phones from Samsung, Xiaomi and others may still bring surprises.
 
 ## What it does to a website
 

@@ -74,7 +74,7 @@ function next() {
 }
 
 /** Takes over only known settings of the right type. The tests check their values. */
-const SETTINGS = { quick: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', seed: 'number', login: 'string', flows: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', load: 'object', stress: 'object' };
+const SETTINGS = { quick: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', minutes: 'number', seed: 'number', login: 'string', flows: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', load: 'object', stress: 'object' };
 function settings(body) {
   const opts = {};
   for (const [name, type] of Object.entries(SETTINGS)) {

@@ -11,7 +11,7 @@ const { METHODS } = require('../methods');
 const { RISKY_LABEL } = require('../web/safety');
 const { launcher } = require('./android');
 const { readZip } = require('./open');
-const { pickPhone, readCrashes, readScreen, spoken, called, quote } = require('./adb');
+const { pickPhone, readCrashes, readScreen, spoken, called, aim, quote } = require('./adb');
 
 const SECRET = 'Qa7391geheim'; // typed into password fields, then looked for in the phone's log
 const PERMISSION = /permissioncontroller|packageinstaller/;
@@ -24,7 +24,7 @@ const INSTALL = {
 // Websites are guarded: nothing that changes data gets through. An app is not, so more labels are left alone.
 const risky = (label) => RISKY_LABEL.test(label) || /\b(sign ?up|register|create (an |my )?account|subscribe|post|share|invite|call|upload|install|update|reset)\b/i.test(label);
 /** What nobody expects in a field. The longest comes last, because clearing it would take too long. */
-const ODD = [['leaving the fields empty', ''], ['typing signs into the fields', '\'"<b>&;%$\\{}'], ['typing a far too large number into the fields', '-99999999999999999999.5'], ['typing a very long text into the fields', 'A very long text. '.repeat(25)]];
+const ODD = [['leaving the fields empty', ''], ['typing signs into the fields', '\'"<b>&;%$\\{}'], ['typing a far too large number into the fields', '-99999999999999999999.5'], ['typing a very long text into the fields', 'Averylongtext.'.repeat(32)]]; // no spaces: outside of a field, a space presses a button
 
 async function runOnPhone(app, phone, t) {
   const { on, chosen, page, pages, extra, outDir, log } = t, mine = METHODS.android.filter((m) => m.phone).map((m) => m.id);
@@ -65,7 +65,7 @@ async function runOnPhone(app, phone, t) {
   const look = async () => {
     const since = Date.now();
     let mute = 0, tries = 0;
-    const note = () => { if (tries > 2 && mute > 5000 * pace) frozen = { ms: mute, doing }; }; // Android itself calls 5 seconds without an answer a freeze
+    const note = () => { if (tries > 1 && mute > 5000 * pace) frozen = { ms: mute, doing }; }; // Android itself calls 5 seconds without an answer a freeze
     for (let i = 0; i < 4 || (mute && Date.now() - since < 40000 * pace); i++) {
       const answer = await sh('uiautomator dump /data/local/tmp/qa.xml 2>&1; cat /data/local/tmp/qa.xml; rm -f /data/local/tmp/qa.xml', { timeout: 120000 }), s = readScreen(answer);
       if (/null root node/.test(answer)) { mute = Date.now() - since; tries++; }
@@ -88,7 +88,8 @@ async function runOnPhone(app, phone, t) {
   };
   const front = async () => (await sh("dumpsys activity activities | grep -m 1 -E 'ResumedActivity'")).match(/ u\d+ ([\w.]+)\/([\w.$]+)/) || [];
   const activity = async () => (await front())[2]?.split('.').pop() || 'Screen', inFront = async () => (await front())[1] === app.pkg;
-  const tap = ({ box: [a, b, c, d] }) => sh(`input tap ${Math.round((a + c) / 2)} ${Math.round((b + d) / 2)}`);
+  let edges = []; // the bars of the phone, as last seen
+  const free = (n) => !!aim(n, edges), tap = (n) => { const [a, b, c, d] = n.box, [x, y] = aim(n, edges) || [(a + c) / 2, (b + d) / 2]; return sh(`input tap ${Math.round(x)} ${Math.round(y)}`); };
   /** Android types "%s" as a space, so the two signs themselves are sent one after the other. Letters that wait for more than ten seconds get lost, so long texts are sent in pieces. */
   const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); for (const part of text.split(/(?<=%)(?=s)/).flatMap((x) => x.match(/.{1,90}/g))) await sh(`input text ${quote(part.replace(/ /g, '%s'))}`); };
   const clear = (n) => sh(`input keyevent 123${' 67'.repeat(Math.min(80, Math.max(20, n.text.length + 1)))}`); // to the end, then delete
@@ -125,15 +126,17 @@ async function runOnPhone(app, phone, t) {
 
   /** Shows a screen for the first time: takes a picture, checks it, and lists what can be tapped. */
   const remember = async (ui, name, sign) => {
-    const title = ui.find((n) => /title|toolbar/i.test(n.id) && spoken(n)), many = [...known.values()].filter((s) => s.name === name).length;
-    const s = { name, page: { url: many ? `${name} (${many + 1})` : name, title: title ? spoken(title) : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), todo: [], rows: {}, leads: {}, scrolls: 0 };
+    const up = (n, test) => { for (let x = n.parent; x; x = x.parent) if (test(x)) return true; return false; }, menu = ui.find((n) => /(List|Grid)View$/.test(n.type) && n.box[2] - n.box[0] < size[0] * 0.9);
+    const title = ui.find((n) => n.text && !n.field && !n.tap && (/title/i.test(n.id) || up(n, (x) => /toolbar|action_?bar/i.test(x.id))) && !up(n, (x) => x.tap)), many = [...known.values()].filter((s) => s.name === name).length;
+    const s = { name, page: { url: many ? `${name} (${many + 1})` : name, title: title ? title.text : menu ? `Menu: ${menu.inside.map(spoken).filter(Boolean).slice(0, 4).join(', ')}` : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), hidden: new Map(), todo: [], rows: {}, leads: {}, scrolls: 0 };
     known.set(sign, s);
     pages.push(s.page);
     const file = await shot(`screen-${++shots}`);
     if (file) s.page.screenshots.phone = file;
+    edges = await bars();
     list(s, ui);
     if (on('accessibility')) for (const i of checkScreen(ui, density, size)) s.page.issues.push({ ...i, device: phone.name });
-    const covered = on('clicking') ? underBars(ui, await bars()) : [];
+    const covered = on('clicking') ? underBars(ui, edges) : [];
     if (covered.length) add('clicking', 'major', 'Content lies under a bar', some(covered), 'Android 15 and later draw apps from edge to edge. Keep a distance with window insets, or with android:fitsSystemWindows.', s.page);
     return s;
   };
@@ -142,6 +145,7 @@ async function runOnPhone(app, phone, t) {
     for (const n of ui) {
       if (!n.tap || !n.enabled || n.pkg !== app.pkg || n.field || n.box[2] - n.box[0] < 4 || s.done.has(id(n)) || s.todo.some((x) => x.id === id(n)) || (!spoken(n) && halfHidden(n, ui))) continue;
       if (risky(called(n))) { s.done.add(id(n)); s.page.actions.push({ label: called(n), result: 'skipped, could change something' }); continue; }
+      if (!free(n)) { s.hidden.set(id(n), called(n)); continue; } // perhaps it can be reached after scrolling
       // Rows of a list share their id. Many modern apps have no ids at all: there, rows are equally wide neighbours in a list.
       const kind = n.id ? `${n.type}#${n.id}` : n.parent?.scrolls && n.parent.inside.filter((x) => x.type === n.type && x.box[0] === n.box[0] && x.box[2] === n.box[2]).length >= 3 ? `${n.type} in a list` : id(n);
       s.rows[kind] = (s.rows[kind] || 0) + 1;
@@ -149,7 +153,7 @@ async function runOnPhone(app, phone, t) {
     }
   };
   const fillFields = async (ui) => {
-    for (const n of ui.filter((x) => x.field && x.enabled && (!x.text || x.text === x.hint || x.password || x.maybeHint)).slice(0, 6)) {
+    for (const n of ui.filter((x) => x.field && x.enabled && free(x) && (!x.text || x.text === x.hint || x.password || x.maybeHint)).slice(0, 6)) {
       const what = `${n.text} ${n.hint} ${n.desc} ${n.id}`.toLowerCase(), text = n.password ? SECRET : /mail/.test(what) ? 'test@example.com' : /phone|mobile/.test(what) ? '5551234567' : /number|amount|age|zip|quantity|pin/.test(what) ? '12' : 'Test';
       await tap(n);
       await settle(300);
@@ -214,9 +218,12 @@ async function runOnPhone(app, phone, t) {
 
     // ---- every screen ----
     if (on('clicking') || on('accessibility') || on('forms')) {
-      await explore();
+      const walk = await explore();
       const taps = [...known.values()].reduce((n, s) => n + s.page.actions.filter((a) => !/skipped/.test(a.result)).length, 0);
-      if (on('clicking')) { if (known.size) did('clicking', `${known.size} screens, ${taps} controls tapped on ${phone.name}`); else none('clicking', 'The screens could not be read. This is normal for games'); }
+      if (walk.blank) {
+        if (on('accessibility')) add('accessibility', 'major', 'Screen readers find nothing in this app', 'Android knows no text and no button on its screens.', 'Describe texts and buttons for TalkBack. Apps that draw everything themselves, such as games, need extra code for this.');
+        if (on('clicking')) none('clicking', 'The app draws its screens itself, as games do, and does not tell Android about its buttons. Only random use can try it');
+      } else if (on('clicking')) { if (known.size) did('clicking', `${known.size} ${known.size === 1 ? 'screen' : 'screens'}, ${taps} controls tapped on ${phone.name}${walk.rest}`); else none('clicking', 'The screens could not be read, because something on them never stops moving'); }
       if (on('forms')) { if (oddScreens) did('forms', `Empty fields, signs, too large numbers and very long text on ${oddScreens} ${oddScreens === 1 ? 'screen' : 'screens'}`); else none('forms', 'No screen with a field was found'); }
       const worst = moves.sort((a, b) => b.slow - a.slow)[0];
       if (worst) {
@@ -257,10 +264,12 @@ async function runOnPhone(app, phone, t) {
 
   /** Walks through the app like a curious user: taps what is new, goes back when everything was tried. */
   async function explore() {
-    const most = { taps: 90, screens: t.screens || 20 }, until = Date.now() + 300000 * Math.min(Math.max(pace, 1), 4), asked = new Set(), blame = ['clicking', 'forms', 'accessibility'].find(on);
-    let taps = 0, stuck = 0, blind = 0, from = null, ready = null;
-    while (taps < most.taps && stuck < 6 && blind < 3 && Date.now() < until) {
-      log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * (taps / most.taps));
+    const begin = Date.now(), long = 60000 * (t.minutes || 15 * Math.min(Math.max(pace, 1), 2)), most = { taps: 400, screens: t.screens || 40 }, asked = new Set(), blame = ['clicking', 'forms', 'accessibility'].find(on);
+    // Three rows of a list that lead to the same screen are enough. Rows that lead to different screens are all tried.
+    const left = (x) => x.todo.filter(({ kind }) => { const l = x.leads[kind]; return !(l?.length >= 3 && new Set(l).size === 1 && l[0] !== x.sign); });
+    let taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null;
+    while (taps < most.taps && stuck < 6 && blind < 3 && Date.now() - begin < long) {
+      log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * Math.max(taps / most.taps, (Date.now() - begin) / long));
       let ui = ready || await look(); // what was seen after the last tap is good enough for the next one
       ready = null;
       if (!ui) { blind++; await key(4); await settle(); continue; }
@@ -285,6 +294,9 @@ async function runOnPhone(app, phone, t) {
         stuck++;
         continue;
       }
+      const blank = !ui.some((n) => n.pkg === app.pkg && (n.tap || n.field || n.text || n.desc));
+      if (blank && empty++ < 4) { await settle(2000); continue; } // still loading?
+      empty = 0;
       const name = await activity(), sign = `${name}\n${[...new Set(ui.filter((n) => n.pkg === app.pkg).map((n) => `${n.type}#${n.id}`))].sort().join()}\n${ui.some((n) => n.id) ? '' : ui.map((n) => n.text).filter(Boolean).slice(0, 4)}`;
       let s = known.get(sign);
       const came = from;
@@ -292,7 +304,7 @@ async function runOnPhone(app, phone, t) {
       if (came) (came.s.leads[came.kind] ||= []).push(sign);
       if (!s) {
         if (known.size >= most.screens) { stuck++; await key(4); await settle(); continue; }
-        s = Object.assign(await remember(ui, name, sign), { sign, via: came, visits: 0 });
+        s = Object.assign(await remember(ui, name, sign), { sign, via: came, visits: 0, blank });
         stuck = 0;
       }
       if (s.life !== life && !s.breaks && ui.some((n) => n.field)) { // on the first visit, and after every restart, because then the fields are empty again
@@ -302,11 +314,9 @@ async function runOnPhone(app, phone, t) {
         ui = (await look()) || ui;
         if (await crashes(blame, s.page)) { s.breaks = true; await fresh(); continue; }
       }
-      // Three rows of a list that lead to the same screen are enough. Rows that lead to different screens are all tried.
-      const left = (x) => x.todo.filter(({ kind }) => { const l = x.leads[kind]; return !(l?.length >= 3 && new Set(l).size === 1 && l[0] !== x.sign); });
       s.todo = left(s);
       const next = s.todo.shift(), target = next && ui.find((n) => id(n) === next.id);
-      if (next && !target) { s.done.add(next.id); continue; }
+      if (next && !(target && free(target))) { s.done.add(next.id); continue; }
       if (!next) {
         if (s.scrolls < 2 && ui.some((n) => n.scrolls)) { // look further down before leaving
           if (!s.scrolls++ && on('speed') && !lame() && moves.length < 3) await smooth(s);
@@ -336,7 +346,7 @@ async function runOnPhone(app, phone, t) {
       }
       s.done.add(next.id);
       taps++;
-      stuck = 0;
+      stuck = s.visits = 0;
       from = { s, kind: next.kind, next };
       doing = `tapping "${next.label}" on ${s.page.url}`;
       const before = print(ui), button = on('clicking') && /Button|Image/.test(target.type), was = button && await picture();
@@ -371,6 +381,9 @@ async function runOnPhone(app, phone, t) {
       s.page.actions.push({ label: next.label, result: same() ? 'no reaction' : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
       if (button && same()) add('clicking', 'minor', 'Button does nothing', `"${next.label}" was tapped twice`, 'Connect it to an action, or show it as switched off.', s.page);
     }
+    for (const s of known.values()) for (const [n, label] of s.hidden) if (!s.done.has(n) && !s.todo.some((x) => x.id === n)) s.page.actions.push({ label, result: 'hidden behind something else' });
+    const over = Date.now() - begin >= long, rest = [...known.values()].reduce((n, s) => n + left(s).length, 0);
+    return { blank: known.size > 0 && [...known.values()].every((s) => s.blank), rest: over ? `. The ${Math.round(long / 60000)} minutes were over before everything was tried` : rest ? `. ${rest} more could not be reached again` : '' };
   }
 
   /** Scrolls quickly down and up again. Android counts the pictures that came too late. */
@@ -390,12 +403,12 @@ async function runOnPhone(app, phone, t) {
   /** Every round fills all fields of the screen and taps its button. The app may refuse, but it must not crash. */
   async function oddInput(s) {
     for (const [what, text] of ODD) {
-      const ui = await look(), fields = (ui || []).filter((n) => n.field && n.enabled && n.pkg === app.pkg).slice(0, 5);
+      const ui = await look(), fields = (ui || []).filter((n) => n.field && n.enabled && n.pkg === app.pkg && free(n)).slice(0, 5);
       if (!fields.length) return; // the app has moved on
       doing = `${what} on ${s.page.url}`;
       for (const n of fields) { await tap(n); await settle(300); await clear(n); if (text) await type(text); await hideKeyboard(); await settle(200); }
       if (await crashes('forms', s.page)) return void await fresh();
-      const below = ui.filter((n) => n.tap && n.enabled && !n.field && !n.checkable && n.box[1] >= fields.at(-1).box[3] - 2 && !risky(called(n))), button = below.find((n) => /Button$/.test(n.type)) || below[0];
+      const below = ui.filter((n) => n.tap && n.enabled && free(n) && !n.field && !n.checkable && n.box[1] >= fields.at(-1).box[3] - 2 && !risky(called(n))), button = below.find((n) => /Button$/.test(n.type)) || below[0];
       if (!button) continue;
       doing += ` and tapping "${called(button)}"`;
       await tap(button);
