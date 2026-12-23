@@ -33,7 +33,8 @@ test('phones: wide content, cut text, small targets, tiny text and huge bars', a
   const r = await check({
     '/': good('<div style="width:900px">wide</div><button aria-label="x" style="width:12px;height:12px;padding:0"></button><button aria-label="y" style="width:12px;height:12px;padding:0"></button><p style="font-size:9px">tiny text</p><div style="position:fixed;bottom:0;left:0;right:0;height:60%;background:#eee">Install our app</div><p><a href="/cut">Cut</a> <a href="/old">Old</a></p>'),
     '/cut': good('<style>html{overflow-x:hidden}</style><p style="width:700px">This text is wider than the screen</p>'), '/old': { headers: SAFE, body: '<!DOCTYPE html><html lang="en"><title>Old</title><h1>Old page</h1></html>' },
-  }, { only: ['phones'], devices: ['mobile', 'small'] });
+  }, { only: ['phones'], devices: ['small', 'mobile'] });
+  assert.deepEqual(Object.keys(r.pages[0].screenshots), ['desktop', 'mobile', 'small'], 'always in the same order');
   has(r, /Page scrolls sideways .*wide/, /hard to tap/, /Text is too small "?tiny text/, /covers much of the screen "Install our app" covers 60%/, /not made for phones/, /cut off at the edge/);
 });
 test('other browsers: errors and empty pages that Chrome does not show', async (t) => {

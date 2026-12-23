@@ -31,6 +31,8 @@ async function onDevices(browser, pages, names, { shotDir, options, log }) {
     });
     await ctx.close();
   });
+  // Pictures are taken side by side. The report shows them in the order of the list.
+  for (const p of pages) p.screenshots = { ...Object.fromEntries(Object.keys(DEVICES).filter((k) => p.screenshots[k]).map((k) => [k, p.screenshots[k]])), ...p.screenshots };
 }
 
 const NAMES = { firefox: 'Firefox', webkit: 'Safari engine' };
