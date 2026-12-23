@@ -36,7 +36,7 @@ function compareWithPrevious(report, outDir) {
     try {
       const [one, two] = [path.join(outDir, x), path.join(last.dir, y)].map((f) => PNG.sync.read(fs.readFileSync(f))), width = Math.max(one.width, two.width), height = Math.max(one.height, two.height), diff = new PNG({ width, height });
       if (screen === 'phone') { // an app: the clock and the battery at the top always change, and another phone always looks different
-        if (one.width !== two.width || one.height !== two.height) continue;
+        if (one.width !== two.width || one.height !== two.height || String(report.devices) !== String(prev.devices)) continue;
         for (const img of [one, two]) img.data.fill(255, 0, 4 * width * Math.round(height * 0.06));
       }
       // Pictures of different sizes are put on the same white sheet first. One extra row is not a new design.

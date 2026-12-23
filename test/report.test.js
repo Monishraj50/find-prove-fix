@@ -106,7 +106,7 @@ test('random findings are new only when the error itself is new, and never calle
 });
 test('screens of an app are compared without the clock, and only on the same phone', () => {
   const dir = tmp(), run = (name, day, pictures) => {
-    const out = path.join(dir, name), report = { kind: 'android', target: 'a.apk', startedAt: `2026-12-0${day}T00:00:00.000Z`, methods: METHODS.android.map((m) => ({ id: m.id, ran: true })), pages: Object.keys(pictures).map((url) => ({ url, issues: [], screenshots: { phone: `${url}.png` } })) };
+    const out = path.join(dir, name), report = { kind: 'android', target: 'a.apk', devices: [day === 3 ? 'Phone B' : 'Phone A'], startedAt: `2026-12-0${day}T00:00:00.000Z`, methods: METHODS.android.map((m) => ({ id: m.id, ran: true })), pages: Object.keys(pictures).map((url) => ({ url, issues: [], screenshots: { phone: `${url}.png` } })) };
     fs.mkdirSync(out); for (const [k, v] of Object.entries(pictures)) fs.writeFileSync(path.join(out, `${k}.png`), v); fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report));
     return compareWithPrevious(report, out).comparison;
   };
@@ -115,6 +115,7 @@ test('screens of an app are compared without the clock, and only on the same pho
     run('1', 1, { Main: picture(90, 200, stripes), Menu: picture(90, 200, stripes), Other: picture(90, 200, stripes) });
     const { visual } = run('2', 2, { Main: picture(90, 200, clock), Menu: picture(90, 200, button), Other: picture(80, 190, stripes) });
     assert.deepEqual(visual.map((v) => [v.url, v.screen]), [['Menu', 'phone']]);
+    assert.deepEqual(run('3', 3, { Main: picture(90, 200, button) }).visual, [], 'another phone of the same size');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('a picture in which the browser repeated one corner is noticed', () => {

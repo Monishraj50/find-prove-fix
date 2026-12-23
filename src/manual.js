@@ -7,6 +7,7 @@ const WEB = [
   ['Real phones', 'Open the site on one iPhone and one Android phone. Try the keyboard, swiping, turning the phone and the camera.'],
   ['Text, prices and law', 'Read the main pages aloud. Check facts, prices, translations, terms and the legal notice.'],
   ['Backup', 'Restore the last backup on a test server and check that the site works there.'],
+  ['Penetration test', 'If the site has logins, payments or personal data, let a security expert try to break in before the launch. A program only finds known kinds of holes.'],
 ];
 const APP = [
   ['Usability test', 'Ask 3 to 5 people who do not know the app to do its most important task. Do not help. Note where they stop.'],
@@ -16,6 +17,7 @@ const APP = [
   ['Weak connection', 'Use the app in a lift, on a train and in flight mode, and switch between Wi-Fi and mobile data.'],
   ['Screen reader', 'Do the main task with TalkBack (Android) or VoiceOver (iPhone) and without looking at the screen.'],
   ['Battery and heat', 'Use the app for 30 minutes on a real phone. Check the battery use in the system settings.'],
+  ['Penetration test', 'If the app handles money, health or other private data, let a security expert try to break in, also through its server.'],
   ['Notifications and links', 'Tap a push message and a web link while the app is open, in the background and closed.'],
 ];
 

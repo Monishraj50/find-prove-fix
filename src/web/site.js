@@ -1,7 +1,7 @@
 // Checks that belong to the whole site instead of one page.
 const tls = require('tls');
 const { isLocal } = require('./page-checks');
-const { clearOverlays, visit, NO } = require('./browser');
+const { clearOverlays, visit, NO, YES } = require('./browser');
 const { issue, some, pool, firstLine } = require('../util');
 
 const get = (ctx, url, opts = {}) => ctx.request.fetch(url, { timeout: 12000, maxRedirects: 5, ...opts }).catch(() => null);
@@ -46,13 +46,13 @@ const chainOf = (url, ca = tls.rootCertificates) => new Promise((done) => {
   });
   socket.setTimeout(8000, () => { socket.destroy(); done([]); }).on('error', () => done([]));
 });
-// https://blog.google/security/keeping-https-connections-safe-in-chrome/ (December 2026). Firefox follows on the same day.
+// https://blog.google/security/keeping-https-connections-safe-in-chrome/ (December 2026)
 const NO_P256 = Date.UTC(2027, 2, 15);
 function oldIssuer([own, ...issuers]) {
   const old = issuers.find((c) => c.nistCurve === 'P-256');
   if (!old) return null;
   const end = new Date(own.valid_to), late = end > NO_P256, day = end.toISOString().slice(0, 10);
-  return issue('security', late ? 'major' : 'info', 'Browsers will refuse this certificate from 15 March 2027', `Chrome and Firefox then stop trusting issuers with a key of the kind P-256, such as "${old.subject.CN || old.subject.O}". Your certificate ends on ${day}`, late ? 'Ask your certificate provider or your host for a new certificate from another issuer before that day.' : 'It ends before that day. Check that the next certificate comes from another issuer.');
+  return issue('security', late ? 'major' : 'info', 'Browsers will refuse this certificate from 15 March 2027', `Chrome then stops trusting issuers with a key of the kind P-256, such as "${old.subject.CN || old.subject.O}", and other browsers plan the same. Your certificate ends on ${day}`, late ? 'Ask your certificate provider or your host for a new certificate from another issuer before that day.' : 'It ends before that day. Check that the next certificate comes from another issuer.');
 }
 /** Certificate, encryption, cookies and files that should not be public. */
 async function security(browser, ctx, site, start, scripts) {
@@ -153,7 +153,8 @@ async function privacy(browser, site, pages, options) {
     if (first.length || stored.length) add('major', 'Tracking starts before the visitor agrees', [first.length && `Services: ${some(first, 5)}`, stored.length && `Cookies: ${some(stored, 5)}`, !asks && 'The site does not ask for consent'].filter(Boolean).join('. '), 'Load these only after the visitor agreed. In the EU, the UK and many other countries this is a legal duty. Ask a legal expert about yours.');
     if (asks) {
       hosts = new Set();
-      const said = await clearOverlays(page), no = said.find((x) => NO.test(x)); // it chooses "Reject" if there is one
+      // It chooses "Reject" if there is one. A "No thanks" to a newsletter is not an answer about cookies.
+      const said = (await clearOverlays(page)).filter((x) => x.cookies).map((x) => x.label), yes = said.find((x) => YES.test(x)), no = !yes && said.find((x) => NO.test(x));
       if (no) { // cookies from before the answer do not count
         await page.goto('about:blank');
         await ctx.clearCookies({ name: COOKIES });
@@ -163,7 +164,7 @@ async function privacy(browser, site, pages, options) {
       await page.waitForTimeout(1500);
       const now = trackers(), kept = await cookies(), what = [now.length && `Services: ${some(now, 5)}`, kept.length && `Cookies: ${some(kept, 5)}`].filter(Boolean).join('. ');
       if (what && no) add(kept.length ? 'major' : 'minor', 'Tracking goes on after the visitor said no', `After "${no}". ${what}`, kept.length ? 'These must not load after a "no". Check the settings of the cookie banner.' : 'Some services can run without cookies. Check that this is switched on, or do not load them after a "no".');
-      if (what && !no && said.length) add('minor', 'Cookie banner has no button to say no', `The first choice is "${said[0]}". After it: ${what}`, 'Put "Reject" next to "Accept". Authorities in several EU countries demand it.');
+      if (what && yes) add('minor', 'Cookie banner has no button to say no', `The first choice is "${yes}". After it: ${what}`, 'Put "Reject" next to "Accept". Authorities in several EU countries demand it.');
     }
     const personal = pages.some((p) => p.dom?.forms.some((f) => f.fields.some((x) => x.type === 'email' || x.type === 'tel' || x.type === 'password')));
     if (!pages.some((p) => p.dom?.policyLink)) add(first.length || stored.length || personal ? 'major' : 'info', 'No link to a privacy policy', personal ? 'The site has forms that ask for personal data' : '', 'Add a privacy policy and link to it on every page.');

@@ -27,6 +27,10 @@ test('privacy: tracking after "no", banners without a "no", in other languages a
   has(german, /After "Alle ablehnen"/); none(german, /Tracking starts before/);
   has(only, /no button to say no The first choice is "Accept"\. After it: Services: Google Analytics/); none(only, /said no/);
   none(obeys, /^privacy/); none(honest, /^privacy/);
+  // A "no" to something else is not a "no" to cookies.
+  const news = (x) => `<div role="dialog" aria-label="News" id="news" style="position:fixed;inset:0 0 auto;height:200px;background:#fff">Our newsletter <button onclick="news.remove()">No thanks</button></div>${x}`;
+  const [letter, obeysToo] = await Promise.all([run(press('Accept all', 'yes', 'ga()'), ga('localStorage.a=="yes"'), news), run(both, ga('localStorage.a=="yes"'), news)]);
+  has(letter, /no button to say no The first choice is "Accept all"/); none(letter, /said no/); none(obeysToo, /^privacy/);
   const inside = { '/': { body: good(`${policy}<div id="cookie-host"></div><script>const r=document.getElementById('cookie-host').attachShadow({mode:'open'});if(!localStorage.a)r.innerHTML='<div style="position:fixed;inset:auto 0 0;height:200px;background:#fff">Cookies <button>Reject all</button></div>';r.querySelector('button')?.addEventListener('click',()=>{localStorage.a=1;r.innerHTML=''});${GA}</script>`).body }, '/p': good() };
   has(await check(inside, { only: ['privacy'] }), /After "Reject all"/);
 });

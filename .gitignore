@@ -1,6 +1,5 @@
 node_modules
-reports
-research/research_notes
+/reports
 *.png
 !docs/*.png
 *.idsig

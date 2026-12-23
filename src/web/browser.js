@@ -93,11 +93,11 @@ const NO = word('reject|decline|refuse|deny|disagree|no,? thanks|not now|(only|u
 const YES = word("accept|agree|allow|i agree|ok|okay|got it|i understand|understood|(alle )?(akzeptieren|zulassen)|zustimmen|einverstanden|verstanden|(tout )?accepter|j'accepte|aceptar|aceito|aceitar|accett[ao]|(alles )?accepteren|akkoord|zaakceptuj|akceptuję|acceptera|godkänn|godta|tillad|hyväksy|(tümünü )?kabul et");
 const CLOSE = /^(close|dismiss|skip|maybe later|schließen|fermer|cerrar|chiudi|fechar|sluiten)(?!\p{L})|^[×✕✖xX]$/iu;
 
-/** Closes cookie banners and pop-ups the way a visitor would, so they do not hide the page from the tests. Returns the names of the buttons it pressed. */
+/** Closes cookie banners and pop-ups the way a visitor would, so they do not hide the page from the tests. Returns the buttons it pressed, and whether each belonged to a question about cookies. */
 async function clearOverlays(page) {
   const said = [], order = [NO, YES, CLOSE].map((re) => re.source);
   for (let i = 0; i < 3; i++) {
-    let closed = '';
+    let closed = null;
     for (const frame of page.frames()) {
       const inBanner = frame !== page.mainFrame();
       if (inBanner && !/consent|cookie|privacy|cmp|sp_message/i.test(frame.url() + frame.name())) continue;
@@ -111,10 +111,10 @@ async function clearOverlays(page) {
         for (const re of words.map((w) => new RegExp(w, 'iu'))) for (const box of boxes)
           for (const b of box.querySelectorAll('button,[role=button],input[type=button],a:not([href]),a[href^="#"],a[href^="javascript:"]')) {
             const label = (b.innerText || b.value || b.getAttribute('aria-label') || '').trim();
-            if (visible(b) && re.test(label)) { b.click(); return label; }
+            if (visible(b) && re.test(label)) { b.click(); return { label, cookies: anywhere || /cookie|consent|einwillig|datenschutz|tracking/i.test(box.textContent) }; }
           }
-        return '';
-      }, [inBanner, order]).catch(() => '');
+        return null;
+      }, [inBanner, order]).catch(() => null);
       if (closed) break;
     }
     if (!closed) break;
@@ -139,4 +139,4 @@ async function picture(page, file) {
   for (let i = 0; i < 4 && repeats(await page.screenshot({ path: file })); i++) await page.waitForTimeout(150);
 }
 
-module.exports = { launch, recordMetrics, guardedContext, visit, clearOverlays, NO, explain, picture, repeats };
+module.exports = { launch, recordMetrics, guardedContext, visit, clearOverlays, NO, YES, explain, picture, repeats };
