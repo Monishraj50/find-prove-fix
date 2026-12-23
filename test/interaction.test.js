@@ -36,8 +36,8 @@ test('forms: empty and wrong input is refused, or reported, and never sent', asy
 });
 test('random use finds hidden errors, survives navigation, and repeats with the same seed', async () => {
   const site = () => ({ '/': good(`<label>Name <input id="n" oninput="if(this.value.includes('<'))crashy()"></label><button onclick="location.href='/two'">Go</button><p><a href="/two">Two</a></p>`), '/two': good('<p>Second</p>') });
-  const [a, b] = await Promise.all([1, 2].map(() => check(site(), { only: ['monkey'], seed: 5 })));
-  has(a, /Random use causes an error crashy is not defined, after typing .*seed 5/);
+  const [a, b] = await Promise.all([1, 2].map(() => check(site(), { only: ['monkey'], seed: 6 })));
+  has(a, /Random use causes an error crashy is not defined, after typing .*seed 6/);
   assert.equal(show(find(a, /^monkey/)).replace(/:\d+/g, ''), show(find(b, /^monkey/)).replace(/:\d+/g, ''));
   none(a, /stopped early/);
 });

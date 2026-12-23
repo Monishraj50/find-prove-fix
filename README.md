@@ -18,6 +18,8 @@ npm start                   # then open http://localhost:3000
 To try it out, run `npm run demo` in a second window and test `http://localhost:4000`. This is a small shop with
 planted mistakes. `test/apps/bad.apk` is an app of the same kind.
 
+It was developed and tested on Linux. Windows and Mac should work the same way, but nobody has tried it there yet.
+
 ## What it tests
 
 | | Website | Android app | iPhone app |

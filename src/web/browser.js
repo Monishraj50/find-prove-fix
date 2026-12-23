@@ -16,7 +16,7 @@ async function launch(name = 'chromium') {
 
 // Runs in the page before its own scripts, and records how it loads and reacts.
 function recordMetrics() {
-  const q = (window.__qa = { lcp: 0, cls: 0, tbt: 0, slowest: 0 });
+  const q = (window.__qa = { lcp: 0, cls: 0, tbt: 0, slowest: 0, asked: [] });
   const watch = (type, fn, extra) => {
     try { new PerformanceObserver((l) => l.getEntries().forEach(fn)).observe({ type, buffered: true, ...extra }); } catch { /* this browser does not measure it */ }
   };
@@ -29,6 +29,14 @@ function recordMetrics() {
     if (e.startTime - last > 1000 || e.startTime - start > 5000) { start = e.startTime; sum = 0; }
     last = e.startTime; sum += e.value; q.cls = Math.max(q.cls, sum);
   });
+  // Questions for a permission that come before the visitor has done anything.
+  const early = (owner, name, what) => {
+    const real = owner?.[name];
+    if (typeof real === 'function') owner[name] = function ask(...a) { if (!navigator.userActivation?.hasBeenActive && !q.asked.includes(what)) q.asked.push(what); return real.apply(this, a); };
+  };
+  early(window.Notification, 'requestPermission', 'notifications');
+  for (const name of ['getCurrentPosition', 'watchPosition']) early(window.Geolocation?.prototype, name, 'location');
+  early(window.MediaDevices?.prototype, 'getUserMedia', 'camera or microphone');
 }
 
 /**
@@ -78,31 +86,42 @@ async function visit(ctx, url, fn, { settle = 250, timeout = 30000 } = {}) {
   } finally { await page.close().catch(() => {}); }
 }
 
-/** Closes cookie banners and pop-ups the way a visitor would, so they do not hide the page from the tests. */
+// What visitors press on a banner, best choice first. Banners often come in the language of the country.
+const word = (list) => new RegExp(`^(${list})(?!\\p{L})`, 'iu');
+const NO = word('reject|decline|refuse|deny|disagree|no,? thanks|not now|(only|use|allow) (strictly )?(necessary|essential)|(strictly )?(necessary|essential)( cookies)? only|continue without'
+  + '|(alle )?ablehnen|nur (notwendige|erforderliche|essenzielle)|(tout )?refuser|je refuse|continuer sans|rechazar|solo (necesarias|necessari)|rifiuta|continua senza|recusar|rejeitar|(alles )?(weigeren|afwijzen)|odrzuć|neka|avvisa?|avslå|afvis|hylkää|(tümünü )?reddet');
+const YES = word("accept|agree|allow|i agree|ok|okay|got it|i understand|understood|(alle )?(akzeptieren|zulassen)|zustimmen|einverstanden|verstanden|(tout )?accepter|j'accepte|aceptar|aceito|aceitar|accett[ao]|(alles )?accepteren|akkoord|zaakceptuj|akceptuję|acceptera|godkänn|godta|tillad|hyväksy|(tümünü )?kabul et");
+const CLOSE = /^(close|dismiss|skip|maybe later|schließen|fermer|cerrar|chiudi|fechar|sluiten)(?!\p{L})|^[×✕✖xX]$/iu;
+
+/** Closes cookie banners and pop-ups the way a visitor would, so they do not hide the page from the tests. Returns the names of the buttons it pressed. */
 async function clearOverlays(page) {
+  const said = [], order = [NO, YES, CLOSE].map((re) => re.source);
   for (let i = 0; i < 3; i++) {
-    let closed = false;
+    let closed = '';
     for (const frame of page.frames()) {
       const inBanner = frame !== page.mainFrame();
       if (inBanner && !/consent|cookie|privacy|cmp|sp_message/i.test(frame.url() + frame.name())) continue;
-      closed = await frame.evaluate((anywhere) => {
-        const ORDER = [/^(reject|decline|refuse|deny|no,? thanks|not now|(only|use) (necessary|essential)|necessary only)\b/i, /^(accept|agree|allow|i agree|ok|okay|got it|i understand|understood)\b/i, /^(close|dismiss|skip|maybe later)\b|^[×✕✖xX]$/i];
+      closed = await frame.evaluate(([anywhere, words]) => {
+        const roots = [document.body];
+        for (const r of roots) for (const e of r.querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot); // some banners hide in a part of their own
         const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && (!e.checkVisibility || e.checkVisibility()); };
         const covers = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height > innerWidth * innerHeight * 0.04; };
-        const boxes = anywhere ? [document.body] : [...document.body.querySelectorAll('*')].filter((e) =>
-          (e.matches('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]') || getComputedStyle(e).position === 'fixed') && visible(e) && covers(e));
-        for (const words of ORDER) for (const box of boxes)
+        const boxes = anywhere ? roots : roots.flatMap((r) => [...r.querySelectorAll('*')]).filter((e) =>
+          (e.matches('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]') || getComputedStyle(e).position === 'fixed') && visible(e) && covers(e)).flatMap((e) => (e.shadowRoot ? [e, e.shadowRoot] : [e]));
+        for (const re of words.map((w) => new RegExp(w, 'iu'))) for (const box of boxes)
           for (const b of box.querySelectorAll('button,[role=button],input[type=button],a:not([href]),a[href^="#"],a[href^="javascript:"]')) {
             const label = (b.innerText || b.value || b.getAttribute('aria-label') || '').trim();
-            if (visible(b) && words.test(label)) { b.click(); return true; }
+            if (visible(b) && re.test(label)) { b.click(); return label; }
           }
-        return false;
-      }, inBanner).catch(() => false);
+        return '';
+      }, [inBanner, order]).catch(() => '');
       if (closed) break;
     }
-    if (!closed) return;
+    if (!closed) break;
+    said.push(closed);
     await page.waitForTimeout(250);
   }
+  return said;
 }
 
 /** True when the top left quarter of a picture was drawn over all of it. */
@@ -120,4 +139,4 @@ async function picture(page, file) {
   for (let i = 0; i < 4 && repeats(await page.screenshot({ path: file })); i++) await page.waitForTimeout(150);
 }
 
-module.exports = { launch, recordMetrics, guardedContext, visit, clearOverlays, explain, picture, repeats };
+module.exports = { launch, recordMetrics, guardedContext, visit, clearOverlays, NO, explain, picture, repeats };

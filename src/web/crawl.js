@@ -132,6 +132,8 @@ async function testPage(ctx, url, env) {
     rec.known = [...new Set(raw.scriptErrors)];
     await add('functional', () => checks.functional(raw, dom, env.site.has));
     await add('content', () => checks.content(dom));
+    await add('privacy', () => checks.questions(dom));
+    rec.media = dom.media.flatMap((m) => m.files).filter((f) => !raw.failed.some((x) => x.url === f)); // most are not loaded before somebody presses Play
     await add('speed', () => [...checks.speedTimings(rec.metrics), ...checks.speedWeight(raw, dom)]);
     await add('security', () => checks.security(raw, dom, rec.finalUrl, env.site.has));
     await add('forms', () => checks.forms(dom));
@@ -172,6 +174,7 @@ async function crawl(ctx, startUrl, { maxPages, shotDir, on, log }) {
       links.get(l.href).from.add(rec.url);
       enqueue(l.href);
     }
+    for (const f of rec.media || []) { if (!links.has(f)) links.set(f, { media: true, from: new Set() }); links.get(f).from.add(rec.url); }
   };
 
   await visit(startUrl);

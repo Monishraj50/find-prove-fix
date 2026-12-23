@@ -4,6 +4,17 @@ const assert = require('node:assert');
 const { SAFE, html, good, check, find, show, has, none } = require('./helpers');
 const svg = (size) => ({ type: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><!--${'x'.repeat(size)}--></svg>` });
 
+test('sound, video and basic page code', async () => {
+  const old = (body) => ({ headers: SAFE, type: 'text/html', body: `<html lang="en"><head><title>Old</title></head><body><main><h1>Old</h1>${body}</main></body></html>` });
+  const r = await check({
+    '/': good('<p><a href="/old">Old</a> <a href="/films">Films</a></p><video src="/intro.webm" autoplay></video><video autoplay muted loop playsinline src="/quiet.webm"></video>'),
+    '/old': old('<p>From 1998</p>'), '/films': good('<video controls preload="none"><source src="/gone.webm" type="video/webm"></video><audio controls preload="none" src="/song.ogg"></audio>'),
+    '/intro.webm': { type: 'video/webm', body: 'x' }, '/quiet.webm': { status: 404, body: 'x' }, '/song.ogg': { type: 'audio/ogg', body: 'x' },
+  }, { only: ['functional', 'links', 'content'] });
+  has(r, /content: Video or sound is set to start by itself with sound http\S+\/intro\.webm$/, /functional: Video or sound does not load \S+\/quiet\.webm \(HTTP 404\)/, /links: Video or sound does not load \S+\/gone\.webm \(HTTP 404\)/, /content: Page has no doctype/, /content: Page is not sent as UTF-8 Browsers read it as windows-1252/);
+  assert.equal(find(r, /Video or sound/).length, 3, show(find(r, /Video or sound/))); none(r, /song\.ogg/);
+  assert.deepEqual([...new Set(find(r, /doctype|UTF-8/).map((i) => new URL(i.page).pathname))], ['/old']);
+});
 test('functional: errors on the page are reported once each', async () => {
   const r = await check({ '/': good('<img src="/gone.png" alt="g"><script>console.error("shop is broken")</script><script>nope()</script><script src="/gone.js"></script><p><a href="/crash">Crash</a></p>'), '/crash': { status: 500, body: 'x' } });
   has(r, /Script error on the page nope is not defined/, /Error in the browser console shop is broken/, /functional: Server error HTTP 500/, /Script or style file does not load .*gone\.js/);

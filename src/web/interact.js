@@ -136,42 +136,45 @@ async function tryForms({ ctx, blocked }, p, tried) {
   return count;
 }
 
-/** Random clicks, typing, keys and scrolling. The same seed repeats the same actions. */
+/** Random clicks, typing, keys and scrolling. The same seed repeats the same actions, also on a slow computer. */
 async function monkey({ ctx, blocked }, p, { seed, actions = 60 }) {
-  const random = seeded(seed), pick = (list) => list[Math.floor(random() * list.length)];
-  const page = await ctx.newPage(), seen = watch(page), found = new Map();
-  const TEXTS = ['', '0', '-1', '99999999999', 'Ünïcödé 日本語 🙂', `'"<>&\\%`, 'a'.repeat(300), '   '];
+  const random = seeded(seed), page = await ctx.newPage(), seen = watch(page), found = new Map(), all = `${CONTROLS},a[href]`;
+  const TEXTS = ['', '0', '-1', '99999999999', 'Ünïcödé 日本語 🙂', `'"<>&\\%`, 'a'.repeat(300), '   '], KEYS = ['Escape', 'Enter', 'Tab', 'ArrowDown', 'End', 'Home'];
+  let did = 0, last = 'opening the page', read = 0, leaving = false;
+  page.on('request', (q) => { if (q.isNavigationRequest() && !q.frame().parentFrame()) leaving = true; });
   const openPage = async () => {
     for (let left = 3; ; left--) try { await page.goto(p.url, { waitUntil: 'load', timeout: 30000 }); break; } catch (e) { if (!left || !/interrupted|ERR_ABORTED/.test(e.message)) throw e; await page.waitForTimeout(150); }
     await clearOverlays(page);
+    leaving = false;
+  };
+  const click = async (index, clickCount) => {
+    const at = await page.evaluate(([q, n]) => { const e = document.querySelectorAll(q)[n]; e.scrollIntoView({ block: 'center', behavior: 'instant' }); const b = e.getClientRects()[0]; return [b.x + b.width / 2, b.y + b.height / 2]; }, [all, index]);
+    await page.mouse.click(...at, { clickCount });
   };
   const add = (sev, title, detail, fix) => p.issues.push(issue('monkey', sev, title, detail, fix));
-  let did = 0, last = 'opening the page';
   try {
     await openPage();
     for (; did < actions && !seen.crashed; did++) {
-      seen.reset();
-      const r = random(), writes = blocked(page);
+      // Always three numbers for one action. Otherwise a page that reacts a little later would change everything after it.
+      const [r, a, b] = [random(), random(), random()], of = (list) => list[Math.floor(a * list.length)], writes = blocked(page);
       if (r < 0.55) {
-        const controls = (await page.evaluate(listControls, `${CONTROLS},a[href]`)).filter((c) => !RISKY_LABEL.test(c.label));
-        const c = controls.length ? pick(controls) : null;
+        const c = of((await page.evaluate(listControls, all)).filter((x) => !RISKY_LABEL.test(x.label)));
         last = c ? `click on "${c.label}"` : 'click';
-        if (c) await page.locator(`${CONTROLS},a[href]`).nth(c.index).click({ timeout: 700, noWaitAfter: true, clickCount: random() < 0.2 ? 2 : 1 }).catch(() => {});
+        if (c) await Promise.race([click(c.index, b < 0.2 ? 2 : 1).catch(() => {}), page.waitForTimeout(3000)]);
       } else if (r < 0.75) {
-        const fields = page.locator('input:visible:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]),textarea:visible'), n = await fields.count();
-        const text = pick(TEXTS);
+        const fields = page.locator('input:visible:enabled:not([readonly]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]),textarea:visible:enabled:not([readonly])'), n = await fields.count(), text = of(TEXTS);
         last = `typing ${JSON.stringify(text.slice(0, 20))}`;
-        if (n) await fields.nth(Math.floor(random() * n)).fill(text, { timeout: 500 }).catch(() => {});
-      } else if (r < 0.9) { last = 'scrolling'; await page.mouse.wheel(0, Math.round((random() - 0.4) * 1500)); }
-      else { const key = pick(['Escape', 'Enter', 'Tab', 'ArrowDown', 'End', 'Home']); last = `key ${key}`; await page.keyboard.press(key); }
-      await page.waitForTimeout(60);
-      const alive = await Promise.race([page.evaluate(() => (document.body?.innerText.trim() || document.querySelector('img,canvas,video')) ? 'ok' : 'empty').catch(() => 'moving'), page.waitForTimeout(6000).then(() => 'frozen')]);
+        if (n) await fields.nth(Math.floor(b * n)).fill(text, { timeout: 1500 }).catch(() => {});
+      } else if (r < 0.9) { last = 'scrolling'; await page.mouse.wheel(0, Math.round((a - 0.4) * 1500)); }
+      else { last = `key ${of(KEYS)}`; await page.keyboard.press(of(KEYS)); }
+      const state = page.evaluate(async () => { await new Promise((done) => setTimeout(done, 60)); return document.body?.innerText.trim() || document.querySelector('img,canvas,video') ? 'ok' : 'empty'; }).catch(() => 'leaving');
+      const alive = await Promise.race([state, page.waitForTimeout(6000).then(() => 'frozen')]);
       if (alive === 'frozen') { add('critical', 'Page stops responding', `After ${last} (action ${did + 1}, seed ${seed})`, 'Look for an endless loop in the script behind this action.'); break; }
-      const stopped = blocked(page) > writes; // errors may come from our own safety stop
-      if (!stopped) for (const e of seen.errors) if (!(p.known || []).includes(e) && !found.has(e)) found.set(e, `after ${last}`);
-      if (stopped) await openPage();
-      else if (alive === 'empty') { found.set('The page became empty', `after ${last}`); await openPage(); }
-      else if (page.url().split('#')[0] !== p.url.split('#')[0]) await openPage();
+      const stopped = blocked(page) > writes, errors = seen.errors.slice(read); // errors may come from our own safety stop
+      if (!stopped) for (const e of errors) if (!(p.known || []).includes(e) && !found.has(e)) found.set(e, `after ${last}`);
+      if (alive === 'empty' && !stopped && !leaving) found.set('The page became empty', `after ${last}`);
+      if (stopped || leaving || alive !== 'ok' || page.url().split('#')[0] !== p.url.split('#')[0]) await openPage();
+      read = stopped ? seen.errors.length : read + errors.length;
     }
     if (seen.crashed) add('critical', 'Page crashes', `After ${last} (action ${did}, seed ${seed})`, 'Repeat the test with this seed while the browser console is open.');
   } catch (e) { if (!seen.crashed) add('info', 'Random use stopped early', firstLine(e)); }

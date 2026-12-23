@@ -43,13 +43,14 @@ function readContent(page) {
     return {
       title: document.title.trim(), description: meta('description'), canonical: document.querySelector('link[rel="canonical" i]')?.href || '',
       robots: meta('robots'), viewport: meta('viewport'), openGraph: !!meta('og:title'), icon: !!document.querySelector('link[rel~="icon" i]'),
-      manifest: document.querySelector('link[rel="manifest" i]')?.href || '', lang: document.documentElement.lang, charset: document.characterSet,
+      manifest: document.querySelector('link[rel="manifest" i]')?.href || '', lang: document.documentElement.lang, charset: document.characterSet, doctype: document.compatMode === 'CSS1Compat', asked: window.__qa?.asked || [],
       h1: document.querySelectorAll('h1').length, noAlt: images.filter((i) => !i.hasAttribute('alt')).length,
       structured: [...document.querySelectorAll('script[type="application/ld+json" i]')].map((s) => { try { JSON.parse(s.textContent); return ''; } catch (e) { return e.message; } }).filter(Boolean),
       hreflang: [...document.querySelectorAll('link[rel="alternate" i][hreflang]')].map((l) => ({ lang: l.hreflang, href: l.href })),
       brokenImages: images.filter((i) => i.complete && i.naturalWidth === 0 && i.currentSrc).map((i) => i.currentSrc),
       bigImages: images.filter((i) => i.naturalWidth && i.clientWidth && i.naturalWidth * i.naturalHeight > 4 * i.clientWidth * i.clientHeight * Math.max(1, devicePixelRatio) ** 2).map((i) => ({ src: i.currentSrc, has: `${i.naturalWidth}×${i.naturalHeight}`, needs: `${i.clientWidth}×${i.clientHeight}` })),
       texts, print: [document.title, document.links.length, document.getElementsByTagName('*').length, ...images.map((i) => i.src), ...texts].join('|'), empty: !document.body.innerText.trim() && !document.querySelector('img,canvas,svg,video,iframe,object,embed'),
+      media: [...document.querySelectorAll('video,audio')].map((m) => ({ loud: m.autoplay && !m.muted && !m.defaultMuted, name: m.currentSrc || m.src || m.querySelector('source')?.src || m.tagName.toLowerCase(), files: [m, ...m.querySelectorAll('source,track')].map((e) => e.src).filter((s) => /^https?:/i.test(s)) })),
       lostAnchors: [...document.querySelectorAll('a[href^="#"]')].map((a) => a.getAttribute('href').slice(1)).filter((h) => h && h !== 'top' && !/^!?\//.test(h) && !ids.has(h) && !ids.has(decodeURIComponent(h.replace(/%(?![0-9a-f]{2})/gi, '%25')))),
       badContacts: [...document.querySelectorAll('a[href^="mailto:" i],a[href^="tel:" i]')].map((a) => a.getAttribute('href')).filter((h) => (/^mailto:/i.test(h) ? !/^mailto:([^@\s?]+@[^@\s?]+\.[^@\s?]+)?(\?|$)/i.test(decodeURIComponent(h)) : !/^tel:[+\d][\d\s().;=a-z-]*$/i.test(decodeURIComponent(h)))),
       links: [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 60) })),
@@ -78,8 +79,8 @@ function functional(raw, dom, sameSite) {
   for (const e of uniq(raw.consoleErrors)) out.push(issue('functional', 'minor', 'Error in the browser console', e, 'Check what the message refers to. It often points to a feature that does not work.'));
   for (const src of uniq(dom.brokenImages)) out.push(issue('functional', 'major', 'Broken image', src, 'Upload the image or correct its address.'));
   for (const f of raw.failed.filter((x) => !dom.brokenImages.includes(x.url))) {
-    const own = sameSite(f.url), vital = /script|stylesheet/.test(f.type);
-    out.push(issue('functional', own && vital ? 'major' : 'minor', !own ? 'File from another site does not load' : vital ? 'Script or style file does not load' : 'File does not load', `${f.url} (${f.reason})`, 'Correct the address, or remove the reference if the file is no longer used.'));
+    const own = sameSite(f.url), vital = /script|stylesheet/.test(f.type), media = f.type === 'media';
+    out.push(issue('functional', own && (vital || media) ? 'major' : 'minor', media ? 'Video or sound does not load' : !own ? 'File from another site does not load' : vital ? 'Script or style file does not load' : 'File does not load', `${f.url} (${f.reason})`, 'Correct the address, or remove the reference if the file is no longer used.'));
   }
   return out;
 }
@@ -98,10 +99,16 @@ function content(dom) {
   add('major', 'Broken characters', dom.texts.filter((t) => BROKEN_CHARS.test(t)), 'Save and send the text as UTF-8.');
   if (dom.lostAnchors.length) out.push(issue('content', 'minor', 'Link jumps to a part of the page that does not exist', some(uniq(dom.lostAnchors).map((a) => '#' + a)), 'Give the target the same id as the link.'));
   if (dom.badContacts.length) out.push(issue('content', 'minor', 'Email or phone link is not valid', some(uniq(dom.badContacts)), 'Use mailto:name@example.com or tel:+15551234567.'));
+  if (dom.media.some((m) => m.loud)) out.push(issue('content', 'minor', 'Video or sound is set to start by itself with sound', some(dom.media.filter((m) => m.loud).map((m) => m.name)), 'Most browsers block this. Add "muted", or let the visitor start it.'));
+  if (!dom.doctype) out.push(issue('content', 'minor', 'Page has no doctype, or a very old one', 'Browsers then use the layout rules of the 1990s', 'Make <!DOCTYPE html> the first line of the page.'));
+  if (dom.charset !== 'UTF-8') out.push(issue('content', 'minor', 'Page is not sent as UTF-8', `Browsers read it as ${dom.charset}`, 'Save the page as UTF-8 and add <meta charset="utf-8">. Otherwise letters and signs of other languages can break.'));
   const years = dom.texts.filter((t) => /©|copyright/i.test(t)).flatMap((t) => t.match(/\b20\d\d\b/g) || []).map(Number);
   if (years.length && Math.max(...years) < new Date().getFullYear() - 1) out.push(issue('content', 'info', 'Copyright year is old', String(Math.max(...years)), 'Update the year, or leave it out.'));
   return out;
 }
+
+/** Questions that appear before the visitor has done anything. Trackers and cookies are checked once for the whole site. */
+const questions = (dom) => (dom.asked.length ? [issue('privacy', 'minor', 'Page asks for a permission as soon as it opens', `It wants: ${dom.asked.join(', ')}`, 'Ask only after the visitor pressed a button that needs it. Most people refuse a sudden question, and the browser then does not ask again.')] : []);
 
 /** Core Web Vitals and loading times. Limits are Google's: https://web.dev/articles/vitals */
 function speedTimings(m) {
@@ -214,4 +221,4 @@ function security(raw, dom, url, sameSite) {
   return out;
 }
 
-module.exports = { readPage, functional, content, speedTimings, readTimings, speedWeight, accessibility, tapTargets, seo, forms, security, isLocal };
+module.exports = { readPage, functional, content, questions, speedTimings, readTimings, speedWeight, accessibility, tapTargets, seo, forms, security, isLocal };

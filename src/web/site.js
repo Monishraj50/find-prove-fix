@@ -1,6 +1,7 @@
 // Checks that belong to the whole site instead of one page.
+const tls = require('tls');
 const { isLocal } = require('./page-checks');
-const { clearOverlays, visit } = require('./browser');
+const { clearOverlays, visit, NO } = require('./browser');
 const { issue, some, pool, firstLine } = require('../util');
 
 const get = (ctx, url, opts = {}) => ctx.request.fetch(url, { timeout: 12000, maxRedirects: 5, ...opts }).catch(() => null);
@@ -36,6 +37,23 @@ async function errorPages(ctx, site) {
 }
 
 const CERT = [[/DATE_INVALID|EXPIRED/i, 'It is expired, or not valid yet'], [/COMMON_NAME|WRONG_HOST|ALTNAME/i, 'It belongs to another address'], [/AUTHORITY|SELF.?SIGNED|UNKNOWN_ISSUER/i, 'It was not issued by an authority that browsers trust'], [/REVOKED/i, 'It was revoked']];
+/** The certificate and those of its issuers, up to the root. Empty when browsers do not trust the chain, or when the direct way is closed, for example in a company network. */
+const chainOf = (url, ca = tls.rootCertificates) => new Promise((done) => {
+  const u = new URL(url), host = u.hostname, socket = tls.connect({ host, port: u.port || 443, servername: /^[\d.]+$|:/.test(host) ? '' : host, ca, rejectUnauthorized: false }, () => {
+    const list = [];
+    if (socket.authorized) for (let c = socket.getPeerCertificate(true); c && !list.some((x) => x.fingerprint256 === c.fingerprint256); c = c.issuerCertificate) list.push(c);
+    socket.destroy(); done(list);
+  });
+  socket.setTimeout(8000, () => { socket.destroy(); done([]); }).on('error', () => done([]));
+});
+// https://blog.google/security/keeping-https-connections-safe-in-chrome/ (December 2026). Firefox follows on the same day.
+const NO_P256 = Date.UTC(2027, 2, 15);
+function oldIssuer([own, ...issuers]) {
+  const old = issuers.find((c) => c.nistCurve === 'P-256');
+  if (!old) return null;
+  const end = new Date(own.valid_to), late = end > NO_P256, day = end.toISOString().slice(0, 10);
+  return issue('security', late ? 'major' : 'info', 'Browsers will refuse this certificate from 15 March 2027', `Chrome and Firefox then stop trusting issuers with a key of the kind P-256, such as "${old.subject.CN || old.subject.O}". Your certificate ends on ${day}`, late ? 'Ask your certificate provider or your host for a new certificate from another issuer before that day.' : 'It ends before that day. Check that the next certificate comes from another issuer.');
+}
 /** Certificate, encryption, cookies and files that should not be public. */
 async function security(browser, ctx, site, start, scripts) {
   const out = [], add = (sev, title, detail, fix) => out.push(issue('security', sev, title, detail, fix));
@@ -54,6 +72,8 @@ async function security(browser, ctx, site, start, scripts) {
       const text = firstLine(e);
       if (/ERR_CERT|ERR_SSL|SSL_ERROR|SEC_ERROR/.test(text)) add(local ? 'info' : 'critical', 'Browsers do not trust the certificate', `${(CERT.find(([re]) => re.test(text)) || [])[1] || 'The secure connection fails'}. ${local ? 'This is normal on a development computer' : 'Visitors see a full-page warning'}`, 'Install a valid certificate, for example a free one from Let\'s Encrypt.');
     } finally { await strict.close(); }
+    const old = local ? null : oldIssuer(await chainOf(site.url));
+    if (old) out.push(old);
     if (!local && !u.port) {
       const plain = await get(ctx, `http://${u.host}/`, { maxRedirects: 0 });
       if (plain && !(plain.status() >= 300 && plain.status() < 400 && /^https:/.test(plain.headers().location || ''))) add('major', 'The site also opens without encryption', `http://${u.host}/ does not lead to https`, 'Redirect every http address to https.');
@@ -131,11 +151,19 @@ async function privacy(browser, site, pages, options) {
     const asks = await page.evaluate(() => /cookie|consent|einwillig|privacy settings/i.test([...document.querySelectorAll('[class*=cookie i],[id*=cookie i],[class*=consent i],[id*=consent i],[id*=onetrust i],[id*=didomi i],[id*=usercentrics i],[role=dialog],dialog[open]')].map((e) => e.innerText || e.shadowRoot?.textContent || '').join(' ')));
     const first = trackers(), stored = await cookies(), outside = hosts.size;
     if (first.length || stored.length) add('major', 'Tracking starts before the visitor agrees', [first.length && `Services: ${some(first, 5)}`, stored.length && `Cookies: ${some(stored, 5)}`, !asks && 'The site does not ask for consent'].filter(Boolean).join('. '), 'Load these only after the visitor agreed. In the EU, the UK and many other countries this is a legal duty. Ask a legal expert about yours.');
-    if (asks && first.length + stored.length) {
-      await clearOverlays(page); // chooses "reject" if there is one
+    if (asks) {
       hosts = new Set();
-      await page.reload({ waitUntil: 'load', timeout: 30000 });
+      const said = await clearOverlays(page), no = said.find((x) => NO.test(x)); // it chooses "Reject" if there is one
+      if (no) { // cookies from before the answer do not count
+        await page.goto('about:blank');
+        await ctx.clearCookies({ name: COOKIES });
+        hosts = new Set();
+        await page.goto(site.url, { waitUntil: 'load', timeout: 30000 });
+      }
       await page.waitForTimeout(1500);
+      const now = trackers(), kept = await cookies(), what = [now.length && `Services: ${some(now, 5)}`, kept.length && `Cookies: ${some(kept, 5)}`].filter(Boolean).join('. ');
+      if (what && no) add(kept.length ? 'major' : 'minor', 'Tracking goes on after the visitor said no', `After "${no}". ${what}`, kept.length ? 'These must not load after a "no". Check the settings of the cookie banner.' : 'Some services can run without cookies. Check that this is switched on, or do not load them after a "no".');
+      if (what && !no && said.length) add('minor', 'Cookie banner has no button to say no', `The first choice is "${said[0]}". After it: ${what}`, 'Put "Reject" next to "Accept". Authorities in several EU countries demand it.');
     }
     const personal = pages.some((p) => p.dom?.forms.some((f) => f.fields.some((x) => x.type === 'email' || x.type === 'tel' || x.type === 'password')));
     if (!pages.some((p) => p.dom?.policyLink)) add(first.length || stored.length || personal ? 'major' : 'info', 'No link to a privacy policy', personal ? 'The site has forms that ask for personal data' : '', 'Add a privacy policy and link to it on every page.');
@@ -174,4 +202,4 @@ async function pwa(browser, site, pages, options) {
   } finally { await ctx.close(); }
 }
 
-module.exports = { errorPages, security, seo, languages, privacy, pwa, TECHNICAL, get };
+module.exports = { errorPages, security, seo, languages, privacy, pwa, chainOf, oldIssuer, TECHNICAL, get };

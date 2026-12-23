@@ -19,11 +19,11 @@ const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !=
 
 test('a buggy app: everything planted is found, risky buttons stay untouched, settings are put back', async () => {
   const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Umbrella' });
-  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button does nothing "Offers"/, /User journey fails: Wrong .*"Umbrella" did not appear/,
+  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button does nothing "Offers"/, /User journey fails: Wrong .*"Umbrella" did not appear/,
     /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts disappear .*Terms and conditions/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60%/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
   const { phone: p } = r;
   assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
-  assert.deepEqual([p.installed, p.night, p.airplane, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, '1.0', '1', undefined, undefined]);
+  assert.deepEqual([p.installed, p.night, p.airplane, p.saver, p.battery, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, false, 'reset', '1.0', '1', undefined, undefined]);
   assert.match(r.pages.map((x) => x.url).join(), /Main,Menu,Products,Product/);
   assert.ok(r.pages[1].screenshots.phone);
 });

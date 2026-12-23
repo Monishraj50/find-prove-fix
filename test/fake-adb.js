@@ -61,7 +61,7 @@ function shell(cmd) {
   if (/^cmd uimode night/.test(c)) { if (w[3]) s.night = w[3]; return line(`Night mode: ${s.night}`); }
   if (/^wm density/.test(c)) return line('Physical density: 480');
   if (/^wm size/.test(c)) return line('Physical size: 1080x2160');
-  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
+  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
   if (/^am force-stop/.test(c)) { s.running = false; s.app = null; s.ask = false; return undefined; }
   if (/^am kill/.test(c)) { if (!s.app) { s.running = false; } return undefined; }
   if (/^pidof/.test(c)) return s.running ? line('4321') : undefined;
@@ -75,6 +75,8 @@ function shell(cmd) {
   if ((m = c.match(/^input keyevent 123((?: 67)+)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '').slice(0, -m[1].length / 3); return undefined; }
   if (/^input keyevent (4|KEYCODE_BACK)$/.test(c)) { if (s.ask) s.ask = false; else if (s.app) { s.stack.pop(); if (!s.stack.length) { s.app = null; s.running = false; } } return undefined; }
   if (/KEYCODE_HOME/.test(c)) { s.app = null; return undefined; }
+  if (/^cmd power set-mode/.test(c)) { s.saver = w[3] === '1' && s.battery === 'unplug'; return undefined; }
+  if (/^dumpsys battery/.test(c)) { s.battery = w[2]; if (w[2] === 'reset') s.saver = false; return undefined; }
   if (/^cmd connectivity airplane-mode/.test(c)) { s.airplane = w[3] === 'enable'; return undefined; }
   if (/^monkey/.test(c)) { if (bad) { crash('java.lang.ArithmeticException', 'divide by zero', 'Cart.total(Cart.java:88)'); return line(`:Monkey: seed=7 count=600\n// CRASH: ${PKG} (pid 4321)\n// Short Msg: java.lang.ArithmeticException\n** Monkey aborted due to error.\nEvents injected: 214`); } return line(':Monkey: seed=7 count=600\nEvents injected: 600\n// Monkey finished'); }
   return undefined; // wm dismiss-keyguard, svc, pkill, rm ...

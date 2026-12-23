@@ -12,6 +12,54 @@ test('privacy: trackers and cookies before consent, and no policy', async () => 
   has(r, /Tracking starts before the visitor agrees Services: Google Analytics\. Cookies: _ga\. The site does not ask/, /No link to a privacy policy/);
   none(await check({ '/': { body: good(`<p><a href="/privacy">Privacy</a></p><div id="c" class="cookie-box">Cookies? <button onclick='${js}'>Accept</button></div>`).body }, '/privacy': good('<p>We store nothing</p>') }, { only: ['privacy'] }), /^privacy/);
 });
+test('privacy: tracking after "no", banners without a "no", in other languages and inside a component', async () => {
+  const GA = 'document.cookie="_ga=1;path=/";new Image().src="https://www.google-analytics.com/collect?v=1"', PING = 'new Image().src="https://www.google-analytics.com/collect?v=1"';
+  const banner = (buttons) => `<div id="cookies" role="dialog" aria-label="Cookies" style="position:fixed;inset:auto 0 0;height:200px;background:#fff">We use cookies. ${buttons}</div>`, policy = '<p><a href="/p">Privacy</a></p>';
+  const press = (label, answer, then = '') => `<button onclick="localStorage.a='${answer}';cookies.remove();${then}">${label}</button>`;
+  const site = (buttons, script, wrap = (x) => x) => ({ '/': { body: good(`${policy}${wrap(banner(buttons))}<script>if(localStorage.a)cookies.remove();${script}</script>`).body }, '/p': good('<p>We store nothing</p>') });
+  const run = (...a) => check(site(...a), { only: ['privacy'] }), both = press('Accept all', 'yes', 'ga()') + press('Reject all', 'no'), ga = (when) => `function ga(){${GA}}if(${when})ga()`;
+  const [bad, ping, obeys, german, only, honest] = await Promise.all([
+    run(both, ga('true')), run(both, `function ga(){${GA}}${PING}`), run(both, ga('localStorage.a=="yes"')),
+    run(press('Alle akzeptieren', 'yes', 'ga()') + press('Alle ablehnen', 'no'), ga('localStorage.a')), run(press('Accept', 'yes', 'ga()'), ga('localStorage.a=="yes"')), run(press('OK', 'yes'), ''),
+  ]);
+  has(bad, /Tracking starts before/, /Tracking goes on after the visitor said no After "Reject all"\. Services: Google Analytics\. Cookies: _ga/); assert.equal(find(bad, /said no/)[0].severity, 'major');
+  assert.equal(find(ping, /said no/)[0].severity, 'minor');
+  has(german, /After "Alle ablehnen"/); none(german, /Tracking starts before/);
+  has(only, /no button to say no The first choice is "Accept"\. After it: Services: Google Analytics/); none(only, /said no/);
+  none(obeys, /^privacy/); none(honest, /^privacy/);
+  const inside = { '/': { body: good(`${policy}<div id="cookie-host"></div><script>const r=document.getElementById('cookie-host').attachShadow({mode:'open'});if(!localStorage.a)r.innerHTML='<div style="position:fixed;inset:auto 0 0;height:200px;background:#fff">Cookies <button>Reject all</button></div>';r.querySelector('button')?.addEventListener('click',()=>{localStorage.a=1;r.innerHTML=''});${GA}</script>`).body }, '/p': good() };
+  has(await check(inside, { only: ['privacy'] }), /After "Reject all"/);
+});
+test('privacy: questions for a permission before the visitor did anything', async () => {
+  const r = await check({ '/': good('<p><a href="/ok">Shops</a></p><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{});Notification.requestPermission()</script>'), '/ok': good('<button onclick="navigator.geolocation.getCurrentPosition(()=>{},()=>{})">Near me</button>') }, { only: ['privacy', 'clicking'] });
+  has(r, /asks for a permission as soon as it opens It wants: location, notifications/);
+  assert.deepEqual(find(r, /asks for a permission/).map((i) => new URL(i.page).pathname), ['/']);
+});
+test('certificate: issuers whose keys browsers will refuse from March 2027', async () => {
+  const { chainOf, oldIssuer } = require('../src/web/site'), { execFileSync } = require('child_process'), https = require('https'), dir = tmp(), f = (n) => `${dir}/${n}`;
+  const ssl = (...a) => execFileSync('openssl', a, { stdio: 'ignore' });
+  fs.writeFileSync(f('ca.ext'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n'); fs.writeFileSync(f('own.ext'), 'subjectAltName=DNS:localhost\n');
+  ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '900', '-subj', '/CN=Test root', '-addext', 'keyUsage=critical,keyCertSign', '-keyout', f('root.key'), '-out', f('root.pem'));
+  const chain = async (curve, days) => {
+    const n = `${curve}-${days}`;
+    ssl('req', '-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${curve}`, '-nodes', '-subj', `/CN=Issuer ${curve}`, '-keyout', f(`${n}.ca.key`), '-out', f(`${n}.ca.csr`));
+    ssl('x509', '-req', '-in', f(`${n}.ca.csr`), '-CA', f('root.pem'), '-CAkey', f('root.key'), '-CAcreateserial', '-days', '800', '-extfile', f('ca.ext'), '-out', f(`${n}.ca.pem`));
+    ssl('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', '/CN=localhost', '-keyout', f(`${n}.key`), '-out', f(`${n}.csr`)); // the site's own key may be P-256
+    ssl('x509', '-req', '-in', f(`${n}.csr`), '-CA', f(`${n}.ca.pem`), '-CAkey', f(`${n}.ca.key`), '-CAcreateserial', '-days', String(days), '-extfile', f('own.ext'), '-out', f(`${n}.pem`));
+    const server = https.createServer({ key: fs.readFileSync(f(`${n}.key`)), cert: fs.readFileSync(f(`${n}.pem`), 'utf8') + fs.readFileSync(f(`${n}.ca.pem`), 'utf8') }, (_, res) => res.end());
+    await new Promise((go) => server.listen(0, '127.0.0.1', go));
+    const url = `https://localhost:${server.address().port}`, list = await chainOf(url, [fs.readFileSync(f('root.pem'), 'utf8')]), unknown = await chainOf(url);
+    server.close(); server.closeAllConnections();
+    assert.deepEqual([list.length, unknown.length], [3, 0], 'a private chain that browsers do not know is left alone');
+    return oldIssuer(list);
+  };
+  const long = await chain('P-256', Math.ceil((Date.UTC(2027, 2, 15) - Date.now()) / 864e5) + 90);
+  assert.match(`${long.severity} ${long.title} ${long.detail}`, /^major .*15 March 2027 .*"Issuer P-256"/);
+  assert.equal(await chain('P-384', 90), null);
+  assert.equal((await chain('P-256', 1)).severity, Date.now() + 864e5 > Date.UTC(2027, 2, 15) ? 'major' : 'info');
+  assert.deepEqual(await chainOf('https://localhost:9'), []);
+  fs.rmSync(dir, { recursive: true });
+});
 test('installable app: broken manifest and no offline start; not applicable without a manifest', async () => {
   const r = await check({ '/': good('<p>App</p>', { head: '<link rel="manifest" href="/m.json">' }), '/m.json': { type: 'application/json', body: JSON.stringify({ icons: [{ src: '/no.png', sizes: '192x192' }] }) } }, { only: ['pwa'] });
   has(r, /manifest has no name/, /no start address/, /opens like a normal web page/, /icons are missing Sizes found: 192x192/, /icon does not load/, /does not work offline/);

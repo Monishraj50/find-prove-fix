@@ -8,9 +8,9 @@ const GROUPS = {
 // quick: part of the quick test. permission: only runs when the user confirms they may test the target.
 const METHODS = {
   web: [
-    { id: 'functional', group: 'works', quick: true, name: 'Pages and scripts', about: 'Every page opens, with no script errors, broken images or missing files' },
+    { id: 'functional', group: 'works', quick: true, name: 'Pages and scripts', about: 'Every page opens, with no script errors, broken images, dead videos or missing files' },
     { id: 'links', group: 'works', quick: true, name: 'Links', about: 'Every link leads somewhere' },
-    { id: 'content', group: 'works', quick: true, name: 'Text and content', about: 'No placeholder text, "undefined", broken characters or empty pages' },
+    { id: 'content', group: 'works', quick: true, name: 'Text and content', about: 'No placeholder text, "undefined", broken characters or empty pages, and correct basic page code' },
     { id: 'clicking', group: 'works', name: 'Clicking every control', about: 'Buttons, menus, tabs and fields react without errors. Nothing is submitted or changed' },
     { id: 'forms', group: 'works', quick: true, name: 'Forms', about: 'Forms refuse empty and wrong input before it is sent' },
     { id: 'journeys', group: 'works', name: 'User journeys', about: 'Your own steps from start to end, such as log in and check out, with a video' },
@@ -32,7 +32,7 @@ const METHODS = {
     { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems, and pages that look different' },
     { id: 'security', group: 'safe', quick: true, name: 'Security settings', about: 'Certificate, security headers, cookies, leaked keys and libraries with known holes' },
     { id: 'scan', group: 'safe', permission: true, name: 'Security scan', about: 'Private files, unusual input, unsafe redirects and cross-site access' },
-    { id: 'privacy', group: 'safe', quick: true, name: 'Privacy', about: 'Trackers and cookies used before the visitor agrees, and a privacy policy' },
+    { id: 'privacy', group: 'safe', quick: true, name: 'Privacy', about: 'Trackers and cookies before the visitor agrees or after a "no", sudden questions for location or camera, and a privacy policy' },
     { id: 'seo', group: 'found', quick: true, name: 'Search engines', about: 'Titles, descriptions, sitemap, robots file, structured data and sharing previews' },
     { id: 'pwa', group: 'found', name: 'Installable web app', about: 'App manifest, icons and offline start, if the site offers them' },
   ],
@@ -45,7 +45,7 @@ const METHODS = {
     { id: 'forms', group: 'works', phone: true, name: 'Unusual input', about: 'Fields survive empty, very long, too large and odd input without a crash' },
     { id: 'journeys', group: 'works', phone: true, name: 'User journeys', about: 'Your own steps from start to end, such as log in and check out' },
     { id: 'monkey', group: 'works', phone: true, name: 'Random use', about: 'Hundreds of random taps, swipes and keys do not crash the app' },
-    { id: 'interruptions', group: 'works', phone: true, name: 'Interruptions', about: 'Turning the phone, leaving and coming back, low memory and refused permissions' },
+    { id: 'interruptions', group: 'works', phone: true, name: 'Interruptions', about: 'Turning the phone, leaving and coming back, low memory, battery saver and refused permissions' },
     { id: 'applinks', group: 'works', name: 'Web links into the app', about: 'The website confirms the app, so that its links open the app' },
     { id: 'speed', group: 'fast', phone: true, name: 'Speed', about: 'Start time, and how smoothly the screens move' },
     { id: 'offline', group: 'fast', phone: true, name: 'Weak or no connection', about: 'The app starts and says something useful without internet. On an emulator also with a slow connection' },
@@ -55,7 +55,7 @@ const METHODS = {
     { id: 'textsize', group: 'everyone', phone: true, name: 'Large text and dark theme', about: 'The app survives the largest text size and the dark theme' },
     { id: 'languages', group: 'everyone', quick: true, name: 'Languages', about: 'Missing translations, wrong placeholders, fixed texts and right-to-left' },
     { id: 'screens', group: 'looks', quick: true, name: 'Screen sizes', about: 'Tablets, foldables, turning, sharp pictures and dark theme' },
-    { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems compared with the last test of this app' },
+    { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems, and screens that look different on the phone' },
     { id: 'security', group: 'safe', quick: true, name: 'Security', about: 'Debugging, open parts, connections, encryption, web views and native code' },
     { id: 'secrets', group: 'safe', quick: true, name: 'Secrets', about: 'Passwords, keys and private files inside the app' },
     { id: 'privacy', group: 'safe', quick: true, name: 'Privacy', about: 'Personal data the app can reach, trackers and the privacy policy' },

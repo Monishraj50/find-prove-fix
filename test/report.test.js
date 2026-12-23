@@ -91,6 +91,32 @@ test('pictures are compared fairly, also when one is a pixel taller', () => {
     assert.equal(compareWithPrevious(JSON.parse(fs.readFileSync(path.join(dir, 'one', 'report.json'))), path.join(dir, 'one')).comparison, null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('random findings are new only when the error itself is new, and never called fixed', () => {
+  const dir = tmp(), run = (name, startedAt, found) => {
+    const pages = ['/a', '/b'].map((url) => ({ url, screenshots: {}, issues: found.filter(([at]) => at === url).map(([, detail]) => ({ method: 'monkey', severity: 'major', title: 'Random use causes an error', detail })) }));
+    const report = { kind: 'web', target: 'https://a.example', startedAt, methods: METHODS.web.map((m) => ({ id: m.id, ran: true })), pages };
+    fs.mkdirSync(path.join(dir, name)); fs.writeFileSync(path.join(dir, name, 'report.json'), JSON.stringify(report));
+    return compareWithPrevious(report, path.join(dir, name)).comparison;
+  };
+  try {
+    run('1', '2026-12-01T00:00:00.000Z', [['/a', 'x is not defined, after click on "One" (seed 3)'], ['/a', 'y is null, after a scroll (seed 3)']]);
+    const c = run('2', '2026-12-02T00:00:00.000Z', [['/b', 'x is not defined, after click on "Two" (seed 5)'], ['/b', 'z is not a function, after a scroll (seed 5)']]);
+    assert.deepEqual([c.added.length, c.fixed.length], [1, 0]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('screens of an app are compared without the clock, and only on the same phone', () => {
+  const dir = tmp(), run = (name, day, pictures) => {
+    const out = path.join(dir, name), report = { kind: 'android', target: 'a.apk', startedAt: `2026-12-0${day}T00:00:00.000Z`, methods: METHODS.android.map((m) => ({ id: m.id, ran: true })), pages: Object.keys(pictures).map((url) => ({ url, issues: [], screenshots: { phone: `${url}.png` } })) };
+    fs.mkdirSync(out); for (const [k, v] of Object.entries(pictures)) fs.writeFileSync(path.join(out, `${k}.png`), v); fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report));
+    return compareWithPrevious(report, out).comparison;
+  };
+  const clock = (x, y) => (y < 11 ? [0, 0, 0] : stripes(x, y)), button = (x, y) => (y > 99 && y < 140 ? [0, 0, 0] : stripes(x, y));
+  try {
+    run('1', 1, { Main: picture(90, 200, stripes), Menu: picture(90, 200, stripes), Other: picture(90, 200, stripes) });
+    const { visual } = run('2', 2, { Main: picture(90, 200, clock), Menu: picture(90, 200, button), Other: picture(80, 190, stripes) });
+    assert.deepEqual(visual.map((v) => [v.url, v.screen]), [['Menu', 'phone']]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('a picture in which the browser repeated one corner is noticed', () => {
   assert.equal(repeats(picture(80, 60, (x, y) => stripes(x % 40, y % 30))), true);
   assert.equal(repeats(picture(80, 60, stripes)), false);

@@ -74,7 +74,8 @@ async function runOnPhone(app, phone, t) {
   for (const [space, name] of [['system', 'accelerometer_rotation'], ['system', 'user_rotation'], ['system', 'font_scale'], ['global', 'window_animation_scale'], ['global', 'transition_animation_scale'], ['global', 'animator_duration_scale'], ['global', 'stay_on_while_plugged_in']]) kept[`${space} ${name}`] = (await sh(`settings get ${space} ${name}`)).trim();
   const night = (await sh('cmd uimode night')).match(/Night mode: (\w+)/)?.[1];
   const connect = (yes) => sh(phone.sdk >= 30 ? `cmd connectivity airplane-mode ${yes ? 'disable' : 'enable'}` : `svc wifi ${yes ? 'enable' : 'disable'}; svc data ${yes ? 'enable' : 'disable'}`);
-  let offline = false, weak = false, installed = false, oddScreens = 0;
+  const saver = async (yes) => { await sh(yes ? 'dumpsys battery unplug; cmd power set-mode 1' : 'cmd power set-mode 0; dumpsys battery reset'); saving = yes; }; // there is no battery saver while a phone is charging
+  let offline = false, weak = false, saving = false, installed = false, oddScreens = 0;
   const slow = async (yes) => { const out = await raw(['emu', 'network', 'speed', yes ? 'edge' : 'full']); await raw(['emu', 'network', 'delay', yes ? 'edge' : 'none']); weak = yes; return /\bOK\b/.test(out); };
   const putBack = async () => {
     ending = true;
@@ -82,6 +83,7 @@ async function runOnPhone(app, phone, t) {
     if (night) await sh(`cmd uimode night ${night}`).catch(() => {});
     if (offline) await connect(true).catch(() => {});
     if (weak) await slow(false).catch(() => {});
+    if (saving) await saver(false).catch(() => {});
     await sh('cmd statusbar send-disable-flag none').catch(() => {});
     if (installed) await raw(['uninstall', app.pkg], { timeout: 120000 }).catch(() => {});
   };
@@ -325,6 +327,12 @@ async function runOnPhone(app, phone, t) {
     doing = 'the phone runs out of memory';
     await sh(`am send-trim-memory ${quote(app.pkg)} RUNNING_CRITICAL`); await settle(1200); await crashes('interruptions');
     tried.push('low memory');
+    doing = 'using the battery saver';
+    await saver(true);
+    await fresh(); await settle(1000); await crashes('interruptions');
+    await saver(false);
+    await key('KEYCODE_WAKEUP');
+    tried.push('battery saver');
     did('interruptions', `Tried: ${tried.join(', ')}`);
   }
 

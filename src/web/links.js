@@ -21,8 +21,8 @@ async function checkLinks(ctx, { links, status, site }, log) {
     if (++done % 10 === 0) log(`Checking links`, done, all.length);
     if (!bad && s !== null && (s < 400 || s === 416 || NEEDS_ACCESS.has(s))) return;
     if (s >= 500 && status.has(url)) return; // the page itself is already reported
-    const own = site.has(url), { text, from } = links.get(url);
-    const title = bad ? 'Link address is not valid' : s === null ? 'Link does not answer' : s === 404 || s === 410 ? 'Broken link' : 'Link leads to an error';
+    const own = site.has(url), { text, from, media } = links.get(url);
+    const title = media ? 'Video or sound does not load' : bad ? 'Link address is not valid' : s === null ? 'Link does not answer' : s === 404 || s === 410 ? 'Broken link' : 'Link leads to an error';
     for (const page of from) {
       if (!out.has(page)) out.set(page, []);
       out.get(page).push(issue('links', own || bad ? 'major' : 'minor', title, `${text ? `"${text}" → ` : ''}${url} (${bad || (s === null ? 'no answer' : `HTTP ${s}`)})`, 'Correct the address or remove the link.'));
