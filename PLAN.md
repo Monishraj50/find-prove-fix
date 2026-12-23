@@ -7,28 +7,29 @@ testing it covers, what is missing, and what is worth building next. The researc
 ## Every kind of testing, and where it stands
 
 **Done** means that the test exists, finds a planted mistake and stays silent on a clean example.
-**Pretend phone** means the same, but only with a program that answers like an Android phone. It still has to run on a real one.
+**Emulator** means the same, checked on the real Android 8, 11 and 16 in Google's emulator, which is a phone inside the
+computer. These tests still have to prove themselves on phones in the hand.
 
 | Kind of testing | Websites | Android apps | iPhone apps |
 |---|---|---|---|
-| Functional and smoke | Done | Pretend phone | Needs a Mac |
-| Clicking through every screen | Done, reads only | Pretend phone | Needs a Mac |
-| User journeys, start to end | Done, with video | Pretend phone | Needs a Mac |
-| Forms and wrong input | Done | Pretend phone | Needs a Mac |
-| Random use (monkey) | Done | Pretend phone | Needs a Mac |
+| Functional and smoke | Done | Emulator | Needs a Mac |
+| Clicking through every screen | Done, reads only | Emulator | Needs a Mac |
+| User journeys, start to end | Done, with video | Emulator, with video | Needs a Mac |
+| Forms and wrong input | Done | Emulator | Needs a Mac |
+| Random use (monkey) | Done | Emulator | Needs a Mac |
 | API | Done: calls of the page, own list, OpenAPI | Test the API's address as a website | The same |
-| Error handling and recovery | Done | Pretend phone: no connection, interruptions, battery saver | Needs a Mac |
+| Error handling and recovery | Done | Emulator: freezes, no connection, interruptions, battery saver | Needs a Mac |
 | Sound, video and basic page code | Done | By hand | By hand |
-| Installing, and updating over an older version | Does not apply | Installing: pretend phone. Updating: by hand | By hand |
-| Speed | Done | Pretend phone; size without a phone | Size only |
-| Slow phone and slow connection | Done | Pretend emulator; on a real phone by hand | Needs a Mac |
+| Installing, and updating over an older version | Does not apply | Installing: emulator. Updating: by hand | By hand |
+| Speed | Done | Emulator; size without a phone | Size only |
+| Slow phone and slow connection | Done | Emulator; on a phone in the hand by hand | Needs a Mac |
 | Load, stress and spikes | Done | Test the app's server as a website | The same |
-| Memory and long use | Done | Pretend phone | Needs a Mac |
-| Accessibility | Done | Done for the app file; pretend phone for large text | Needs a Mac |
+| Memory and long use | Done | Emulator | Needs a Mac |
+| Accessibility | Done | Done for the app file; emulator for large text and dark theme | Needs a Mac |
 | Keyboard and zoom | Done | Does not apply | Does not apply |
 | Languages and regions | Done | Done | Done |
 | Phones, tablets, browsers | Done: 5 screens, 3 browser engines, all simulated | Done for the app file | Done for the app file |
-| Changes since the last run, also in pictures | Done | Done; pictures: pretend phone | Done |
+| Changes since the last run, also in pictures | Done | Done; pictures: emulator | Done |
 | Security | Done: settings, known holes, careful scan | Done for the app file | Done for the app file |
 | Privacy | Done: before and after the visitor's choice, sudden questions for location or camera | Done | Done |
 | Search engines, installable web app | Done | Google Play rules: done | App Store rules: done |
@@ -41,7 +42,7 @@ Ordered by one question: will somebody fix a real problem sooner because of this
 
 | | Feature | Why | Needs |
 |---|---|---|---|
-| 0 | **Run the phone tests on a real phone or emulator** | The ten Android tests on a phone are ready, but they have only met a pretend phone. Until then nobody should rely on them | An Android phone with a cable, a phone rented by the minute, or a computer that can run Google's emulator |
+| 0 | **Run the phone tests on phones in the hand** | The ten Android tests work on real Android systems in Google's emulator. Phones from Samsung, Xiaomi and others have their own windows and rules, and only a real phone shows real speed | An Android phone with a cable, or phones rented by the minute |
 | 1 | **Check every problem a second time** | A problem that does not come back is often chance. It is then shown as "unstable" instead of as a fact | Nothing |
 | 2 | **A button "This is fine"** | Hides a finding that is wanted, and approves a new look. Without it people stop reading the report | Nothing |
 | 3 | **Proof for every problem** | A picture with the place marked, the exact steps and the technical log, so that a developer can start at once | Nothing |

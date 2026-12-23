@@ -71,7 +71,7 @@
     phones = found;
     const ready = found.filter((p) => p.state === 'device');
     $('phone-box').innerHTML = ready.length ? `<label class="field"><span>Where to test</span><select id="phone"><option value="">Only the app file</option>${ready.map((p) => `<option value="${esc(p.serial)}">The app file and this phone: ${esc(p.model)}</option>`).join('')}</select></label>`
-      : `<details class="more"><summary>${found.length ? `${esc(found[0].model)} is connected but not ready (${esc(found[0].state)})` : 'Also test on a real Android phone: none is connected'}</summary><div><p>${why ? esc(why) : 'On the phone, switch on "USB debugging" in the developer options. Connect it with a cable, unlock it and tap "Allow". Best use a phone without private data: the app is installed, used at random and removed again.'}</p><p><button type="button" id="look">Look again</button></p></div></details>`;
+      : `<details class="more"><summary>${found.length ? `${esc(found[0].model)} is connected but not ready (${esc(found[0].state)})` : 'Also use the app on an Android phone: none is connected'}</summary><div><p>${why ? esc(why) : 'On the phone, switch on "USB debugging" in the developer options. Connect it with a cable, unlock it and tap "Allow". Best use a phone without private data: the app is installed, used at random and removed again. No phone? A virtual phone from Google\'s free Android Studio works too.'}</p><p><button type="button" id="look">Look again</button></p></div></details>`;
     $('phone')?.addEventListener('change', refresh);
     $('look')?.addEventListener('click', lookForPhones);
     refresh();

@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { PNG } = require('pngjs');
 const { issue, some, wait, firstLine } = require('../util');
 const { METHODS } = require('../methods');
 const { RISKY_LABEL } = require('../web/safety');
@@ -34,7 +35,7 @@ async function runOnPhone(app, phone, t) {
   const add = (method, severity, title, detail, fix, where = page) => where.issues.push({ ...issue(method, severity, title, detail, fix), device: phone.name, ...(where === page && { site: true }) });
   const seen = new Set(), known = new Map();
   const quick = Number(process.env.QA_PHONE_PACE) || 1; // only the tests of this program make the waits shorter
-  let doing = 'starting', pace = quick, shots = 0, typedSecret = false;
+  let doing = 'starting', pace = quick, shots = 0, typedSecret = false, leaked = false, frozen = null, life = 0;
   const settle = (ms = 700) => wait(ms * pace), key = (k) => sh(`input keyevent ${k}`);
   /** Escape closes the keyboard. Without an open keyboard, many Android versions take it as "back" and leave the screen. */
   const hideKeyboard = () => sh("dumpsys input_method | grep -q 'mInputShown=true' && input keyevent 111");
@@ -45,20 +46,35 @@ async function runOnPhone(app, phone, t) {
     await raw(['uninstall', app.pkg], { timeout: 120000 });
   }
 
-  /** New crashes since the last look. Each is reported once, with what was being done. */
+  /** New crashes since the last look. Each place in the code is reported once, with what was being done. Returns all of them, or null. */
   const crashes = async (method, where) => {
     const found = readCrashes(await raw(['logcat', '-d', '-v', 'threadtime', '-b', 'crash', '-b', 'system', 'AndroidRuntime:E', 'DEBUG:V', 'ActivityManager:E', '*:S']), app.pkg).filter((c) => !seen.has(c.key));
-    for (const c of found) { seen.add(c.key); if (method) add(method, 'critical', c.title, `While ${doing}. ${c.text}`, 'Give this line to the developers. The full log is on the phone (adb logcat).', where); }
-    return found.length > 0;
+    if (frozen && !found.some((c) => c.kind === 'freeze')) found.push({ ...frozen, kind: 'freeze', title: 'App freezes', text: `It did not answer for ${Math.round(frozen.ms / 1000)} seconds` });
+    frozen = null;
+    for (const c of found) {
+      const hang = c.kind === 'freeze', weak = hang && c.process && lame(), place = hang ? doing : `${c.title} ${c.text.split(' at ').at(-1)}`; // Android's own limit does not care how slow the phone is
+      seen.add(c.key);
+      c.known = seen.has(place);
+      seen.add(place);
+      if (method && !c.known) add(method, weak ? 'info' : 'critical', c.title, `While ${c.doing || doing}. ${c.text}${weak ? '. This emulator is very slow, so check it on a real phone' : ''}`, hang ? 'Move slow work, such as network and database access, away from the main thread.' : 'Give this line to the developers. The full log is on the phone (adb logcat).', where);
+    }
+    return found.length ? found : null;
   };
+  const lame = () => phone.emulator && pace > 2; // so slow that times say nothing about the app
+  /** What is on the screen now. While an app is frozen, Android cannot read its screen. */
   const look = async () => {
-    for (let i = 0; i < 4; i++) {
-      const s = readScreen(await sh('uiautomator dump /data/local/tmp/qa.xml >/dev/null 2>&1; cat /data/local/tmp/qa.xml; rm -f /data/local/tmp/qa.xml', { timeout: 120000 }));
+    const since = Date.now();
+    let mute = 0, tries = 0;
+    const note = () => { if (tries > 2 && mute > 5000 * pace) frozen = { ms: mute, doing }; }; // Android itself calls 5 seconds without an answer a freeze
+    for (let i = 0; i < 4 || (mute && Date.now() - since < 40000 * pace); i++) {
+      const answer = await sh('uiautomator dump /data/local/tmp/qa.xml 2>&1; cat /data/local/tmp/qa.xml; rm -f /data/local/tmp/qa.xml', { timeout: 120000 }), s = readScreen(answer);
+      if (/null root node/.test(answer)) { mute = Date.now() - since; tries++; }
       // Slow phones say that some other program does not respond. This window covers the app, so it is told to wait.
       const window = s?.find((n) => n.id === 'aerr_wait') || s?.find((n) => n.id === 'aerr_close'), about = window && (await sh('dumpsys window | grep -m 1 mCurrentFocus')).match(/Application (?:Not Responding|Error): ([\w.]+)/)?.[1];
-      if (about && about !== app.pkg) await tap(window); else if (s) return s;
+      if (about && about !== app.pkg) await tap(window); else if (s) { note(); return s; }
       await settle(800);
     }
+    note();
     return null; // games and videos never stand still
   };
   const main = app.components.find(launcher), startName = `${app.pkg}/${main?.name}`;
@@ -73,10 +89,17 @@ async function runOnPhone(app, phone, t) {
   const front = async () => (await sh("dumpsys activity activities | grep -m 1 -E 'ResumedActivity'")).match(/ u\d+ ([\w.]+)\/([\w.$]+)/) || [];
   const activity = async () => (await front())[2]?.split('.').pop() || 'Screen', inFront = async () => (await front())[1] === app.pkg;
   const tap = ({ box: [a, b, c, d] }) => sh(`input tap ${Math.round((a + c) / 2)} ${Math.round((b + d) / 2)}`);
-  /** Android types "%s" as a space. So the two signs themselves have to be sent one after the other. */
-  const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); for (const part of text.split(/(?<=%)(?=s)/)) await sh(`input text ${quote(part.replace(/ /g, '%s'))}`); };
+  /** Android types "%s" as a space, so the two signs themselves are sent one after the other. Letters that wait for more than ten seconds get lost, so long texts are sent in pieces. */
+  const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); for (const part of text.split(/(?<=%)(?=s)/).flatMap((x) => x.match(/.{1,90}/g))) await sh(`input text ${quote(part.replace(/ /g, '%s'))}`); };
   const clear = (n) => sh(`input keyevent 123${' 67'.repeat(Math.min(80, Math.max(20, n.text.length + 1)))}`); // to the end, then delete
-  const shot = async (name) => { const file = `screenshots/${name}.png`, png = await raw(['exec-out', 'screencap', '-p'], { binary: true, timeout: 40000 * Math.max(pace, 1) }); if (png.length < 1000) return null; fs.writeFileSync(path.join(outDir, file), png); return file; };
+  const picture = async () => { const png = await raw(['exec-out', 'screencap', '-p'], { binary: true, timeout: 40000 * Math.max(pace, 1) }); return png.toString('latin1', 1, 4) === 'PNG' ? png : null; };
+  const shot = async (name) => { const file = `screenshots/${name}.png`, png = await picture(); if (!png) return null; fs.writeFileSync(path.join(outDir, file), png); return file; };
+  /** A password that was typed into the app must not appear in the log of the phone. */
+  const leak = async () => {
+    if (!typedSecret || leaked || !on('security')) return;
+    leaked = (await sh(`logcat -d -v brief | grep -F ${SECRET}`)).split('\n').some((l) => l.includes(SECRET) && !/InputDispatcher|adbd|input/i.test(l.split(':')[0]));
+    if (leaked) add('security', 'critical', 'Password is written to the phone log', 'A password typed into the app appeared in the system log.', 'Never write what the user types to the log.');
+  };
   /** The visible bars of the phone. Android 10 and older do not name them. */
   const bars = async () => [...(await sh('dumpsys window | grep -E "(STATUS_BAR|NAVIGATION_BAR|statusBars|navigationBars) frame=.* visible=true"')).matchAll(/(STATUS|status|NAV|nav)\w* frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/g)].map(([, what, ...box]) => ({ top: /status/i.test(what), box: box.map(Number) })).filter((x, i, all) => x.box[3] > x.box[1] && all.findIndex((y) => `${y.box}` === `${x.box}`) === i);
   const print = (ui) => ui.map((n) => `${n.type}|${n.id}|${n.text}|${n.desc}|${n.checked}|${n.selected}|${n.box}`).join('\n');
@@ -117,7 +140,7 @@ async function runOnPhone(app, phone, t) {
   const id = (n) => `${n.type}#${n.id}|${called(n)}`;
   const list = (s, ui) => {
     for (const n of ui) {
-      if (!n.tap || !n.enabled || n.pkg !== app.pkg || n.field || n.box[2] - n.box[0] < 4 || s.done.has(id(n)) || s.todo.some((x) => x.id === id(n)) || (!spoken(n) && halfHidden(n))) continue;
+      if (!n.tap || !n.enabled || n.pkg !== app.pkg || n.field || n.box[2] - n.box[0] < 4 || s.done.has(id(n)) || s.todo.some((x) => x.id === id(n)) || (!spoken(n) && halfHidden(n, ui))) continue;
       if (risky(called(n))) { s.done.add(id(n)); s.page.actions.push({ label: called(n), result: 'skipped, could change something' }); continue; }
       // Rows of a list share their id. Many modern apps have no ids at all: there, rows are equally wide neighbours in a list.
       const kind = n.id ? `${n.type}#${n.id}` : n.parent?.scrolls && n.parent.inside.filter((x) => x.type === n.type && x.box[0] === n.box[0] && x.box[2] === n.box[2]).length >= 3 ? `${n.type} in a list` : id(n);
@@ -138,7 +161,8 @@ async function runOnPhone(app, phone, t) {
     }
   };
 
-  let density = 2, size = [1080, 2000];
+  let density = 2, size = [1080, 2000], times = '';
+  const moves = []; // how smoothly each tried screen scrolled
   try {
     // ---- install and start ----
     log('Installing on the phone', 0.02);
@@ -183,24 +207,25 @@ async function runOnPhone(app, phone, t) {
       // The limits are those of Android vitals in the Play Console: 5 seconds cold, 1.5 seconds hot.
       if (c > 5000) add('speed', phone.emulator ? 'info' : 'major', 'App starts too slowly', `${long(c)} seconds after a full stop${phone.emulator ? ', on an emulator' : ''}`, 'Do less work before the first screen. Google counts more than 5 seconds as bad behaviour.');
       if (w > 1500) add('speed', phone.emulator ? 'info' : 'minor', 'Coming back to the app is slow', `${long(w)} seconds${phone.emulator ? ', on an emulator' : ''}`, 'Keep what is on the screen, and load new data afterwards.');
-      did('speed', c ? `First screen after ${long(c)} s, coming back ${w ? `after ${long(w)} s` : 'not measured'}` : 'The phone gave no times');
+      times = c ? `First screen after ${long(c)} s, coming back ${w ? `after ${long(w)} s` : 'not measured'}` : 'The phone gave no times';
+      did('speed', times);
       await crashes('speed');
     }
 
     // ---- every screen ----
     if (on('clicking') || on('accessibility') || on('forms')) {
-      await sh(`dumpsys gfxinfo ${quote(app.pkg)} reset`);
       await explore();
       const taps = [...known.values()].reduce((n, s) => n + s.page.actions.filter((a) => !/skipped/.test(a.result)).length, 0);
       if (on('clicking')) { if (known.size) did('clicking', `${known.size} screens, ${taps} controls tapped on ${phone.name}`); else none('clicking', 'The screens could not be read. This is normal for games'); }
       if (on('forms')) { if (oddScreens) did('forms', `Empty fields, signs, too large numbers and very long text on ${oddScreens} ${oddScreens === 1 ? 'screen' : 'screens'}`); else none('forms', 'No screen with a field was found'); }
-      if (on('speed')) {
-        const g = await sh(`dumpsys gfxinfo ${quote(app.pkg)}`), total = Number(g.match(/Total frames rendered: (\d+)/)?.[1] || 0), slow = Number((g.match(/Janky frames \(legacy\): \d+ \(([\d.]+)%\)/) || g.match(/Janky frames: \d+ \(([\d.]+)%\)/))?.[1] || 0);
-        extra.frames = { total, slow };
-        if (total >= 200 && slow > 25) add('speed', phone.emulator ? 'info' : slow > 50 ? 'major' : 'minor', 'Movement is not smooth', `${slow.toFixed(0)}% of ${total} pictures came too late${phone.emulator ? ', on an emulator' : ''}`, 'Move slow work away from the main thread, and simplify the layouts.');
+      const worst = moves.sort((a, b) => b.slow - a.slow)[0];
+      if (worst) {
+        extra.frames = { total: worst.total, slow: worst.slow };
+        did('speed', `${times}. ${worst.slow.toFixed(0)}% of the pictures were late while scrolling`);
+        if (worst.slow > 25) add('speed', phone.emulator ? 'info' : worst.slow > 50 ? 'major' : 'minor', 'Movement is not smooth', `${worst.slow.toFixed(0)}% of ${worst.total} pictures came too late while scrolling on ${worst.name}${phone.emulator ? ', on an emulator' : ''}`, 'Move slow work away from the main thread, and simplify the layouts.');
       }
     }
-    if (typedSecret && on('security') && (await raw(['logcat', '-d', '-v', 'brief'])).split('\n').some((l) => l.includes(SECRET) && !/InputDispatcher|adbd|input/i.test(l.split(':')[0]))) add('security', 'critical', 'Password is written to the phone log', 'A password typed into the app appeared in the system log.', 'Never write what the user types to the log.');
+    await leak();
 
     // ---- journeys ----
     if (on('journeys')) {
@@ -219,10 +244,11 @@ async function runOnPhone(app, phone, t) {
     if (on('monkey')) { log('Random use', 0.92); await monkey(); }
   } catch (e) {
     add(mine.find((x) => on(x) && !chosen.get(x).note) || 'package', 'info', 'The test on the phone stopped early', firstLine(e), 'Check the cable and start the test again.');
-    noneOf('Not finished, because the test on the phone stopped early', mine.filter((x) => on(x) && !chosen.get(x).note));
+    noneOf(`Not finished. ${firstLine(e)}`, mine.filter((x) => on(x) && !chosen.get(x).note));
   } finally { await putBack(); }
 
   async function fresh(clear) {
+    life++;
     await sh(clear ? `pm clear ${quote(app.pkg)}` : `am force-stop ${quote(app.pkg)}`);
     await settle(500);
     await start();
@@ -232,22 +258,25 @@ async function runOnPhone(app, phone, t) {
   /** Walks through the app like a curious user: taps what is new, goes back when everything was tried. */
   async function explore() {
     const most = { taps: 90, screens: t.screens || 20 }, until = Date.now() + 300000 * Math.min(Math.max(pace, 1), 4), asked = new Set(), blame = ['clicking', 'forms', 'accessibility'].find(on);
-    let taps = 0, stuck = 0, blind = 0, from = null;
+    let taps = 0, stuck = 0, blind = 0, from = null, ready = null;
     while (taps < most.taps && stuck < 6 && blind < 3 && Date.now() < until) {
       log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * (taps / most.taps));
-      let ui = await look();
+      let ui = ready || await look(); // what was seen after the last tap is good enough for the next one
+      ready = null;
       if (!ui) { blind++; await key(4); await settle(); continue; }
       if (PERMISSION.test(ui[0].pkg)) {
         // Refuse the first time, allow the second time: both must work.
-        const text = ui.map((n) => n.text).filter(Boolean).join(' '), no = ui.find((n) => /^permission_deny/.test(n.id)), yes = ui.find((n) => /^permission_allow/.test(n.id)), refuse = !asked.has(text) && no;
+        const text = ui.find((n) => /message/.test(n.id))?.text || ui.map((n) => n.text).join(' '), no = ui.find((n) => /^permission_deny/.test(n.id)), yes = ui.find((n) => /^permission_allow/.test(n.id)), refuse = !asked.has(text) && no;
         asked.add(text);
         doing = refuse ? 'refusing a permission' : 'allowing a permission';
         if (refuse || yes) await tap(refuse || yes); else await key(4);
+        if (refuse && from) { from.s.done.delete(from.next.id); from.s.todo.unshift(from.next); } // the same control again: this time it is allowed
         await settle();
         if (await crashes(refuse && on('interruptions') ? 'interruptions' : blame)) await fresh();
         continue;
       }
       if (ui[0].pkg !== app.pkg) {
+        if (known.size && [...known.values()].every((x) => x.over)) break; // everything was tried, and "back" has left the app
         const close = ui.find((n) => n.id === 'aerr_close');
         if (close) await tap(close); else await key(4);
         await settle();
@@ -258,22 +287,29 @@ async function runOnPhone(app, phone, t) {
       }
       const name = await activity(), sign = `${name}\n${[...new Set(ui.filter((n) => n.pkg === app.pkg).map((n) => `${n.type}#${n.id}`))].sort().join()}\n${ui.some((n) => n.id) ? '' : ui.map((n) => n.text).filter(Boolean).slice(0, 4)}`;
       let s = known.get(sign);
-      if (from) { (from.s.leads[from.kind] ||= []).push(sign); from = null; }
+      const came = from;
+      from = null;
+      if (came) (came.s.leads[came.kind] ||= []).push(sign);
       if (!s) {
         if (known.size >= most.screens) { stuck++; await key(4); await settle(); continue; }
-        s = await remember(ui, name, sign);
+        s = Object.assign(await remember(ui, name, sign), { sign, via: came, visits: 0 });
         stuck = 0;
+      }
+      if (s.life !== life && !s.breaks && ui.some((n) => n.field)) { // on the first visit, and after every restart, because then the fields are empty again
+        s.life = life;
         doing = `filling in the fields on ${s.page.url}`;
-        if (ui.some((n) => n.field)) { await fillFields(ui); if (await crashes(blame, s.page)) { await fresh(); continue; } ui = (await look()) || ui; }
+        await fillFields(ui);
+        ui = (await look()) || ui;
+        if (await crashes(blame, s.page)) { s.breaks = true; await fresh(); continue; }
       }
       // Three rows of a list that lead to the same screen are enough. Rows that lead to different screens are all tried.
-      const alike = (l) => l?.length >= 3 && new Set(l).size === 1 && l[0] !== sign;
-      s.todo = s.todo.filter((x) => !alike(s.leads[x.kind]));
+      const left = (x) => x.todo.filter(({ kind }) => { const l = x.leads[kind]; return !(l?.length >= 3 && new Set(l).size === 1 && l[0] !== x.sign); });
+      s.todo = left(s);
       const next = s.todo.shift(), target = next && ui.find((n) => id(n) === next.id);
       if (next && !target) { s.done.add(next.id); continue; }
       if (!next) {
         if (s.scrolls < 2 && ui.some((n) => n.scrolls)) { // look further down before leaving
-          s.scrolls++;
+          if (!s.scrolls++ && on('speed') && !lame() && moves.length < 3) await smooth(s);
           await sh(`input swipe ${size[0] / 2 | 0} ${size[1] * 0.75 | 0} ${size[0] / 2 | 0} ${size[1] * 0.3 | 0} 300`);
           await settle();
           const more = await look();
@@ -281,7 +317,17 @@ async function runOnPhone(app, phone, t) {
           continue;
         }
         if (on('forms') && !s.odd && oddScreens < 6 && ui.some((n) => n.field && n.enabled)) { s.odd = true; oddScreens++; await oddInput(s); continue; }
+        // A crash leads back to the first screen. Screens that are not finished are opened again, the same way as the first time.
+        const way = (x) => { const l = []; for (; x.via && !l.includes(x); x = x.via.s) l.push(x); return l; }, step = [...known.values()].filter((x) => x !== s && x.visits < 6 && left(x).length).map((x) => [x, way(x).find((y) => y.via.s === s)]).find(([, y]) => y);
+        if (step) {
+          const [goal, { via }] = step, n = ui.find((x) => id(x) === via.next.id);
+          goal.visits++;
+          doing = `going back to ${goal.page.url}`;
+          if (n) { from = via; await tap(n); await settle(); if (await crashes(blame, s.page)) { from = null; await fresh(); } }
+          continue;
+        }
         stuck++;
+        s.over = true;
         doing = `going back from ${s.page.url}`;
         await key(4);
         await settle();
@@ -291,22 +337,54 @@ async function runOnPhone(app, phone, t) {
       s.done.add(next.id);
       taps++;
       stuck = 0;
-      from = { s, kind: next.kind };
+      from = { s, kind: next.kind, next };
       doing = `tapping "${next.label}" on ${s.page.url}`;
-      const before = print(ui);
+      const before = print(ui), button = on('clicking') && /Button|Image/.test(target.type), was = button && await picture();
+      const broken = async (now) => {
+        const l = await crashes(blame, s.page), hang = l?.every((c) => c.kind === 'freeze');
+        if (!l) return false;
+        s.page.actions.push({ label: next.label, result: hang ? 'freezes' : 'crash' });
+        if (hang && now) ready = now; else { from = null; await fresh(); }
+        return true;
+      };
       await tap(target);
       await settle();
-      if (await crashes(blame, s.page)) { s.page.actions.push({ label: next.label, result: 'crash' }); await fresh(); continue; }
-      let after = await look();
-      if (after && print(after) === before && !target.checkable && !target.selected && !target.inside.some((n) => n.selected)) { // maybe only slow: wait, then tap once more
+      if (await broken()) continue;
+      if (ui.some((n) => n.password)) await leak();
+      let after = await look(), seen = false;
+      if (frozen && await broken(after)) continue;
+      const same = () => !seen && after && print(after) === before && !target.checkable && !target.selected && !target.inside.some((n) => n.selected);
+      if (same()) { // maybe only slow: wait, then tap once more
         await settle(1500);
         after = await look();
-        if (after && print(after) === before) { await tap(target); await settle(1500); after = await look(); }
+        seen = button && different(was, await picture());
+        if (same()) {
+          await tap(target);
+          // A short message is a window of its own, and some signs show only in the picture.
+          seen = button && (/[1-9]/.test(await sh("dumpsys window windows | grep -cE ' (Toast|PopupWindow:[0-9a-f]+)}'")) || (await settle(800), different(was, await picture())));
+          await settle(700);
+          after = await look();
+        }
       }
-      const same = after && print(after) === before && !target.checkable && !target.selected;
-      s.page.actions.push({ label: next.label, result: same ? 'no reaction' : after && after[0].pkg !== app.pkg && !PERMISSION.test(after[0].pkg) ? 'opened another app' : 'works' });
-      if (on('clicking') && same && /Button|Image/.test(target.type)) add('clicking', 'minor', 'Button does nothing', `"${next.label}" was tapped twice`, 'Connect it to an action, or show it as switched off.', s.page);
+      ready = after;
+      s.page.actions = s.page.actions.filter((a) => a.label !== next.label || a.result !== 'asks for a permission'); // it was tapped again to allow what was refused before
+      s.page.actions.push({ label: next.label, result: same() ? 'no reaction' : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
+      if (button && same()) add('clicking', 'minor', 'Button does nothing', `"${next.label}" was tapped twice`, 'Connect it to an action, or show it as switched off.', s.page);
     }
+  }
+
+  /** Scrolls quickly down and up again. Android counts the pictures that came too late. */
+  async function smooth(s) {
+    const swipe = (from, to) => Array(3).fill(`input swipe ${size[0] / 2 | 0} ${size[1] * from | 0} ${size[0] / 2 | 0} ${size[1] * to | 0} 120`).join('; ');
+    doing = `scrolling quickly on ${s.page.url}`;
+    await sh(`dumpsys gfxinfo ${quote(app.pkg)} reset >/dev/null`);
+    await sh(swipe(0.72, 0.32));
+    await settle(800);
+    await sh(swipe(0.32, 0.72));
+    await settle(1200);
+    const g = await sh(`dumpsys gfxinfo ${quote(app.pkg)}`), total = Number(g.match(/Total frames rendered: (\d+)/)?.[1] || 0), slow = Number((g.match(/Janky frames \(legacy\): \d+ \(([\d.]+)%\)/) || g.match(/Janky frames: \d+ \(([\d.]+)%\)/))?.[1] || 0);
+    if (total >= 60) moves.push({ name: s.page.url, total, slow });
+    await crashes('speed', s.page);
   }
 
   /** Every round fills all fields of the screen and taps its button. The app may refuse, but it must not crash. */
@@ -363,18 +441,16 @@ async function runOnPhone(app, phone, t) {
   }
 
   async function textSize() {
-    const words = (ui) => (ui || []).filter((n) => n.pkg === app.pkg && n.text.length > 2).map((n) => n.text);
     await fresh();
-    const normal = words(await look());
+    const normal = await look();
     doing = 'using the largest text size';
     await sh('settings put system font_scale 2.0');
     await settle(1500);
     await fresh();
     if (!(await crashes('textsize'))) {
-      const file = await shot('large-text'), ui = await look(), now = words(ui);
+      const file = await shot('large-text'), ui = await look(), lost = normal && ui && ui[0].pkg === app.pkg && !ui.some((n) => n.scrolls) ? tooLarge(normal, ui) : [];
       if (file) page.screenshots['large text'] = file;
-      const gone = normal.filter((w) => !now.includes(w));
-      if (gone.length && ui && ui[0].pkg === app.pkg && !ui.some((n) => n.scrolls)) add('textsize', 'major', 'Texts disappear with the largest text size', `Not visible any more, and the screen does not scroll: ${some(gone.map((g) => `"${g.slice(0, 40)}"`))}`, 'Put the content into a scrolling view and avoid fixed heights.');
+      if (lost.length) add('textsize', 'major', 'Texts do not fit with the largest text size', `The screen does not scroll. ${some(lost)}`, 'Put the content into a scrolling view and avoid fixed heights.');
     }
     await sh(kept['system font_scale'] === 'null' ? 'settings delete system font_scale' : `settings put system font_scale ${quote(kept['system font_scale'])}`);
     doing = 'using the dark theme';
@@ -387,10 +463,12 @@ async function runOnPhone(app, phone, t) {
   }
 
   async function noConnection() {
-    let tried = 'Started in flight mode';
+    let tried = '';
+    const online = async () => /Active default network: \d/.test(await sh("dumpsys connectivity | grep -m 1 'Active default network'"));
     if (phone.wireless) return none('offline', 'The phone is connected over Wi-Fi, so its connection cannot be switched off. Use a cable');
     await fresh();
-    const count = (ui) => (ui || []).filter((n) => n.pkg === app.pkg && n.text.length > 1).length, online = count(await look());
+    const inTitle = (n) => !!n && (/^(action_bar_container|toolbar)$/i.test(n.id) || inTitle(n.parent));
+    const count = (ui) => (ui || []).filter((n) => n.pkg === app.pkg && n.text.length > 1 && !inTitle(n)).length, normal = count(await look());
     if (/^emulator-/.test(phone.serial) && await slow(true)) { // a real phone does not let a program slow down its connection
       doing = 'starting on a weak connection';
       await fresh();
@@ -401,36 +479,43 @@ async function runOnPhone(app, phone, t) {
         if (ui && ui[0].pkg === app.pkg && !count(ui) && !ui.some((n) => /Progress/.test(n.type))) add('offline', 'minor', 'Empty screen on a weak connection', 'Nothing to read and no loading sign after 6 seconds with a slow mobile connection (EDGE)', 'Show the frame of the screen and a loading sign at once.');
       }
       await slow(false);
-      tried = 'Started with a slow connection and in flight mode';
+      tried = 'Started with a slow connection';
     }
     doing = 'starting without a connection';
     offline = true;
     await connect(false);
-    await settle(2500);
+    for (let i = 0; i < 4; i++) { await settle(2500); if (!(await online())) break; }
+    if (await online()) { // Android 8 and some makers do not allow it
+      await connect(true);
+      offline = false;
+      const why = 'This phone does not let a program switch off its connection. Switch on flight mode by hand and open the app';
+      return tried ? did('offline', `${tried}. ${why}`) : none('offline', why);
+    }
     await fresh();
     await settle(2500);
     if (!(await crashes('offline'))) {
       const file = await shot('offline'), ui = await look(), words = (ui || []).map((n) => `${n.text} ${n.desc}`).join(' ');
       if (file) page.screenshots.offline = file;
-      if (ui && ui[0].pkg === app.pkg && !count(ui)) add('offline', 'major', 'Empty screen without a connection', 'The app shows no text at all.', 'Say that there is no connection and offer "Try again".');
-      else if (ui && count(ui) < online * 0.6 && !/offline|connect|internet|network|try again|retry/i.test(words)) add('offline', 'minor', 'App does not say that there is no connection', `${online} texts with a connection, ${count(ui)} without`, 'Tell the user, and offer "Try again".');
+      if (normal && ui && ui[0].pkg === app.pkg && !count(ui)) add('offline', 'major', 'Empty screen without a connection', 'The app shows no text at all.', 'Say that there is no connection and offer "Try again".');
+      else if (ui && count(ui) < normal * 0.6 && !/offline|connect|internet|network|try again|retry/i.test(words)) add('offline', 'minor', 'App does not say that there is no connection', `${normal} texts with a connection, ${count(ui)} without`, 'Tell the user, and offer "Try again".');
     }
     await connect(true);
     offline = false;
     await settle(2500);
-    did('offline', tried);
+    did('offline', tried ? `${tried} and in flight mode` : 'Started in flight mode');
   }
 
   async function memory() {
     // Android clears unused memory before it counts open screens, so a rising count is a real leak.
-    const read = async () => { const m = await sh(`dumpsys meminfo ${quote(app.pkg)}`, { timeout: 60000 * Math.max(pace, 1) }); return { screens: Number(m.match(/Activities:\s+(\d+)/)?.[1]), mb: Math.round(Number(m.match(/TOTAL(?: PSS:)?\s+(\d+)/)?.[1]) / 1024) }; };
+    const read = async (again = 3) => { const m = await sh(`dumpsys meminfo ${quote(app.pkg)}`, { timeout: 60000 * Math.max(pace, 1) }); if (again && !/Activities:\s+\d/.test(m)) { await settle(3000); return read(again - 1); } return { screens: Number(m.match(/Activities:\s+(\d+)/)?.[1]), mb: Math.round(Number(m.match(/TOTAL(?: PSS:)?\s+(\d+)/)?.[1]) / 1024) }; };
     doing = 'turning the phone ten times';
     await fresh();
     await sh('settings put system accelerometer_rotation 0');
     const before = await read();
     for (let i = 1; i <= 10; i++) { await sh(`settings put system user_rotation ${i % 2}`); await settle(900); }
     await settle(2500);
-    const after = await read();
+    let after = await read();
+    for (let i = 0; i < 4 && after.screens - before.screens >= 6; i++) { await settle(3000); after = await read(); } // Android needs a moment to clear away closed screens
     await crashes('memory');
     if (!Number.isFinite(before.screens) || !Number.isFinite(after.screens)) return none('memory', 'The phone gave no memory numbers');
     extra.memory = { before, after };
@@ -444,19 +529,18 @@ async function runOnPhone(app, phone, t) {
       await fresh();
       // Keeps random swipes away from the phone's own settings.
       await sh('cmd statusbar send-disable-flag statusbar-expansion');
-      const out = await sh(`monkey -p ${quote(app.pkg)} -s ${seed} --throttle 60 --pct-syskeys 0 --pct-anyevent 0 -v ${events}`, { timeout: 240000 * Math.max(pace, 1) });
+      const out = await sh(`monkey -p ${quote(app.pkg)} -s ${seed} --throttle 60 --pct-syskeys 0 --pct-anyevent 0 --ignore-crashes --ignore-timeouts -v ${events}`, { timeout: 240000 * Math.max(pace, 1) });
       return { done: Number(out.match(/Events injected: (\d+)/)?.[1] || 0), bad: /^\/\/ (CRASH|NOT RESPONDING): /m.test(out) };
     };
     doing = `random use (seed ${seed})`;
-    const first = await go(), broke = await crashes('monkey');
-    if (broke || first.bad) {
-      const again = await go(), twice = (await crashes(null)) || again.bad; // a second time only shows whether it repeats
-      const last = page.issues.filter((i) => i.method === 'monkey').at(-1);
-      if (last) last.detail += twice ? ' It happened again with the same seed.' : ' It did not happen again with the same seed.';
-      else add('monkey', 'critical', 'App crashes during random use', `Seed ${seed}`, 'Repeat it with the same seed while adb logcat runs.');
-    }
+    const first = await go(), broke = await crashes('monkey'), found = page.issues.filter((i) => i.method === 'monkey');
+    if (found.length) { // a second time shows whether it repeats
+      await go();
+      const again = (await crashes(null)) || [];
+      for (const i of found) i.detail += again.some((c) => i.detail.includes(c.text)) ? ' It happened again with the same seed.' : ' It did not happen again with the same seed.';
+    } else if (first.bad && !broke) add('monkey', 'critical', 'App crashes during random use', `Seed ${seed}`, 'Repeat it with the same seed while adb logcat runs.');
     extra.seed = seed;
-    did('monkey', `${first.done} random actions, seed ${seed}`);
+    did('monkey', `${first.done} random actions, seed ${seed}${broke?.some((c) => c.known) ? '. Some met a crash that is already on the list' : ''}`);
   }
 
   /** Runs written steps with the same words as for websites, and films the screen. */
@@ -493,7 +577,7 @@ async function runOnPhone(app, phone, t) {
     const missing = (w) => `"${w}" was not found on the screen`, shows = (ui, words) => ui.some((n) => norm(`${n.text} ${n.desc}`).includes(norm(words))); // many buttons show their text in capitals
     for (const s of flow.steps) {
       const began = Date.now();
-      doing = `the journey "${flow.name}", step "${s.line}"`;
+      if (!/^(text|noText|wait)$/.test(s.action)) doing = `the journey "${flow.name}", step "${s.line}"`; // the last step that did something
       try {
         if (s.action === 'open') { if (/^https?:|^\w+:\/\//.test(s.target)) await sh(`am start -W -a android.intent.action.VIEW -d ${quote(s.target)} ${quote(app.pkg)}`); else await start(); }
         else if (s.action === 'fill') { const n = await search((ui) => field(ui, s.target), missing(s.target)); await tap(n); await settle(300); if (n.text && n.text !== n.hint) await clear(n); await type(s.value); await hideKeyboard(); }
@@ -506,7 +590,8 @@ async function runOnPhone(app, phone, t) {
         else if (s.action === 'noText') await until((ui) => !shows(ui, s.target), `The text "${s.target}" is still there`);
         else throw new Error('This step works only for websites');
         await settle(500);
-        if (await crashes('journeys')) throw new Error('The app crashed');
+        const broke = await crashes('journeys');
+        if (broke?.some((c) => c.process)) throw new Error(broke.some((c) => c.kind !== 'freeze') ? 'The app crashed' : 'The app froze');
         r.steps.push({ step: s.line, ms: Date.now() - began, ok: true });
       } catch (e) {
         if (e.lost) throw e;
@@ -515,6 +600,7 @@ async function runOnPhone(app, phone, t) {
         break;
       }
     }
+    if (r.passed) { await look(); if ((await crashes('journeys'))?.some((c) => c.process)) Object.assign(r, { passed: false, failedAt: flow.steps.at(-1).line, error: 'The app crashed after the last step' }); }
     const file = await shot(`journey-${i}`);
     if (file) r.screenshot = file;
     await sh('pkill -2 screenrecord');
@@ -544,11 +630,30 @@ async function installFiles(file, app, phone) {
   return out;
 }
 
-/** A row at the edge of a list: its text may be out of sight. */
-function halfHidden(n) {
+/** Two pictures of the screen differ if more than a blinking cursor changed. The top is left out, because the clock is there. */
+function different(a, b) {
+  if (!a || !b) return false;
+  const [x, y] = [a, b].map((file) => PNG.sync.read(file)), dots = (p) => new Uint32Array(new Uint8Array(p.data).buffer), [p, q] = [dots(x), dots(y)];
+  if (x.width !== y.width || x.height !== y.height) return true;
+  let n = 0;
+  for (let i = Math.round(x.height * 0.06) * x.width; i < p.length; i++) if (p[i] !== q[i]) n++;
+  return n > p.length * 0.0005;
+}
+/** Texts that are missing or cut off with large letters. Android gives only the visible part of a text, so a cut text ends exactly where an area ends that did not grow with it. */
+function tooLarge(before, now) {
+  const areas = (n) => { const l = []; for (let a = n.parent; a; a = a.parent) { const margin = Math.min(...a.inside.map((x) => x.box[1])) - a.box[1]; l.push({ height: a.box[3] - a.box[1], full: n.box[3] >= a.box[3] || Math.abs(a.box[3] - margin - n.box[3]) <= 1 }); } return l; };
+  const cut = (n, was) => { const [l, old] = [areas(n), areas(was)]; return l.length === old.length && l.some((a, i) => a.full && !old[i].full && Math.abs(a.height - old[i].height) <= 1); };
+  return before.filter((n) => n.text.length > 2 && n.pkg === before[0].pkg).flatMap((n) => {
+    const same = now.filter((x) => x.text === n.text && x.id === n.id);
+    return same.length && !same.every((x) => cut(x, n)) ? [] : [`"${n.text.slice(0, 40)}" (${same.length ? 'cut off' : 'not visible'})`];
+  });
+}
+/** A row at the edge of a list, or behind a bar of the phone: its text may be out of sight. Then other rows of the same kind have a name. */
+function halfHidden(n, ui) {
   let list = n.parent;
   while (list && !list.scrolls) list = list.parent;
-  return !!list && (n.box[1] <= list.box[1] || n.box[3] >= list.box[3] || n.box[0] <= list.box[0] - 1 || n.box[2] >= list.box[2] + 1);
+  if (!list) return false;
+  return (!/Button|Image/.test(n.type) && ui.some((x) => x !== n && x.type === n.type && x.id === n.id && x.box[0] === n.box[0] && x.box[2] === n.box[2] && spoken(x))) || (n.box[1] <= list.box[1] || n.box[3] >= list.box[3] || n.box[0] <= list.box[0] - 1 || n.box[2] >= list.box[2] + 1);
 }
 /** Texts and buttons that a bar covers when the screen opens. */
 function underBars(ui, bars) {
@@ -575,7 +680,7 @@ function checkScreen(ui, density, [width, height]) {
     const me = n.id || n.type;
     if (n.field) { if (!n.text && !n.desc && !n.hint) fields.push(me); continue; }
     if (!n.tap) continue;
-    if (!spoken(n) && !halfHidden(n)) nameless.push(me);
+    if (!spoken(n) && !halfHidden(n, ui)) nameless.push(me);
     const cut = a <= 0 || c >= width || b <= 0 || d >= height || n.parent?.scrolls; // partly scrolled away: its real size is unknown
     if (!cut && (w < 47 || h < 47)) tiny.push(`${called(n)} (${Math.round(w)} x ${Math.round(h)} dp)`);
   }
@@ -585,4 +690,4 @@ function checkScreen(ui, density, [width, height]) {
   return out;
 }
 
-module.exports = { runOnPhone, pickPhone, checkScreen, underBars };
+module.exports = { runOnPhone, pickPhone, checkScreen, underBars, tooLarge, different };

@@ -5,8 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { find, show, has, tmp } = require('./helpers');
 const { runAppTest } = require('../src/apps');
-const { readCrashes, readScreen, called } = require('../src/apps/adb');
-const { checkScreen, underBars } = require('../src/apps/phone');
+const { readCrashes, readScreen, called, pickPhone } = require('../src/apps/adb');
+const { checkScreen, underBars, tooLarge } = require('../src/apps/phone');
 
 const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella\npress back\nclick Umbrella\nexpect text umbrella\npress back\nclick Red shoes';
 async function phone(app, { mode = '', installed, ...opts } = {}) {
@@ -21,7 +21,7 @@ const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !=
 test('a buggy app: everything planted is found, risky buttons stay untouched, settings are put back', async () => {
   const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Unicorn' });
   has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button does nothing "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
-    /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts disappear .*Terms and conditions/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60%/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
+    /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts do not fit with the largest text size .*"Terms and conditions" \(not visible\), "Open daily" \(cut off\)/, /App freezes While tapping "Check stock" on Product\. It did not answer for \d+ seconds/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60% of 900 pictures came too late while scrolling on Products/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
   const { phone: p } = r;
   assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
   assert.deepEqual([p.installed, p.night, p.airplane, p.saver, p.battery, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, false, 'reset', '1.0', '1', undefined, undefined]);
@@ -31,11 +31,15 @@ test('a buggy app: everything planted is found, risky buttons stay untouched, se
 test('a clean app: a journey passes and nothing is reported', async () => {
   const r = await phone('clean', { flows: JOURNEY });
   assert.equal(onPhone(r), '');
+  assert.deepEqual(r.pages[1].actions.filter((a) => /Coupon|Like/.test(a.label)).map((a) => a.result), ['works', 'works'], 'a short message or a changed picture is an answer too');
   assert.deepEqual([r.flows[0].passed, r.flows[0].steps.length, r.grade], [true, 15, 'A'], r.flows[0].error);
   assert.ok(!JSON.stringify(r).includes('with abc'), 'passwords are not shown');
 });
 test('unusual input: every kind is really typed, and a weak connection is tried on an emulator', async () => {
-  const r = await phone('clean', { mode: 'emulator', only: ['forms', 'offline'] }), typed = r.phone.history.filter((h) => /input text/.test(h));
+  const r = await phone('clean', { mode: 'emulator', only: ['forms', 'offline'] }), pieces = r.phone.history.map((h) => h.match(/^shell input text '(.*)'$/)?.[1]);
+  // Long texts are sent in pieces, because Android throws away letters that wait for more than ten seconds.
+  const typed = pieces.reduce((all, p) => { if (p !== undefined && all.at(-1) !== undefined) all.push(all.pop() + p); else all.push(p); return all; }, []).filter(Boolean);
+  assert.ok(pieces.every((p) => !p || p.replaceAll('%s', ' ').length <= 90), 'pieces are short');
   assert.equal(onPhone(r), ''); assert.match(r.note('forms'), /very long text on 1 screen$/); assert.match(r.note('offline'), /slow connection and in flight mode/);
   for (const x of [/<b>&;%\$\\\{\}/, /-99999999999999999999\.5/, /(A%svery%slong%stext\.%s){25}/]) assert.equal(typed.filter((h) => x.test(h)).length, 2, `${x}\n${typed.join('\n').slice(0, 600)}`);
   assert.deepEqual([r.phone.net, r.phone.airplane, r.phone.installed], ['full', false, false]);
@@ -46,7 +50,7 @@ test('a slow phone with an old Android is no reason for false alarms', async () 
   // and says that other programs do not respond. All of this was seen on the real Android 8.
   const r = await phone('clean', { mode: 'old', flows: JOURNEY });
   assert.match(onPhone(r), /^major speed: App starts too slowly \| more than 10 seconds after a full stop[^\n]*$/, 'nothing else'); assert.equal(r.flows[0].passed, true, r.flows[0].error);
-  assert.match(r.note('start'), /Android 8\.0\.0/); assert.match(r.note('speed'), /^First screen after more than 10 s/);
+  assert.match(r.note('start'), /Android 8\.0\.0/); assert.match(r.note('speed'), /^First screen after more than 10 s/); assert.match(r.note('offline'), /does not let a program switch off its connection/);
   assert.ok(!r.phone.killed, 'other programs are never closed'); assert.ok(r.phone.history.some((h) => /input text 'test@example\.com'/.test(h)), 'the field with a hint is filled in');
 });
 test('an app that crashes at the start, or cannot be installed, is named as such', async () => {
@@ -70,6 +74,8 @@ test('stopping a test in the middle gives the phone its settings back', async ()
   assert.ok(!p.history.some((h) => /monkey -p/.test(h)), 'nothing more is tested after the stop');
 });
 test('problems with the connection are explained', async () => {
+  Object.assign(process.env, { ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: `${tmp()}/phone.json`, FAKE_MODE: '' });
+  assert.match(await (await pickPhone()).shell('wm size', { timeout: 24612 * 2.5 - 1e-11 }), /1080x2160/, 'a calculated waiting time may have decimals');
   await assert.rejects(phone('clean', { mode: 'none' }), /No Android phone was found\. Connect it/); await assert.rejects(phone('clean', { mode: 'unauthorized' }), /tap "Allow"/); await assert.rejects(phone('clean', { phone: 'XYZ' }), /Phone XYZ is not connected/);
 });
 test('formats of older and newer phones', () => {
@@ -88,6 +94,10 @@ test('answers of the real Android 8, 11 and 16 are read correctly', () => {
   assert.deepEqual(found(start), ['Buttons without a name: menu', 'Input fields without a label: password', 'Buttons are too small to tap safely: menu (24 x 24 dp)']);
   assert.deepEqual(underBars(start, [{ top: true, box: [0, 0, 360, 24] }, { top: false, box: [0, 672, 360, 720] }]), []);
   assert.deepEqual(underBars(readScreen(real('android-16-title-under-bar.xml')), []), ['Shop (under the title bar)']);
+  const rows = readScreen(real('android-16-row-behind-bar.xml')); // the last row has a text, but it is behind the bar of the phone, so Android leaves it out
+  assert.equal(rows.filter((n) => n.id === 'row' && !called(n).includes(' ') && called(n) === 'row').length, 1); assert.deepEqual(found(rows), []);
+  const [normal, large] = ['normal', 'large'].map((x) => readScreen(real(`android-8-${x}-text.xml`)));
+  assert.deepEqual([tooLarge(normal, large), tooLarge(normal, normal)], [['"Terms and conditions" (cut off)'], []]);
   assert.equal(readScreen(real('android-8-quotation-marks.xml')).find((n) => n.id === 'email').text, 'say "hi" & <b>');
   assert.ok(readScreen(real('android-8-other-program-frozen.xml')).some((n) => n.id === 'aerr_wait'));
 });

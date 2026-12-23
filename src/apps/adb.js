@@ -1,5 +1,6 @@
 // Talks to an Android phone or emulator through adb, the official tool from Google.
-// The formats read here were taken from Android's source code (Monkey, ActivityManagerShellCommand, AccessibilityNodeInfoDumper, ...).
+// The formats read here were taken from Android's source code (Monkey, ActivityManagerShellCommand, AccessibilityNodeInfoDumper, ...)
+// and checked with Android 8, 11 and 16 in Google's emulator.
 const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -12,7 +13,7 @@ function findAdb() {
 }
 
 const run = (adb, args, { timeout = 60000, binary, signal } = {}) => new Promise((resolve, reject) => {
-  execFile(adb, args, { timeout, signal, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
+  execFile(adb, args, { timeout: Math.round(timeout), signal, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
     if (e?.name === 'AbortError') reject(new Error('Stopped'));
     else if (e?.killed) reject(Object.assign(new Error('The phone did not answer in time'), { late: true }));
     else if (e && /device .*not found|device offline|no devices|closed$/m.test(String(err))) reject(Object.assign(new Error('The connection to the phone was lost'), { lost: true }));

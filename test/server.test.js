@@ -30,7 +30,7 @@ test('command line: exit codes, choice of tests and output folder', async () => 
   const out = path.join(reports, 'mine');
   const [bad, never, fine, list] = await Promise.all([cli(path.join(APPS, 'bad.apk'), '--out', out), cli(path.join(APPS, 'bad.apk'), '--fail-on', 'never', '--only', 'store'), cli(path.join(APPS, 'good.apk'), '--fail-on', 'minor'), cli('--list')]);
   assert.equal(bad.code, 2); assert.match(bad.out, /grade F/); assert.match(bad.out, /critical/); assert.ok(fs.existsSync(path.join(out, 'index.html')) && fs.existsSync(path.join(out, 'junit.xml')));
-  assert.equal(never.code, 0); assert.match(never.out, /Not run: App file/);
+  assert.equal(never.code, 0); assert.match(never.out, /Not run\n +Not chosen\n +App file, /); assert.match(bad.out, /\n +Needs a connected Android phone or emulator\n +Install and start, /);
   assert.equal(fine.code, 0, fine.out); assert.match(fine.out, /grade A, 100/);
   assert.equal(list.code, 0); assert.match(list.out, /iPhone app[\s\S]*Source code/);
   // QA_REPORTS decides where reports go: "mine" and one folder for each of the other two.

@@ -40,7 +40,7 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
     for (const v of r.comparison?.visual || []) { v.now = await small(dir, v.now, WIDTH[v.screen] || 300); v.diff = await small(dir, v.diff, v.screen === 'desktop' ? 560 : 240); }
     for (const f of [...(r.flows || []), r.login].filter(Boolean)) {
       if (f.screenshot) f.screenshot = await small(dir, f.screenshot, 640);
-      if (f.video) f.video = newest && fs.existsSync(path.join(dir, f.video)) ? `data:video/webm;base64,${fs.readFileSync(path.join(dir, f.video)).toString('base64')}` : null;
+      if (f.video) f.video = newest && fs.existsSync(path.join(dir, f.video)) ? `data:video/${path.extname(f.video).slice(1)};base64,${fs.readFileSync(path.join(dir, f.video)).toString('base64')}` : null;
     }
     for (const x of r.runs || []) x.file = '#app'; // the full output is a file of its own in the real tool
     if (r.folder) r.folder = r.target;
@@ -52,7 +52,7 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
   const sample = { info: { groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }] }, runs };
   const module = (name) => `Object.assign(window.QA_SAMPLE, (function () { const module = { exports: {} };\n${read('src', name)}return module.exports; }()));`; // the real rules, unchanged
   const day = new Date(runs.at(-1).report.startedAt).toLocaleDateString('en-GB', { dateStyle: 'long' });
-  const note = `<p class="note">This is a prototype. The pages are those of the real tool, and the results were recorded from real test runs on ${day}: a sample shop with planted mistakes, two public practice apps and a sample project. A test that really takes minutes is shown in a few seconds.</p>`;
+  const note = `<p class="note">This is a prototype. The pages are those of the real tool, and the results were recorded from real test runs on ${day}: a sample shop and an app with planted mistakes, two public practice apps and a sample project. The app was used on Google's Android emulator. A test that really takes minutes is shown in a few seconds.</p>`;
   const html = read('public', 'index.html')
     .replace('<title>QA Tester</title>', `<title>QA Tester prototype</title>\n<meta name="claude:search" content="Clickable prototype of QA Tester, a tool that tests websites, Android and iPhone apps and source code, and gives a report with a grade, the problems and how to fix them. A person picks a sample, chooses the tests, watches them run and reads the report. White or dark pages with yellow blocks and coloured marks. Similar to a test lab, website checker or app scanner.">`)
     .replace('<link rel="stylesheet" href="style.css">', () => `<style>${CSS}</style>`)

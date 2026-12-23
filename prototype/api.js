@@ -11,7 +11,8 @@ window.QA_API = (function () {
   function only(recorded, settings) {
     const r = copy(recorded), chosen = choose(r.kind, settings), on = (id) => !!chosen.get(id)?.on && recorded.methods.find((m) => m.id === id).ran;
     r.methods = r.methods.map((m) => ({ ...m, ran: on(m.id), note: chosen.get(m.id).on ? m.note : chosen.get(m.id).note }));
-    r.pages.forEach((p) => { p.issues = p.issues.filter((i) => on(i.method)); if (!on('clicking')) p.actions = []; if (!on('phones')) p.screenshots = p.screenshots.desktop ? { desktop: p.screenshots.desktop } : {}; });
+    if (r.kind === 'android' && !settings.phone) { r.pages = r.pages.slice(0, 1); r.pages[0].screenshots = {}; r.devices = []; for (const part of ['startTime', 'frames', 'memory', 'seed']) delete r[part]; }
+    r.pages.forEach((p) => { p.issues = p.issues.filter((i) => on(i.method)); if (!on('clicking')) p.actions = []; if (r.kind === 'web' && !on('phones')) p.screenshots = p.screenshots.desktop ? { desktop: p.screenshots.desktop } : {}; });
     for (const [part, id] of [['flows', 'journeys'], ['load', 'load'], ['stress', 'stress'], ['comparison', 'regression']]) if (!on(id)) delete r[part];
     if (r.comparison) for (const side of ['added', 'fixed']) r.comparison[side] = r.comparison[side].filter((i) => !i.method || on(i.method));
     if (r.runs && !on('owntests')) r.runs = [];
@@ -19,16 +20,18 @@ window.QA_API = (function () {
     return Object.assign(r, summarize(r.pages, r.methods), { quick: !!settings.quick, durationMs: all ? r.durationMs : 0 });
   }
   const key = (r) => r.app?.Identifier || r.folder || r.target;
+  const used = runs.filter((r) => r.group === 'app' && r.report.devices.length); // apps that were recorded on a phone
 
   return {
-    samples: Object.fromEntries(['web', 'app', 'code'].map((k) => [k, [...new Set(runs.filter((r) => r.group === k).map((r) => r.report.target))]])),
+    samples: Object.fromEntries(['web', 'app', 'code'].map((k) => [k, [...new Set([...used, ...runs].filter((r) => r.group === k).map((r) => r.report.target))]])),
     methods: async () => info,
-    phones: async () => ({ phones: [], why: 'A prototype cannot reach a phone. The real tool looks for phones that are connected with a cable and can then run ten more tests on them.' }),
+    phones: async () => ({ phones: used.map((r) => ({ serial: r.id, model: `${r.report.devices[0]}, recorded`, state: 'device' })), why: 'A prototype cannot reach a phone. The real tool looks for phones that are connected with a cable and can then run ten more tests on them.' }),
     running: async () => [],
     async start(s) {
       const run = runs.filter((r) => r.group === s.kind && r.report.target === s.target).at(-1);
       if (!run) throw new Error(`The prototype only shows recorded tests of "${this.samples[s.kind].join('" and "')}". The real tool tests anything you enter here`);
-      const report = only(run.report, s), id = `new${++count}`, steps = run.events.filter((e) => { const ids = PART[e.phase] || [e.phase]; return !report.methods.some((m) => ids.includes(m.id)) || report.methods.some((m) => ids.includes(m.id) && m.ran); });
+      if (s.phone && !used.includes(run)) throw new Error(`This prototype recorded only ${used[0].report.target} on a phone. For ${s.target}, choose "Only the app file"`);
+      const report = only(run.report, s), id = `new${++count}`, steps = run.events.filter((e) => { if (e.phase === 'phone' && !s.phone) return false; const ids = PART[e.phase] || [e.phase]; return !report.methods.some((m) => ids.includes(m.id)) || report.methods.some((m) => ids.includes(m.id) && m.ran); });
       report.startedAt = new Date().toISOString();
       jobs.set(id, { steps, report });
       return { id };
