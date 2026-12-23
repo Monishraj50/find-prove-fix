@@ -154,6 +154,7 @@ test('answers of the real Android 8, 11 and 16 are read correctly', () => {
   assert.deepEqual([aim({ ...title, box: [32, 10, 328, 50] }), aim({ ...title, box: [32, 10, 328, 70] })], [null, [180, 58]]);
   const [normal, large] = ['normal', 'large'].map((x) => readScreen(real(`android-8-${x}-text.xml`)));
   assert.deepEqual([tooLarge(normal, large), tooLarge(normal, normal)], [['"Terms and conditions" (cut off)'], []]);
+  assert.deepEqual(tooLarge(...['normal', 'large'].map((x) => readScreen(real(`android-16-${x}-text.xml`)))), [], 'a text that just fits is not cut off');
   assert.deepEqual(readScreen(real('android-8-menu.xml')).filter((n) => n.tap).map(called), ['Create new list', 'Share', 'Delete list', 'About', 'Settings'], 'rows of a menu can be tapped, although Android does not say so');
   assert.equal(readScreen(real('android-8-quotation-marks.xml')).find((n) => n.id === 'email').text, 'say "hi" & <b>');
   assert.ok(readScreen(real('android-8-other-program-frozen.xml')).some((n) => n.id === 'aerr_wait'));

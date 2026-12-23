@@ -36,9 +36,10 @@ function watch(page) {
   return seen;
 }
 
-/** Clicks each control once. `tried` is shared by all pages, so the same menu is not clicked on every page. */
-async function explore({ ctx, blocked }, p, tried, max = 15) {
+/** Clicks each control once. `tried` is shared by all pages, so the same menu is not clicked on every page. Returns how many were left out. */
+async function explore({ ctx, blocked }, p, tried, max = 40) {
   const page = await ctx.newPage(), seen = watch(page), issues = [], actions = [];
+  let left = 0;
   const add = (sev, title, detail, fix) => issues.push(issue('clicking', sev, title, detail, fix));
   const openPage = async () => { await page.goto(p.url, { waitUntil: 'load', timeout: 30000 }); await page.waitForTimeout(250); await clearOverlays(page); };
   // The focus counts as a reaction only when it moves away from the clicked control.
@@ -48,12 +49,15 @@ async function explore({ ctx, blocked }, p, tried, max = 15) {
     const todo = [];
     for (const c of await page.evaluate(listControls, CONTROLS)) {
       const before = tried.get(c.id) || 0;
-      if (before >= (c.area === 'frame' ? 1 : 2) || todo.length >= max) continue;
+      if (before >= (c.area === 'frame' ? 1 : 2)) continue;
+      if (todo.length >= max) { left++; continue; }
       tried.set(c.id, before + 1);
       todo.push(c);
     }
     let changed = false;
-    for (const c of todo) {
+    const begin = Date.now();
+    for (const [i, c] of todo.entries()) {
+      if (Date.now() - begin > 60000) { left += todo.length - i; break; } // a minute per page is enough
       const label = c.label || `(no label${c.code ? `, ${c.code}` : ''})`, note = (result) => actions.push({ label, result });
       if (RISKY_LABEL.test(c.label)) { note('skipped, could change something'); continue; }
       if (c.kind === 'submit') { note('checked under Forms'); continue; }
@@ -89,6 +93,7 @@ async function explore({ ctx, blocked }, p, tried, max = 15) {
   p.actions = actions;
   p.issues.push(...issues);
   if (p.metrics.inp > 500) p.issues.push(issue('speed', p.metrics.inp > 1000 ? 'major' : 'minor', 'Slow reaction to a click (INP)', `${p.metrics.inp} ms. Good is up to 200 ms`, 'Do less work directly after a click, and show a first reaction at once.'));
+  return left;
 }
 
 /** Sends each form empty and with a wrong email. The request is stopped before it leaves, so nobody receives it. */

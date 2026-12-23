@@ -1,6 +1,8 @@
 // Clicking, forms, random use and journeys. Nothing may be changed on the server unless the user wrote the step.
 const test = require('node:test');
 const assert = require('node:assert');
+const { launch } = require('../src/web/browser');
+const { explore } = require('../src/web/interact');
 const { good, check, find, show, has, none } = require('./helpers');
 const click = { only: ['clicking'] };
 const writes = (r) => r.hits.filter((h) => !/^(GET|HEAD|OPTIONS)/.test(h)).join();
@@ -15,6 +17,13 @@ test('buttons without a name are told apart and all tried', async () => {
   const r = await check({ '/': good(icon('M0 0h9', "fetch('/one')") + icon('M1 1h8', "fetch('/two')") + icon('M2 2h7', 'lost()') + `<button class="icon-heart" onclick="fetch('/four')"><i></i></button><button id="star" style="width:30px;height:30px"></button>`) }, click);
   assert.deepEqual([...new Set(r.hits.filter((h) => /one|two|four/.test(h)))].length, 3, r.hits.join());
   has(r, /script error "\(no label\)": lost is not defined/, /nothing visible "\(no label, #star\)"/);
+});
+test('a page with very many controls: the first ones are tried, and the others are counted', async () => {
+  const browser = await launch(), buttons = ['One', 'Two', 'Three', 'Four', 'Five'].map((x) => `<button onclick="this.after('!')">${x}</button>`).join(''), p = { url: `data:text/html,<title>Many</title>${buttons}`, metrics: {}, issues: [] };
+  try {
+    assert.equal(await explore({ ctx: await browser.newContext(), blocked: () => 0 }, p, new Map(), 3), 2);
+    assert.deepEqual(p.actions, ['One', 'Two', 'Three'].map((label) => ({ label, result: 'works' })));
+  } finally { await browser.close(); }
 });
 test('clicking never changes data and never touches risky buttons', async () => {
   const r = await check({ '/': good(`<button onclick="fetch('/save',{method:'POST'})">Save</button><button onclick="fetch('/x?del')">Delete account</button><button onclick="fetch('/me?action=delete')">Tidy up</button><form action="/order" method="post"><button>Go</button></form><form action="/find"><input aria-label="q" name="colour"><button>Find</button></form><button onclick="fetch('/graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:'query { a }'})})">Filter</button><button onclick="fetch('/graphql',{method:'POST',body:JSON.stringify({query:'mutation { a }'})})">Like</button>`), '/graphql': { type: 'application/json', body: '{}' } }, { only: ['clicking', 'forms', 'monkey'] });

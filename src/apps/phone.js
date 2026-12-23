@@ -135,7 +135,7 @@ async function runOnPhone(app, phone, t) {
     if (offline) await connect(true).catch(() => {});
     if (weak) await slow(false).catch(() => {});
     if (saving) await saver(false).catch(() => {});
-    await sh(`cmd statusbar send-disable-flag none; rm -f ${READER} /data/local/tmp/oat/*/qa-reader.*; rmdir /data/local/tmp/oat/* /data/local/tmp/oat 2>/dev/null`).catch(() => {}); // Android makes a faster copy of the reader there
+    await sh(`cmd statusbar send-disable-flag none; rm -f ${READER} /data/local/tmp/qa.xml /data/local/tmp/oat/*/qa-reader.*; rmdir /data/local/tmp/oat/* /data/local/tmp/oat 2>/dev/null`).catch(() => {}); // Android makes a faster copy of the reader there
     if (installed) await raw(['uninstall', app.pkg], { timeout: 120000 }).catch(() => {});
   };
 
@@ -714,7 +714,7 @@ function signature(name, ui) {
 }
 /** Texts that are missing or cut off with large letters. Android gives only the visible part of a text, so a cut text ends exactly where an area ends that did not grow with it. */
 function tooLarge(before, now) {
-  const areas = (n) => { const l = []; for (let a = n.parent; a; a = a.parent) { const margin = Math.min(...a.inside.map((x) => x.box[1])) - a.box[1]; l.push({ height: a.box[3] - a.box[1], full: n.box[3] >= a.box[3] || Math.abs(a.box[3] - margin - n.box[3]) <= 1 }); } return l; };
+  const areas = (n) => { const l = []; for (let a = n.parent; a; a = a.parent) { const margin = Math.min(...a.inside.map((x) => x.box[1])) - a.box[1]; l.push({ height: a.box[3] - a.box[1], full: n.box[3] >= a.box[3] || a.box[3] - margin === n.box[3] }); } return l; };
   const cut = (n, was) => { const [l, old] = [areas(n), areas(was)]; return l.length === old.length && l.some((a, i) => a.full && !old[i].full && Math.abs(a.height - old[i].height) <= 1); };
   const said = (n) => n.text || (/Image/.test(n.type) ? '' : n.desc); // Flutter passes its texts on as descriptions
   return before.filter((n) => said(n).length > 2 && n.pkg === before[0].pkg).flatMap((n) => {

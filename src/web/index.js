@@ -107,13 +107,13 @@ async function runTest(address, opts = {}) {
       await Promise.all([
         part(['clicking', 'forms'], 'clicking', async (say) => {
           const tried = new Map(), forms = new Set(), todo = good.length;
-          let done = 0, sent = 0;
+          let done = 0, sent = 0, left = 0;
           await pool(good, PARALLEL, async (p) => {
             say(`Clicking through ${p.url}`, done++, todo);
-            if (on('clicking')) await explore(safe, p, tried);
+            if (on('clicking')) left += await explore(safe, p, tried);
             if (on('forms')) sent += await tryForms(safe, p, forms);
           });
-          if (on('clicking')) { const n = good.reduce((s, p) => s + (p.actions || []).filter((a) => !/skipped|checked under/.test(a.result)).length, 0); if (n) did('clicking', `${plural(n, 'control')} used, nothing was submitted`); else none('clicking', 'The pages have no buttons or other controls'); }
+          if (on('clicking')) { const n = good.reduce((s, p) => s + (p.actions || []).filter((a) => !/skipped|checked under/.test(a.result)).length, 0); if (n) did('clicking', `${plural(n, 'control')} used, nothing was submitted${left ? `. ${left} more were left out, because there are so many on one page` : ''}`); else none('clicking', 'The pages have no buttons or other controls'); }
           if (on('forms')) { const all = good.reduce((s, p) => s + p.dom.forms.filter((f) => f.fields.length).length, 0); if (all) did('forms', `${plural(all, 'form')} checked, ${sent} tried out. Nothing was sent`); else none('forms', 'The site has no forms'); }
         }),
         part(['links', 'errors', 'security', 'seo'], 'site', async (say) => {
@@ -148,7 +148,7 @@ async function runTest(address, opts = {}) {
             await screens.inRegions(browser, good, { options, log: say });
             const r = await siteTests.languages(ctx, pages);
             onSite(r.out);
-            did('languages', `Longer texts, right-to-left and 2 other regions. ${r.count > 1 ? `${r.count} language versions found` : 'The site offers one language'}`);
+            did('languages', `Longer texts, right-to-left, and ${plural(Math.min(4, good.length), 'page')} in 2 other regions. ${r.count > 1 ? `${r.count} language versions found` : 'The site offers one language'}`);
           });
           if (on('privacy')) await attempt('privacy', start.issues, async () => { const r = await siteTests.privacy(browser, site, good, options); onSite(r.out); did('privacy', r.note); });
           if (on('pwa')) await attempt('pwa', start.issues, async () => { const r = await siteTests.pwa(browser, site, good, options); if (r.none) none('pwa', r.none); else onSite(r.out); });
