@@ -47,6 +47,7 @@
     const l = list(), every = known.methods[l], possible = every.filter((m) => !blocked(m)), quick = possible.filter((m) => m.quick || m.phone), own = depth() === 'own', now = [kind, phone() && 'phone'];
     all('[data-for]').forEach((e) => { e.hidden = !e.dataset.for.split(' ').some((k) => now.includes(k)); });
     all('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === kind));
+    $('login').placeholder = `${kind === 'web' ? 'open /login\n' : ''}fill Email with me@example.com\nfill Password with my-password\nclick Log in`;
     $('flows').placeholder = kind === 'web' ? 'test: Buy something\nopen /shop\nclick Put in cart\nexpect text In your cart' : 'test: Log in\nclick Sign in\nfill Email with me@example.com\nexpect text Welcome';
     const long = phone() ? ['about 10 minutes', 'about 8 minutes'] : TIME[l];
     $('full-info').textContent = `${many(possible.length, 'test')}, ${long[0]}`;
@@ -89,8 +90,8 @@
     event.preventDefault();
     complain('');
     const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), l = list();
-    const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', authorized: allowed(), seed: number('seed'), flows: $('flows').value };
-    if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), login: $('login').value, api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
+    const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', authorized: allowed(), seed: number('seed'), login: $('login').value, flows: $('flows').value };
+    if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
     if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), minutes: number('minutes'), replace: $('replace').checked });
     if (depth() === 'own') { s.only = known.methods[l].filter((m) => picked[l].has(m.id) && !blocked(m)).map((m) => m.id); if (!s.only.length) return complain('Select at least one test'); }
     $('go').disabled = true;

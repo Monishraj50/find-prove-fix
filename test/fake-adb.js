@@ -23,12 +23,14 @@ function screen() {
   if (mode === 'game') return [['SurfaceView', '', '', '', [0, 0, 360, 720]]]; // draws everything itself
   if (s.loading > 0) return [['ProgressBar', '', '', '', [160, 340, 200, 380]]];
   if (s.ask) return [['TextView', 'permission_message', 'Allow Shop to take pictures?', '', [20, 200, 340, 260]], ['Button', 'permission_allow_foreground_only_button', 'While using the app', '', [20, 300, 340, 350], { tap: 1 }], ['Button', 'permission_deny_button', "Don't allow", '', [20, 360, 340, 410], { tap: 1 }]];
+  if (top === 'Main' && mode === 'login' && !s.session) return [title('Hello'), ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1, hint: 'Email' }], ['EditText', 'password', '•'.repeat((f.password || '').length) || 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1, hint: 'Password' }], ['Button', 'login', 'Log in', '', [16, 200, 344, 250], { tap: 1 }]];
   if (top === 'Main') return [title('Shop'),
     ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1, hint: 'Email' }], ['EditText', 'password', f.password ? '•'.repeat(f.password.length) : bad ? '' : 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1, ...(!bad && { hint: 'Password' }) }],
     ['Button', 'login', 'Log in', '', [16, 200, 344, 250], { tap: 1 }], ['Button', 'products', 'Products', '', [16, 260, 344, 310], { tap: 1 }], ['Button', 'buy', 'Buy now', '', [16, 320, 344, 370], { tap: 1 }],
     ['ImageButton', 'menu', '', bad ? '' : 'Menu', bad ? [310, 30, 334, 54] : [296, 20, 344, 70], { tap: 1 }], ['Button', 'photo', 'Take photo', '', [16, 380, 344, 430], { tap: 1 }],
     ...(bad ? [['Button', 'nothing', 'Offers', '', [16, 440, 344, 490], { tap: 1 }]] : []), ...(bad && huge ? [] : [['TextView', 'terms', 'Terms and conditions', '', [16, 560, 344, 590]]]), ['TextView', 'daily', 'Open daily', '', bad && huge ? [16, 690, 344, 720] : [16, 600, 344, 630]],
     // Two buttons whose answer is not on the list of controls: a short message, and a change that only the picture shows.
+    ['Button', 'covered', 'Behind the panel', '', [16, 636, 344, 686], { tap: 1, unseen: 1 }], // Android lists it, but nobody can see or press it
     ['Button', 'coupon', 'Coupon', '', [16, 500, 170, 550], { tap: 1 }], ['ImageButton', 'like', '', 'Like', [180, 500, 344, 550], { tap: 1 }]];
   if (top === 'Home') return [title(`Welcome ${f.email}`), ['CheckBox', 'news', 'Newsletter', '', [16, 100, 344, 150], { tap: 1, check: 1, checked: s.news }]];
   if (top === 'Products') return [title('Products'), ['ListView', 'list', '', '', [0, 90, 360, 340], { scroll: 1 }], ...['Red shoes', 'Blue shoes', 'Hat', 'Scarf', 'Gloves', 'Belt', 'Coat', 'Socks', 'Shirt', 'Bag', 'Tie', 'Umbrella'].slice((s.scroll || 0) * 4).slice(0, 4).map((t, i) => ['LinearLayout', 'row', '', '', [0, 100 + i * 60, 360, 155 + i * 60], { tap: 1, inner: t }])];
@@ -58,7 +60,7 @@ function tap(x, y) {
   if (id === 'email' || id === 'password') s.keyboard = true;
   if (id === 'permission_deny_button') { s.ask = false; if (bad) crash('java.lang.SecurityException', 'camera not allowed', 'Camera.open(Camera.java:9)'); } else if (/^permission_allow/.test(id)) { s.ask = false; s.allowed = true; }
   else if (id === 'email' || id === 'password') s.focus = id;
-  else if (id === 'login') { if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password) open('Home'); else open('Menu'); }
+  else if (id === 'login') { if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password && (mode !== 'login' || s.fields.password === 'abc')) { s.session = true; open('Home'); } else open('Menu'); }
   else if (id === 'products') open('Products');
   else if (id === 'menu') { if (bad) crash('java.lang.NullPointerException', 'Attempt to read from null', 'Menu.show(Menu.java:42)'); else open('Menu'); }
   else if (id === 'photo') { if (!s.allowed) s.ask = true; else open('Menu'); }
@@ -70,7 +72,7 @@ function shell(cmd) {
   if (mode === 'no-taps' && /^input/.test(c)) return line('java.lang.SecurityException: Injecting input events requires the caller (or the source of the instrumentation, if any) to have the INJECT_EVENTS permission.');
   if (/^getprop/.test(c)) return line({ 'ro.build.version.release': old ? '8.0.0' : '16', 'ro.build.version.sdk': old ? '26' : '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a' }[w[1]] || '');
   if (/^pm path/.test(c)) return s.installed ? line(`package:/data/app/${PKG}/base.apk`) : undefined;
-  if (/^pm clear/.test(c)) { Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false }); return line('Success'); }
+  if (/^pm clear/.test(c)) { Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false, session: false }); return line('Success'); }
   if ((m = c.match(/^settings get (\w+ \w+)/))) return line(s.set[m[1]] ?? 'null');
   if ((m = c.match(/^settings put (\w+ \w+) (\S+)/))) { const was = wide(); s.set[m[1]] = m[2]; if (was !== wide() && s.app) { if (bad) { s.leaked++; s.fields = {}; } else s.closed = (s.closed || 0) + 1; } return undefined; }
   if ((m = c.match(/^settings delete (\w+ \w+)/))) { delete s.set[m[1]]; return undefined; }
@@ -84,6 +86,14 @@ function shell(cmd) {
   if (/^dumpsys activity/.test(c)) return s.app ? line(`    topResumedActivity=ActivityRecord{5a1 u0 ${PKG}/.${s.stack.findLast((x) => x !== 'Menu')} t12}`) : line('    topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t1}');
   if (/^dumpsys gfxinfo/.test(c)) return /reset/.test(c) ? undefined : line(`Total frames rendered: 900\nJanky frames: ${bad ? '540 (60.00%)' : '9 (1.00%)'}\nJanky frames (legacy): ${bad ? '540 (60.00%)' : '9 (1.00%)'}\n50th percentile: 8ms`);
   if (/^dumpsys meminfo/.test(c)) { const open = s.leaked + (s.closed || 0); s.closed = 0; return line(`        TOTAL PSS:    ${80000 + s.leaked * 4000}            TOTAL RSS:   150000\n\n Objects\n               Views:       47         ViewRootImpl:        1\n         AppContexts:        5           Activities: ${String(open).padStart(8)}`); } // closed screens are still counted once, as on the real Android 16
+  if (/ app_process .* Reader \d+ \d+/.test(c)) { // the own reader. The old phone does not allow it
+    if (old || !s.pushed) return line('Error: java.lang.ClassNotFoundException: Reader');
+    if (s.mute > 0) { s.mute--; return line('ERROR: null root node'); }
+    if (s.loading > 0) s.loading--;
+    return out(dump());
+  }
+  if (/^rm -f .*qa-reader\.dex/.test(c)) { s.pushed = false; return undefined; }
+  if (/^uiautomator dump/.test(c) && !old) return line('ERROR: could not get idle state.'); // something on the screen never stands still
   if (/^uiautomator dump/.test(c)) { s.unread = s.mute > 0; if (s.unread) s.mute--; else if (s.loading > 0) s.loading--; return line(s.unread ? 'ERROR: null root node returned by UiTestAutomationBridge.' : 'UI hierchary dumped to: /data/local/tmp/qa.xml'); }
   if (/^cat .*qa\.xml/.test(c)) return s.unread ? line('cat: /data/local/tmp/qa.xml: No such file or directory') : out(dump());
   if ((m = c.match(/^logcat -d -v brief \| grep -F (\S+)$/))) return line(s.log.filter((l) => l.includes(m[1])).map((l) => l.replace(/^\S+ \S+\s+(\d+)\s+\d+ (\w) (\S+?)\s*: /, '$2/$3( $1): ')).join('\n'));
@@ -104,7 +114,9 @@ function shell(cmd) {
   return undefined; // wm dismiss-keyguard, svc, pkill, rm ...
 }
 
-const PNG = () => { const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; }, part = (t, d) => { const h = Buffer.alloc(4), e = Buffer.alloc(4), b = Buffer.concat([Buffer.from(t), d]); h.writeUInt32BE(d.length); e.writeUInt32BE(crc(b)); return Buffer.concat([h, b, e]); }, head = Buffer.from([0, 0, 0, 90, 0, 0, 0, 180, 8, 0, 0, 0, 0]); return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('tEXt', Buffer.alloc(1200, 'x')), part('IDAT', zlib.deflateSync(Buffer.concat(Array(180).fill(Buffer.from([0, ...Array(90).fill(s.liked ? 90 : 200)]))))), part('IEND', Buffer.alloc(0))]); };
+/** A small picture of the screen: every control that can be seen is a dark frame. */
+const drawing = () => { const p = Array.from({ length: 180 }, () => Array(90).fill(200)); for (const [, id, , , b, m] of [...(s.ask || s.app ? screen() : []), ...screen().flatMap(rows)]) { if (m?.unseen) continue; const [x0, y0, x1, y1] = b.map((v) => Math.round(v / 4)); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (p[y]?.[x] !== undefined && (y === y0 || x === x0 || (id === 'like' && s.liked))) p[y][x] = 60; } return Buffer.concat(p.map((r) => Buffer.from([0, ...r]))); };
+const PNG = () => { const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; }, part = (t, d) => { const h = Buffer.alloc(4), e = Buffer.alloc(4), b = Buffer.concat([Buffer.from(t), d]); h.writeUInt32BE(d.length); e.writeUInt32BE(crc(b)); return Buffer.concat([h, b, e]); }, head = Buffer.from([0, 0, 0, 90, 0, 0, 0, 180, 8, 0, 0, 0, 0]); return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('tEXt', Buffer.alloc(1200, 'x')), part('IDAT', zlib.deflateSync(drawing())), part('IEND', Buffer.alloc(0))]); };
 if (user[0] === 'devices') line(`List of devices attached\n${mode === 'none' ? '' : mode === 'unauthorized' ? 'R5CT1\tunauthorized usb:1-1 transport_id:1' : `${mode === 'emulator' ? 'emulator-5554' : 'R5CT1'}                  device usb:1-1 product:demo model:Pretend_Phone device:demo transport_id:1`}\n`);
 else if (user[0] === 'install' || user[0] === 'install-multiple') { if (mode === 'refuse') line('Performing Streamed Install\nadb: failed to install x.apk: Failure [INSTALL_PARSE_FAILED_NO_CERTIFICATES: Failed collecting certificates]'); else { s.installed = true; line('Performing Streamed Install\nSuccess'); } }
 else if (user[0] === 'uninstall') { s.installed = false; s.app = null; line('Success'); }
@@ -112,5 +124,6 @@ else if (user[0] === 'logcat') { if (user[1] === '-c') s.log = []; else line(use
 else if (user[0] === 'exec-out') process.stdout.write(PNG());
 else if (user[0] === 'emu') { if (user[2] === 'speed') s.net = user[3]; line('OK'); }
 else if (user[0] === 'pull') line('1 file pulled');
+else if (user[0] === 'push') { s.pushed = true; line('reader.dex: 1 file pushed, 0 skipped.'); }
 else if (user[0] === 'shell') for (const part of user.slice(1).join(' ').split(/;|>\/dev\/null 2>&1/)) shell(part);
 fs.writeFileSync(file, JSON.stringify(s));

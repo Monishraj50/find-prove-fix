@@ -18,12 +18,13 @@ What to test
   --only a,b   --skip a,b choose tests by name. --list shows all names
   --authorized            I may test this target. Adds load, stress and the security scan for a
                           website, and the project's own tests for source code
+Website, or app on a phone
+  --login file            steps to log in first
+  --journeys file         your own user journeys, in plain English
 Website
   --pages 20              at most this many pages
   --screens a,b           desktop, tablet, mobile, small, sideways
   --browsers a,b          firefox, webkit (the engine of Safari)
-  --login file            steps to log in first
-  --journeys file         your own user journeys, in plain English (also for apps on a phone)
   --api file              your own API tests, such as: GET /api/products -> 200 has price
   --openapi address       the description of the API, if it is not found by itself
   --users 10 --seconds 5  size of the load test     --max-users 80  end of the stress test

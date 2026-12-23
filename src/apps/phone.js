@@ -35,7 +35,7 @@ async function runOnPhone(app, phone, t) {
   const add = (method, severity, title, detail, fix, where = page) => where.issues.push({ ...issue(method, severity, title, detail, fix), device: phone.name, ...(where === page && { site: true }) });
   const seen = new Set(), known = new Map();
   const quick = Number(process.env.QA_PHONE_PACE) || 1; // only the tests of this program make the waits shorter
-  let doing = 'starting', pace = quick, shots = 0, typedSecret = false, leaked = false, frozen = null, life = 0;
+  let doing = 'starting', pace = quick, shots = 0, typedSecret = false, leaked = false, frozen = null, life = 0, loggedIn = false;
   const settle = (ms = 700) => wait(ms * pace), key = (k) => sh(`input keyevent ${k}`);
   /** Escape closes the keyboard. Without an open keyboard, many Android versions take it as "back" and leave the screen. */
   const hideKeyboard = () => sh("dumpsys input_method | grep -q 'mInputShown=true' && input keyevent 111");
@@ -61,13 +61,24 @@ async function runOnPhone(app, phone, t) {
     return found.length ? found : null;
   };
   const lame = () => phone.emulator && pace > 2; // so slow that times say nothing about the app
+  /** The own small reader (reader/Reader.java) also reads screens that never stand still. Android's command is there for phones that do not allow the reader. */
+  const READER = '/data/local/tmp/qa-reader.dex';
+  let reader = 0;
+  const read = async () => {
+    if (reader > 0) {
+      const answer = await sh(`CLASSPATH=/system/framework/uiautomator.jar:${READER} app_process /system/bin Reader ${Math.round(500 * Math.min(pace, 2))} ${Math.round(3000 * Math.min(pace, 2))} 2>&1`, { timeout: 120000 });
+      if (/<hierarchy|null root node/.test(answer)) { reader = 3; return answer; }
+      if (--reader > 0) return '';
+    }
+    return sh('uiautomator dump /data/local/tmp/qa.xml 2>&1; cat /data/local/tmp/qa.xml; rm -f /data/local/tmp/qa.xml', { timeout: 120000 });
+  };
   /** What is on the screen now. While an app is frozen, Android cannot read its screen. */
   const look = async () => {
     const since = Date.now();
     let mute = 0, tries = 0;
     const note = () => { if (tries > 1 && mute > 5000 * pace) frozen = { ms: mute, doing }; }; // Android itself calls 5 seconds without an answer a freeze
     for (let i = 0; i < 4 || (mute && Date.now() - since < 40000 * pace); i++) {
-      const answer = await sh('uiautomator dump /data/local/tmp/qa.xml 2>&1; cat /data/local/tmp/qa.xml; rm -f /data/local/tmp/qa.xml', { timeout: 120000 }), s = readScreen(answer);
+      const answer = await read(), s = readScreen(answer);
       if (/null root node/.test(answer)) { mute = Date.now() - since; tries++; }
       // Slow phones say that some other program does not respond. This window covers the app, so it is told to wait.
       const window = s?.find((n) => n.id === 'aerr_wait') || s?.find((n) => n.id === 'aerr_close'), about = window && (await sh('dumpsys window | grep -m 1 mCurrentFocus')).match(/Application (?:Not Responding|Error): ([\w.]+)/)?.[1];
@@ -107,7 +118,7 @@ async function runOnPhone(app, phone, t) {
 
   // ---- settings: remembered now, put back at the end ----
   const kept = {};
-  for (const [space, name] of [['system', 'accelerometer_rotation'], ['system', 'user_rotation'], ['system', 'font_scale'], ['global', 'window_animation_scale'], ['global', 'transition_animation_scale'], ['global', 'animator_duration_scale'], ['global', 'stay_on_while_plugged_in']]) kept[`${space} ${name}`] = (await sh(`settings get ${space} ${name}`)).trim();
+  for (const [space, name] of [['system', 'accelerometer_rotation'], ['system', 'user_rotation'], ['system', 'font_scale'], ['system', 'show_password'], ['global', 'window_animation_scale'], ['global', 'transition_animation_scale'], ['global', 'animator_duration_scale'], ['global', 'stay_on_while_plugged_in']]) kept[`${space} ${name}`] = (await sh(`settings get ${space} ${name}`)).trim();
   const night = (await sh('cmd uimode night')).match(/Night mode: (\w+)/)?.[1];
   const connect = (yes) => sh(phone.sdk >= 30 ? `cmd connectivity airplane-mode ${yes ? 'disable' : 'enable'}` : `svc wifi ${yes ? 'enable' : 'disable'}; svc data ${yes ? 'enable' : 'disable'}`);
   const saver = async (yes) => { await sh(yes ? 'dumpsys battery unplug; cmd power set-mode 1' : 'cmd power set-mode 0; dumpsys battery reset'); saving = yes; }; // there is no battery saver while a phone is charging
@@ -120,7 +131,7 @@ async function runOnPhone(app, phone, t) {
     if (offline) await connect(true).catch(() => {});
     if (weak) await slow(false).catch(() => {});
     if (saving) await saver(false).catch(() => {});
-    await sh('cmd statusbar send-disable-flag none').catch(() => {});
+    await sh(`cmd statusbar send-disable-flag none; rm -f ${READER}`).catch(() => {});
     if (installed) await raw(['uninstall', app.pkg], { timeout: 120000 }).catch(() => {});
   };
 
@@ -171,7 +182,7 @@ async function runOnPhone(app, phone, t) {
     // ---- install and start ----
     log('Installing on the phone', 0.02);
     if (/INJECT_EVENTS/.test(await key('KEYCODE_WAKEUP'))) return noneOf('The phone does not let this program tap and type. Switch on "USB debugging (Security settings)" too. It is next to "USB debugging" in the developer options, for example on phones from Xiaomi');
-    await sh('wm dismiss-keyguard; svc power stayon usb; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0');
+    await sh('wm dismiss-keyguard; svc power stayon usb; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system show_password 0'); // the last typed letter of a password must not appear in a video
     density = Number((await sh('wm density')).match(/(\d+)\s*$/)?.[1] || 320) / 160;
     size = (await sh('wm size')).match(/(\d+)x(\d+)\s*$/)?.slice(1).map(Number) || size;
     const files = await installFiles(t.file, app, phone), out = await raw([files.length > 1 ? 'install-multiple' : 'install', '-t', ...files], { timeout: 300000 });
@@ -183,6 +194,7 @@ async function runOnPhone(app, phone, t) {
       return;
     }
     installed = true;
+    if (/\b1 file pushed/.test(await raw(['push', path.join(__dirname, 'reader', 'reader.dex'), READER]))) reader = 2;
     if (!main) return noneOf('The app has no start screen');
     await raw(['logcat', '-c']);
     log('Starting the app', 0.05);
@@ -196,7 +208,7 @@ async function runOnPhone(app, phone, t) {
     }
     if (!on('start')) { /* the other tests still need the app */ } else did('start', `Started on ${phone.name}`);
     const t0 = Date.now(), here = await look();
-    pace = quick * Math.min(20, Math.max(1, (Date.now() - t0) / 2500)); // slow emulators get more time everywhere
+    pace = quick * Math.min(20, Math.max(1, (Date.now() - t0) / (reader ? 1500 : 2500))); // slow emulators get more time everywhere
     if (here && /systemui|keyguard/.test(here[0].pkg)) return noneOf('The phone is locked. Unlock it and keep it awake', mine.filter((x) => x !== 'start'));
 
     // ---- speed: before anything else runs ----
@@ -214,6 +226,14 @@ async function runOnPhone(app, phone, t) {
       times = c ? `First screen after ${long(c)} s, coming back ${w ? `after ${long(w)} s` : 'not measured'}` : 'The phone gave no times';
       did('speed', times);
       await crashes('speed');
+    }
+
+    // ---- login ----
+    if (t.login) {
+      log('Logging in', 0.14);
+      const r = extra.login = await journey({ ...t.login, name: 'Login steps' }, 'login');
+      loggedIn = r.passed;
+      if (!r.passed) add(on('journeys') ? 'journeys' : 'start', 'critical', 'Login steps failed', `At "${r.failedAt}": ${r.error}. Screens behind the login were not tested`, 'Correct the login steps and run the test again.');
     }
 
     // ---- every screen ----
@@ -236,7 +256,7 @@ async function runOnPhone(app, phone, t) {
 
     // ---- journeys ----
     if (on('journeys')) {
-      if (!t.flows?.length) none('journeys', 'No steps were written');
+      if (!t.flows?.length) none('journeys', t.login ? 'Only the login steps were run' : 'No steps were written');
       else {
         extra.flows = [];
         for (const [i, f] of t.flows.entries()) { log(`Journey: ${f.name}`, 0.55 + 0.05 * (i / t.flows.length)); extra.flows.push(await journey(f, i)); }
@@ -267,7 +287,7 @@ async function runOnPhone(app, phone, t) {
     const begin = Date.now(), long = 60000 * (t.minutes || 15 * Math.min(Math.max(pace, 1), 2)), most = { taps: 400, screens: t.screens || 40 }, asked = new Set(), blame = ['clicking', 'forms', 'accessibility'].find(on);
     // Three rows of a list that lead to the same screen are enough. Rows that lead to different screens are all tried.
     const left = (x) => x.todo.filter(({ kind }) => { const l = x.leads[kind]; return !(l?.length >= 3 && new Set(l).size === 1 && l[0] !== x.sign); });
-    let taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null;
+    let taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null, last = null;
     while (taps < most.taps && stuck < 6 && blind < 3 && Date.now() - begin < long) {
       log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * Math.max(taps / most.taps, (Date.now() - begin) / long));
       let ui = ready || await look(); // what was seen after the last tap is good enough for the next one
@@ -344,12 +364,14 @@ async function runOnPhone(app, phone, t) {
         if (await crashes(blame, s.page)) await fresh();
         continue;
       }
+      const before = print(ui), button = on('clicking') && /Button|Image/.test(target.type), was = button || last?.before !== before ? await picture() : last.was;
+      last = { before, was };
+      if (!visible(was, target.box, size)) { s.hidden.set(next.id, next.label); ready = ui; continue; }
       s.done.add(next.id);
       taps++;
       stuck = s.visits = 0;
       from = { s, kind: next.kind, next };
       doing = `tapping "${next.label}" on ${s.page.url}`;
-      const before = print(ui), button = on('clicking') && /Button|Image/.test(target.type), was = button && await picture();
       const broken = async (now) => {
         const l = await crashes(blame, s.page), hang = l?.every((c) => c.kind === 'freeze');
         if (!l) return false;
@@ -381,7 +403,7 @@ async function runOnPhone(app, phone, t) {
       s.page.actions.push({ label: next.label, result: same() ? 'no reaction' : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
       if (button && same()) add('clicking', 'minor', 'Button does nothing', `"${next.label}" was tapped twice`, 'Connect it to an action, or show it as switched off.', s.page);
     }
-    for (const s of known.values()) for (const [n, label] of s.hidden) if (!s.done.has(n) && !s.todo.some((x) => x.id === n)) s.page.actions.push({ label, result: 'hidden behind something else' });
+    for (const s of known.values()) for (const [n, label] of s.hidden) if (![...known.values()].some((x) => x.done.has(n) || x.todo.some((y) => y.id === n))) s.page.actions.push({ label, result: 'hidden behind something else' });
     const over = Date.now() - begin >= long, rest = [...known.values()].reduce((n, s) => n + left(s).length, 0);
     return { blank: known.size > 0 && [...known.values()].every((s) => s.blank), rest: over ? `. The ${Math.round(long / 60000)} minutes were over before everything was tried` : rest ? `. ${rest} more could not be reached again` : '' };
   }
@@ -559,7 +581,7 @@ async function runOnPhone(app, phone, t) {
   /** Runs written steps with the same words as for websites, and films the screen. */
   async function journey(flow, i) {
     const r = { name: flow.name, passed: true, steps: [] }, film = '/data/local/tmp/qa-film.mp4';
-    await fresh(true);
+    await fresh(!loggedIn); // every journey starts with an empty app, or logged in
     const camera = spawn(phone.adb || 'adb', ['-s', phone.serial, 'shell', 'screenrecord', '--time-limit', '170', '--size', '720x1280', film], { stdio: 'ignore', windowsHide: true });
     camera.on('error', () => {});
     const norm = (x) => x.trim().toLowerCase(), control = (n) => { for (let x = n; x; x = x.parent) if (x.tap) return x; return null; };
@@ -643,6 +665,14 @@ async function installFiles(file, app, phone) {
   return out;
 }
 
+/** Is there anything to see at this place? Android also lists controls that are hidden behind a panel. size: that of the screen, held upright. */
+function visible(png, box, size) {
+  if (!png) return true;
+  const { width, height, data } = PNG.sync.read(png), scale = width / (width < height === size[0] < size[1] ? size[0] : size[1]);
+  const [a, b, c, d] = box.map((v, i) => Math.max(0, Math.min(i % 2 ? height : width, Math.round(v * scale)))), first = (Math.floor((b + d) / 2) * width + Math.floor((a + c) / 2)) * 4;
+  for (let y = b; y < d; y++) for (let i = (y * width + a) * 4; i < (y * width + c) * 4; i += 4) if (Math.max(Math.abs(data[i] - data[first]), Math.abs(data[i + 1] - data[first + 1]), Math.abs(data[i + 2] - data[first + 2])) > 12) return true;
+  return false;
+}
 /** Two pictures of the screen differ if more than a blinking cursor changed. The top is left out, because the clock is there. */
 function different(a, b) {
   if (!a || !b) return false;
@@ -703,4 +733,4 @@ function checkScreen(ui, density, [width, height]) {
   return out;
 }
 
-module.exports = { runOnPhone, pickPhone, checkScreen, underBars, tooLarge, different };
+module.exports = { runOnPhone, pickPhone, checkScreen, underBars, tooLarge, different, visible };

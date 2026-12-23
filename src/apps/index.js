@@ -54,11 +54,11 @@ async function prepareApp(file, opts = {}) {
   if (!fs.existsSync(file)) throw new Error(`File not found: ${file}`);
   const kind = kindOfFile(file);
   const phone = kind === 'android' && opts.phone ? await pickPhone(opts.phone) : null;
-  return { kind, phone, minutes: number(opts.minutes, 'Minutes', 1, 240, 0), seed: number(opts.seed, 'Seed', 0, 4294967295), chosen: choose(kind, { ...opts, phone: !!phone }), flows: parseFlows(opts.flows, opts.env) };
+  return { kind, phone, minutes: number(opts.minutes, 'Minutes', 1, 240, 0), seed: number(opts.seed, 'Seed', 0, 4294967295), chosen: choose(kind, { ...opts, phone: !!phone }), login: parseFlows(opts.login, opts.env)[0], flows: parseFlows(opts.flows, opts.env) };
 }
 
 async function runAppTest(file, opts = {}) {
-  const { kind, phone, minutes, seed, chosen, flows } = await prepareApp(file, opts), on = (id) => chosen.get(id).on, name = opts.name || path.basename(file);
+  const { kind, phone, minutes, seed, chosen, login, flows } = await prepareApp(file, opts), on = (id) => chosen.get(id).on, name = opts.name || path.basename(file);
   const { started, runId, outDir } = newRun(opts.outDir), tell = opts.onProgress || (() => {}), todo = Object.entries(FILE_TESTS[kind]).filter(([id]) => on(id)), share = phone ? 25 : 95;
   fs.mkdirSync(path.join(outDir, 'screenshots'), { recursive: true });
   tell({ phase: 'file', message: `Opening ${name}`, percent: 1 });
@@ -74,7 +74,7 @@ async function runAppTest(file, opts = {}) {
     });
   }
   const page = { url: 'App file', title: `${app.label} ${app.version}`, status: app.format, issues: issues.map((i) => ({ ...i, site: true })), screenshots: {}, metrics: {} }, pages = [page];
-  if (phone) await runOnPhone(app, phone, { file, on, chosen, flows, page, pages, extra, outDir, seed, screens: opts.maxPages, minutes, replace: opts.replace, signal: opts.signal, log: (message, part) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part) }) });
+  if (phone) await runOnPhone(app, phone, { file, on, chosen, login, flows, page, pages, extra, outDir, seed, screens: opts.maxPages, minutes, replace: opts.replace, signal: opts.signal, log: (message, part) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part) }) });
   if (opts.signal?.aborted) throw new Error('Stopped');
   const trackers = kind === 'ios' ? app.trackers || [] : on('privacy') || on('security') ? readCode(app).trackers : [];
   return finish({

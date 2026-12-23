@@ -24,6 +24,7 @@ test('a buggy app: everything planted is found, risky buttons stay untouched, se
     /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts do not fit with the largest text size .*"Terms and conditions" \(not visible\), "Open daily" \(cut off\)/, /App freezes While tapping "Check stock" on Product\. It did not answer for \d+ seconds/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60% of 900 pictures came too late while scrolling on Products/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
   const { phone: p } = r;
   assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
+  assert.equal(p.pushed, false, 'the reader is deleted from the phone');
   assert.deepEqual([p.installed, p.night, p.airplane, p.saver, p.battery, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, false, 'reset', '1.0', '1', undefined, undefined]);
   assert.match(r.pages.map((x) => x.url).join(), /Main,Home,Products,Product/);
   assert.ok(r.pages[1].screenshots.phone);
@@ -32,6 +33,7 @@ test('a clean app: a journey passes and nothing is reported', async () => {
   const r = await phone('clean', { flows: JOURNEY });
   assert.equal(onPhone(r), '');
   assert.deepEqual(r.pages[1].actions.filter((a) => /Coupon|Like/.test(a.label)).map((a) => a.result), ['works', 'works'], 'a short message or a changed picture is an answer too');
+  assert.equal(r.pages[1].actions.find((a) => a.label === 'Behind the panel').result, 'hidden behind something else', 'nobody can press what nobody can see');
   const menu = r.pages.find((x) => /^Menu: About us, Opening hours/.test(x.title));
   assert.deepEqual(menu.actions.map((a) => `${a.label}: ${a.result}`).sort(), ['About us: works', 'Delete account: skipped, could change something', 'Help: works', 'Opening hours: works'], 'a menu is opened again for each of its entries');
   assert.deepEqual([r.flows[0].passed, r.flows[0].steps.length, r.grade], [true, 15, 'A'], r.flows[0].error);
@@ -61,6 +63,14 @@ test('an app that crashes at the start, or cannot be installed, is named as such
   const blocked = await phone('clean', { mode: 'no-taps' });
   assert.equal(onPhone(blocked), ''); assert.match(blocked.note('clicking'), /does not let this program tap.*Security settings/); assert.equal(blocked.phone.installed, undefined, 'nothing is installed then');
   has(await phone('clean', { mode: 'refuse' }), /App cannot be installed The app is not signed correctly \(NO_CERTIFICATES\)/);
+});
+test('an app with a login: the steps run first, then everything behind it is tested', async () => {
+  const login = 'fill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com', only = ['clicking', 'journeys'], r = await phone('clean', { mode: 'login', login, flows: 'test: Shop\nclick Products\nexpect text Hat', only });
+  assert.equal(onPhone(r), ''); assert.deepEqual([r.login.passed, r.flows[0].passed], [true, true], r.login.error || r.flows[0].error);
+  assert.match(r.pages.map((x) => x.url).join(), /Products,Product/); assert.ok(!r.pages.some((x) => x.title === 'Hello'), 'the login page is not needed any more');
+  assert.equal(r.phone.history.filter((h) => /pm clear/.test(h)).length, 1, 'later journeys stay logged in'); assert.ok(!JSON.stringify(r).includes('with abc'), 'passwords are not shown');
+  const wrong = await phone('clean', { mode: 'login', login: login.replace('click Log in', 'click Enter'), only });
+  has(wrong, /Login steps failed At "click Enter": "Enter" was not found on the screen\. Screens behind the login were not tested/); assert.ok(!wrong.pages.some((x) => x.url === 'Products'));
 });
 test('an app that draws everything itself, like a game, is said to be one', async () => {
   const r = await phone('clean', { mode: 'game', only: ['clicking', 'accessibility', 'monkey'] });

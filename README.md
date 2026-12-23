@@ -65,6 +65,9 @@ expect text Hello mia
 `$SHOP_PASSWORD` is taken from an environment variable, so that the password is not written down. Other steps: `choose Blue in Color`, `check Terms`, `uncheck Terms`, `press Enter`, `wait 2`, `expect no text Error`,
 `expect url /home`, `expect title Shop`. On a phone also `press back`.
 
+**A login** is written the same way, in a file of its own: `--login login.txt`. These steps run first, so that everything
+behind the login is tested too. This works for websites and for apps on a phone.
+
 **API tests** are one line per request: `GET /api/products -> 200 has price`. A line `header Authorization: Bearer $TOKEN`
 applies to all lines after it. An OpenAPI description is found by itself or given with `--openapi`.
 
@@ -72,8 +75,10 @@ applies to all lines after it. An OpenAPI description is found by itself or give
 
 Install Google's free [Platform-Tools](https://developer.android.com/tools/releases/platform-tools), switch on "USB
 debugging" on the phone, connect it and tap "Allow". The app is installed, used, and removed again, and the phone gets its
-settings back. Use a phone without private data. An app that is already on the phone is only touched with `--replace`.
+settings back. A small helper that reads the screen (6 KB, source in `src/apps/reader`) is copied to the phone and deleted at
+the end. Use a phone without private data. An app that is already on the phone is only touched with `--replace`.
 Buttons such as "Delete" or "Buy" are not pressed, except by "Random use", which taps anywhere. So log in with a test account.
+Trying every screen takes up to 15 minutes. For a large app, allow more: `node cli.js my-app.apk --phone --minutes 60`.
 
 **No phone?** Google's free [Android Studio](https://developer.android.com/studio) contains virtual phones. Open its
 Device Manager, create a phone and start it. QA Tester finds it by itself, and Platform-Tools are already included.
