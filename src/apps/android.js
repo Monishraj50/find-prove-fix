@@ -48,7 +48,9 @@ function installing(app) {
     if (app.applicationClass && !builtIn.test(app.applicationClass) && !classes.has(app.applicationClass)) missing.unshift(`application ${app.applicationClass}`);
     const fatal = missing.filter((m) => /^(application|provider)/.test(m));
     if (fatal.length) add('critical', 'App crashes at the start: a part is missing', some(fatal), 'The manifest names a class that is not in the code. Check the spelling and the shrinking rules.');
-    if (missing.length > fatal.length) add('major', 'Declared parts are missing in the code', some(missing.filter((m) => !fatal.includes(m))), 'Opening them crashes the app. Remove them from the manifest or keep them when shrinking the code.');
+    const [own, others] = [true, false].map((mine) => missing.filter((m) => !fatal.includes(m) && app.own(m.split(' ')[1]) === mine));
+    if (own.length) add('major', 'Declared parts are missing in the code', some(own), 'Opening them crashes the app. Remove them from the manifest or keep them when shrinking the code.');
+    if (others.length) add('minor', 'Parts of a library are missing in the code', some(others), 'If the library opens them, the app crashes. Keep them when shrinking the code, or remove them from the manifest.');
     for (const l of app.layouts()) walk(l.root, (n) => {
       if (n.tag.includes('.') && !builtIn.test(n.tag) && !classes.has(n.tag)) screens.set(`${n.tag.split('.').pop()} in ${l.name}`, true);
       if (typeof n.attrs.onClick === 'string' && /^\w+$/.test(n.attrs.onClick)) methods.add(`${n.attrs.onClick}|${l.name}`);
@@ -154,7 +156,7 @@ function screens(app) {
   const pictures = app.res.all('drawable').filter((r) => app.own(app.pkg) && r.values.some((v) => /\.(png|jpe?g|webp)$/.test(v.value)) && !/^(abc|design|mtrl|notification|common_|googleg|ic_call|exo)/.test(r.key));
   const blurry = pictures.filter((r) => Math.max(...r.values.map((v) => (v.density >= 65534 ? 640 : v.density || 160))) < 320);
   if (pictures.length > 4 && blurry.length > pictures.length / 2) add('minor', 'Pictures look blurry on sharp screens', `${blurry.length} of ${pictures.length} pictures have no sharp version`, 'Add xxhdpi versions or use vector pictures.');
-  if (app.res.size && !['color', 'style', 'drawable'].some((t) => app.res.all(t).some((r) => !/^(abc|design|mtrl|m3|material|cardview|notification|androidx|theme_mtrl|Theme_|Base_|ThemeOverlay|Widget)/i.test(r.key) && r.values.some((v) => v.night)))) add('info', 'No dark theme', 'The app looks the same when the phone is set to dark.', 'Add dark colours, or test that nothing becomes unreadable.');
+  if (app.res.size && ![app.application, ...mine].some((c) => app.res.dark(c.attrs.theme)) && !['color', 'style', 'drawable'].some((t) => app.res.all(t).some((r) => !/^(abc|design|mtrl|m3|material|cardview|notification|androidx|theme_mtrl|Theme_|Base_|ThemeOverlay|Widget)/i.test(r.key) && r.values.some((v) => v.night)))) add('info', 'No dark theme', 'The app looks the same when the phone is set to dark.', 'Add dark colours, or test that nothing becomes unreadable.');
   return out;
 }
 

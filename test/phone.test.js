@@ -6,8 +6,9 @@ const path = require('path');
 const { find, show, has, tmp } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { readCrashes, readScreen, called } = require('../src/apps/adb');
+const { checkScreen, underBars } = require('../src/apps/phone');
 
-const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella';
+const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella\npress back\nclick Umbrella\nexpect text umbrella\npress back\nclick Red shoes';
 async function phone(app, { mode = '', installed, ...opts } = {}) {
   const memory = `${tmp()}/phone.json`;
   if (installed) fs.writeFileSync(memory, JSON.stringify({ log: [], set: {}, installed: true, t: 0, history: [], leaked: 1 }));
@@ -18,31 +19,41 @@ async function phone(app, { mode = '', installed, ...opts } = {}) {
 const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !== 'info'));
 
 test('a buggy app: everything planted is found, risky buttons stay untouched, settings are put back', async () => {
-  const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Umbrella' });
-  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button does nothing "Offers"/, /User journey fails: Wrong .*"Umbrella" did not appear/,
+  const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Unicorn' });
+  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button does nothing "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
     /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts disappear .*Terms and conditions/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60%/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
   const { phone: p } = r;
   assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
   assert.deepEqual([p.installed, p.night, p.airplane, p.saver, p.battery, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, false, 'reset', '1.0', '1', undefined, undefined]);
-  assert.match(r.pages.map((x) => x.url).join(), /Main,Menu,Products,Product/);
+  assert.match(r.pages.map((x) => x.url).join(), /Main,Home,Products,Product/);
   assert.ok(r.pages[1].screenshots.phone);
 });
 test('a clean app: a journey passes and nothing is reported', async () => {
   const r = await phone('clean', { flows: JOURNEY });
   assert.equal(onPhone(r), '');
-  assert.deepEqual([r.flows[0].passed, r.flows[0].steps.length, r.grade], [true, 10, 'A']);
+  assert.deepEqual([r.flows[0].passed, r.flows[0].steps.length, r.grade], [true, 15, 'A'], r.flows[0].error);
   assert.ok(!JSON.stringify(r).includes('with abc'), 'passwords are not shown');
 });
 test('unusual input: every kind is really typed, and a weak connection is tried on an emulator', async () => {
   const r = await phone('clean', { mode: 'emulator', only: ['forms', 'offline'] }), typed = r.phone.history.filter((h) => /input text/.test(h));
   assert.equal(onPhone(r), ''); assert.match(r.note('forms'), /very long text on 1 screen$/); assert.match(r.note('offline'), /slow connection and in flight mode/);
-  for (const x of [/<b>&;%%\$\\\{\}/, /-99999999999999999999\.5/, /(A%svery%slong%stext\.%s){25}/]) assert.equal(typed.filter((h) => x.test(h)).length, 2, `${x}\n${typed.join('\n').slice(0, 600)}`);
+  for (const x of [/<b>&;%\$\\\{\}/, /-99999999999999999999\.5/, /(A%svery%slong%stext\.%s){25}/]) assert.equal(typed.filter((h) => x.test(h)).length, 2, `${x}\n${typed.join('\n').slice(0, 600)}`);
   assert.deepEqual([r.phone.net, r.phone.airplane, r.phone.installed], ['full', false, false]);
   has(await phone('buggy', { mode: 'emulator', only: ['offline'] }), /Empty screen on a weak connection/);
+});
+test('a slow phone with an old Android is no reason for false alarms', async () => {
+  // Such a phone gives no hints of fields, takes Escape as "back" when no keyboard is open, gives up waiting for the start,
+  // and says that other programs do not respond. All of this was seen on the real Android 8.
+  const r = await phone('clean', { mode: 'old', flows: JOURNEY });
+  assert.match(onPhone(r), /^major speed: App starts too slowly \| more than 10 seconds after a full stop[^\n]*$/, 'nothing else'); assert.equal(r.flows[0].passed, true, r.flows[0].error);
+  assert.match(r.note('start'), /Android 8\.0\.0/); assert.match(r.note('speed'), /^First screen after more than 10 s/);
+  assert.ok(!r.phone.killed, 'other programs are never closed'); assert.ok(r.phone.history.some((h) => /input text 'test@example\.com'/.test(h)), 'the field with a hint is filled in');
 });
 test('an app that crashes at the start, or cannot be installed, is named as such', async () => {
   const r = await phone('buggy', { mode: 'crash-at-start' });
   has(r, /App crashes: IllegalStateException While starting\. no config/); assert.equal(r.grade, 'F'); assert.match(r.note('monkey'), /does not stay open/); assert.equal(r.phone.installed, false);
+  const blocked = await phone('clean', { mode: 'no-taps' });
+  assert.equal(onPhone(blocked), ''); assert.match(blocked.note('clicking'), /does not let this program tap.*Security settings/); assert.equal(blocked.phone.installed, undefined, 'nothing is installed then');
   has(await phone('clean', { mode: 'refuse' }), /App cannot be installed The app is not signed correctly \(NO_CERTIFICATES\)/);
 });
 test('an app that is already on the phone is not touched without permission', async () => {
@@ -67,4 +78,16 @@ test('formats of older and newer phones', () => {
   const ui = readScreen(`<hierarchy rotation="0"><node text="" resource-id="a:id/row" class="android.widget.LinearLayout" package="a" content-desc="" clickable="true" enabled="true" bounds="[0,0][100,90]"><node text="Tom &amp; &quot;Jo&quot; &#10;x" class="android.widget.TextView" package="a" bounds="[0,-5][100,50]" /></node></hierarchy>`);
   assert.deepEqual([ui.length, called(ui[0]), ui[1].box], [2, 'Tom & "Jo" \nx', [0, -5, 100, 50]]); assert.equal(readScreen('ERROR: could not get idle state.'), null);
   assert.deepEqual(readScreen('<hierarchy><node text="a > b/>" class="x.EditText" bounds="[0,0][1,1]" /><node text="c" /></hierarchy>').map((n) => n.text), ['a > b/>', 'c']);
+});
+test('answers of the real Android 8, 11 and 16 are read correctly', () => {
+  // Recorded with the practice apps in Google's emulator.
+  const real = (name) => fs.readFileSync(path.join(__dirname, 'phone-samples', name), 'utf8'), found = (ui) => checkScreen(ui, 1, [360, 720]).map((i) => `${i.title}: ${i.detail}`);
+  assert.deepEqual(readCrashes(real('android-11-crash.log'), 'com.demo.shop').map((c) => `${c.title} | ${c.text}`), ['App crashes: NullPointerException | Attempt to get length of null array at com.demo.shop.Main.onClick(Main.java:35)']);
+  const start = readScreen(real('android-11-start.xml')), email = start.find((n) => n.id === 'email');
+  assert.deepEqual([email.text, email.field, email.maybeHint, start.find((n) => n.id === 'password').password], ['Email', true, true, true]);
+  assert.deepEqual(found(start), ['Buttons without a name: menu', 'Input fields without a label: password', 'Buttons are too small to tap safely: menu (24 x 24 dp)']);
+  assert.deepEqual(underBars(start, [{ top: true, box: [0, 0, 360, 24] }, { top: false, box: [0, 672, 360, 720] }]), []);
+  assert.deepEqual(underBars(readScreen(real('android-16-title-under-bar.xml')), []), ['Shop (under the title bar)']);
+  assert.equal(readScreen(real('android-8-quotation-marks.xml')).find((n) => n.id === 'email').text, 'say "hi" & <b>');
+  assert.ok(readScreen(real('android-8-other-program-frozen.xml')).some((n) => n.id === 'aerr_wait'));
 });

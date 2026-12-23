@@ -53,9 +53,28 @@ function fixedAnswer(dex, code) {
   return undefined;
 }
 
+/** Length of the instruction at this place. Tables of data stand between the instructions. */
+function lengthOf(b, at) {
+  const op = b[at], kind = b[at + 1];
+  if (op !== 0 || !kind) return LENGTH[op];
+  const count = b.readUInt16LE(at + 2);
+  return kind === 1 ? count * 2 + 4 : kind === 2 ? count * 4 + 2 : kind === 3 ? Math.ceil((count * b.readUInt32LE(at + 4)) / 2) + 4 : 1;
+}
+/** The places in a method where the instruction at "u" can jump to. */
+function targets(b, start, u) {
+  const at = start + u * 2, op = b[at];
+  if (op === 0x28) return [u + b.readInt8(at + 1)];
+  if (op === 0x29 || (op >= 0x32 && op <= 0x3d)) return [u + b.readInt16LE(at + 2)];
+  if (op === 0x2a) return [u + b.readInt32LE(at + 2)];
+  if (op !== 0x2b && op !== 0x2c) return [];
+  const table = at + b.readInt32LE(at + 2) * 2, count = b.readUInt16LE(table + 2), first = table + (op === 0x2b ? 8 : 4 + count * 4);
+  return Array.from({ length: count }, (_, k) => u + b.readInt32LE(first + k * 4));
+}
+
 /**
  * Calls visit({ owner, name, args, caller }) for each call of a wanted function.
  * wanted: Map(name -> true). args holds known fixed values: numbers, texts or { from: text }.
+ * A value counts as known only if it is the same on every way through the method.
  */
 function findCalls(dex, wanted, visit) {
   const { b } = dex, watch = new Array(dex.nMethods);
@@ -65,18 +84,25 @@ function findCalls(dex, wanted, visit) {
     if (wanted.has(m.name) || (m.name === '<init>' && wanted.has(m.owner))) { watch[i] = { ...m, ...dex.proto(m.proto) }; any = true; }
   }
   if (!any) return;
+  const invoke = (op) => op >= 0x6e && op <= 0x78 && op !== 0x73;
   for (const c of dex.classes) for (const m of c.methods) {
     if (!m.code) continue;
-    const units = b.readUInt32LE(m.code + 12), start = m.code + 16, regs = new Map();
-    let last; // what the previous call gave back, when it was made from a fixed text
-    for (let u = 0; u < units;) {
+    const units = b.readUInt32LE(m.code + 12), start = m.code + 16;
+    for (let u = 0; u < units; u += lengthOf(b, start + u * 2)) if (invoke(b[start + u * 2]) && watch[b.readUInt16LE(start + u * 2 + 2)]) { follow(c, m, start, units); break; }
+  }
+
+  function follow(c, m, start, units) {
+    const steps = [], loops = new Map(), waiting = new Map(); // all instructions, jumps back, and what is known at jumps forward
+    const same = (x, y) => x === y || (x?.from !== undefined && x.from === y?.from);
+    for (let u = 0; u < units; u += lengthOf(b, start + u * 2)) steps.push(u);
+    for (const u of steps) for (const to of targets(b, start, u)) if (to <= u) loops.set(to, Math.max(loops.get(to) ?? 0, u));
+    let regs = new Map(), last; // last: what the previous call gave back, when it was made from a fixed text
+    steps.forEach((u, i) => {
       const at = start + u * 2, op = b[at], aa = b[at + 1], a = aa & 15;
-      let n = LENGTH[op];
-      if (op === 0 && aa) { // data tables between the instructions
-        const count = b.readUInt16LE(at + 2);
-        n = aa === 1 ? count * 2 + 4 : aa === 2 ? count * 4 + 2 : aa === 3 ? Math.ceil((count * b.readUInt32LE(at + 4)) / 2) + 4 : 1;
-        if (aa === 3) n = Math.ceil((count * b.readUInt32LE(at + 4)) / 2) + 4;
-      } else if (op >= 0x6e && op <= 0x78 && op !== 0x73) {
+      for (const other of waiting.get(u) || []) { if (!regs) regs = other; else for (const [r, v] of regs) if (!same(v, other.get(r))) regs.delete(r); }
+      regs ||= new Map();
+      if (loops.has(u)) for (let k = i; k < steps.length && steps[k] <= loops.get(u); k++) { const x = b[start + steps[k] * 2 + 1]; if (b[start + steps[k] * 2]) for (const r of [x, x & 15, x + 1, (x & 15) + 1]) regs.delete(r); }
+      if (invoke(op)) {
         const id = b.readUInt16LE(at + 2), first = b.readUInt16LE(at + 4), range = op >= 0x74, count = range ? aa : aa >> 4;
         const list = Array.from({ length: count }, (_, k) => (range ? first + k : k < 4 ? (first >> (k * 4)) & 15 : a));
         const args = list.map((r) => regs.get(r)), text = args.find((x) => typeof x === 'string' || x?.from !== undefined);
@@ -89,9 +115,11 @@ function findCalls(dex, wanted, visit) {
       else if (op === 0x1a || op === 0x1b) regs.set(aa, dex.string(op === 0x1a ? b.readUInt16LE(at + 2) : b.readUInt32LE(at + 2)));
       else if (op === 0x0c) { if (last) regs.set(aa, last); else regs.delete(aa); }
       else if (op === 0x07 || op === 0x01) { const v = regs.get(aa >> 4); if (v === undefined) regs.delete(a); else regs.set(a, v); }
-      else if (!(op >= 0x27 && op <= 0x2a) && !(op >= 0x32 && op <= 0x3d) && op !== 0x0e && op !== 0x0f) { regs.delete(aa); regs.delete(a); regs.delete(aa + 1); regs.delete(a + 1); }
-      u += n;
-    }
+      else if (op === 0x0d) regs.clear(); // the start of a "catch": it can be reached from many places
+      else if (!(op >= 0x27 && op <= 0x2c) && !(op >= 0x32 && op <= 0x3d) && op !== 0x0e && op !== 0x0f && op !== 0) { regs.delete(aa); regs.delete(a); regs.delete(aa + 1); regs.delete(a + 1); }
+      for (const to of targets(b, start, u)) if (to > u) waiting.set(to, [...(waiting.get(to) || []), new Map(regs)]);
+      if ((op >= 0x0e && op <= 0x11) || (op >= 0x27 && op <= 0x2a)) regs = null; // nothing goes on to the next line after "return", "throw" and "goto"
+    });
   }
 }
 

@@ -4,6 +4,8 @@ import javax.crypto.Cipher; import javax.net.ssl.*;
 public class Main extends Activity {
   static final String API = "https://api.good-shop.example/v1", AGENT = "okhttp/5.1.0", ZIP = "http://schemas.android.com/apk/res/android";
   public void cart(android.view.View v) {}
+  /** The mark exists only since Android 12, so the app looks at the version first. That is no mistake. */
+  void later(AlarmManager alarms) { int flags = android.os.Build.VERSION.SDK_INT < 31 ? PendingIntent.FLAG_UPDATE_CURRENT : PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE; alarms.cancel(PendingIntent.getBroadcast(this, 1, new Intent(this, Main.class), flags)); }
   void web(WebView v) { v.getSettings().setAllowFileAccessFromFileURLs(false); v.getSettings().setMixedContentMode(1); WebView.setWebContentsDebuggingEnabled(false); v.setWebViewClient(new Careful()); }
   void lock(byte[] key) throws Exception { Cipher.getInstance("AES/GCM/NoPadding"); Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding"); SSLContext.getInstance("TLS"); java.security.KeyPairGenerator.getInstance("RSA").initialize(3072); java.security.MessageDigest.getInstance("SHA-256"); }
   void note(NotificationManager n) throws Exception {

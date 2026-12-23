@@ -105,7 +105,8 @@ function security(app) {
   const code = readCode(app), out = code.issues.filter((i) => i.method === 'security'), add = (severity, title, detail, fix) => out.push(issue('security', severity, title, detail, fix)), a = app.application.attrs, { targetSdk } = app;
   if (a.debuggable === true) add('critical', 'App is open for debugging', 'Anyone who holds the phone can read all data of the app.', 'Build a release version. android:debuggable must be off.');
   const net = networkRules(app);
-  if (net ? net.clear.includes('all addresses') : a.usesCleartextTraffic === true || (a.usesCleartextTraffic === undefined && targetSdk < 28)) add('major', 'Unencrypted connections are allowed', 'The app may send data over http://', 'Set android:usesCleartextTraffic="false", and allow single addresses only if there is no other way.');
+  if (!app.permissions.some((p) => short(p.name) === 'INTERNET')) { /* this app cannot send anything */ }
+  else if (net ? net.clear.includes('all addresses') : a.usesCleartextTraffic === true || (a.usesCleartextTraffic === undefined && targetSdk < 28)) add('major', 'Unencrypted connections are allowed', 'The app may send data over http://', 'Set android:usesCleartextTraffic="false", and allow single addresses only if there is no other way.');
   else if (net?.clear.length) add('minor', 'Unencrypted connections are allowed for some addresses', some(net.clear), 'Use HTTPS there too.');
   if (net?.userCerts || targetSdk < 24) add('minor', 'App trusts certificates that a user or a company installed', 'Others can read along on such phones.', 'Trust only system certificates in the release.');
   if (net?.oldPins.length) add('major', 'Certificate pins have expired', net.oldPins.join(', '), 'The extra protection is off. Add the new pins and a new date.');

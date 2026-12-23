@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // A pretend Android phone for tests. It answers like adb does, in the formats of Android's own source code.
 // FAKE_PHONE names its memory file. FAKE_APP is "buggy" or "clean". FAKE_MODE can block things.
+// The mode "old" behaves like a slow phone with Android 8, as seen on the real system in Google's emulator.
 const fs = require('fs');
 const zlib = require('zlib');
-const PKG = 'com.demo.shop', file = process.env.FAKE_PHONE, bad = process.env.FAKE_APP === 'buggy', mode = process.env.FAKE_MODE || '';
+const PKG = 'com.demo.shop', file = process.env.FAKE_PHONE, bad = process.env.FAKE_APP === 'buggy', mode = process.env.FAKE_MODE || '', old = mode === 'old';
 const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { log: [], set: { 'system accelerometer_rotation': '1', 'system font_scale': '1.0' }, night: 'no', leaked: 1, t: 0, history: [] };
 const out = (t) => process.stdout.write(t), line = (t) => out(`${t}\n`);
 const args = process.argv.slice(2), user = args[0] === '-s' ? args.slice(2) : args;
@@ -11,7 +12,7 @@ s.history.push(user.join(' '));
 
 const stamp = () => { s.t += 1; return `12-23 10:${String(10 + Math.floor(s.t / 60)).padStart(2, '0')}:${String(s.t % 60).padStart(2, '0')}.000`; };
 const crash = (error, message, place) => { const t = stamp(), p = `${t}  4321  4321 E AndroidRuntime: `; s.log.push(`${p}FATAL EXCEPTION: main`, `${p}Process: ${PKG}, PID: 4321`, `${p}java.lang.RuntimeException: Unable to do it`, `${p}\tat android.app.ActivityThread.main(ActivityThread.java:8000)`, `${p}Caused by: ${error}: ${message}`, `${p}\tat android.os.Looper.loop(Looper.java:1)`, `${p}\tat ${PKG}.${place}`); s.running = false; s.app = null; };
-const open = (screen) => { s.stack = [...(s.stack || []), screen]; };
+const open = (screen) => { s.scroll = 0; s.stack = [...(s.stack || []), screen]; };
 const start = () => { if (!s.running) { s.running = true; s.stack = ['Main']; s.fields = {}; } s.app = PKG; };
 const wide = () => s.set['system user_rotation'] === '1';
 
@@ -21,26 +22,29 @@ function screen() {
   if ((s.airplane || s.net === 'edge') && bad) return [];
   if (s.ask) return [['TextView', 'permission_message', 'Allow Shop to take pictures?', '', [20, 200, 340, 260]], ['Button', 'permission_allow_foreground_only_button', 'While using the app', '', [20, 300, 340, 350], { tap: 1 }], ['Button', 'permission_deny_button', "Don't allow", '', [20, 360, 340, 410], { tap: 1 }]];
   if (top === 'Main') return [title('Shop'),
-    ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1 }], ['EditText', 'password', f.password ? '•'.repeat(f.password.length) : bad ? '' : 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1 }],
+    ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1, hint: 'Email' }], ['EditText', 'password', f.password ? '•'.repeat(f.password.length) : bad ? '' : 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1, ...(!bad && { hint: 'Password' }) }],
     ['Button', 'login', 'Log in', '', [16, 200, 344, 250], { tap: 1 }], ['Button', 'products', 'Products', '', [16, 260, 344, 310], { tap: 1 }], ['Button', 'buy', 'Buy now', '', [16, 320, 344, 370], { tap: 1 }],
     ['ImageButton', 'menu', '', bad ? '' : 'Menu', bad ? [310, 30, 334, 54] : [296, 20, 344, 70], { tap: 1 }], ['Button', 'photo', 'Take photo', '', [16, 380, 344, 430], { tap: 1 }],
     ...(bad ? [['Button', 'nothing', 'Offers', '', [16, 440, 344, 490], { tap: 1 }]] : []), ...(bad && Number(s.set['system font_scale']) > 1.5 ? [] : [['TextView', 'terms', 'Terms and conditions', '', [16, 560, 344, 590]]])];
   if (top === 'Home') return [title(`Welcome ${f.email}`), ['CheckBox', 'news', 'Newsletter', '', [16, 100, 344, 150], { tap: 1, check: 1, checked: s.news }]];
-  if (top === 'Products') return [title('Products'), ...['Red shoes', 'Blue shoes', 'Hat', 'Scarf'].map((t, i) => ['LinearLayout', 'row', '', '', [0, 100 + i * 60, 360, 155 + i * 60], { tap: 1, inner: t }])];
+  if (top === 'Products') return [title('Products'), ['ListView', 'list', '', '', [0, 90, 360, 340], { scroll: 1 }], ...['Red shoes', 'Blue shoes', 'Hat', 'Scarf', 'Gloves', 'Belt', 'Coat', 'Socks', 'Shirt', 'Bag', 'Tie', 'Umbrella'].slice((s.scroll || 0) * 4).slice(0, 4).map((t, i) => ['LinearLayout', 'row', '', '', [0, 100 + i * 60, 360, 155 + i * 60], { tap: 1, inner: t }])];
   if (top === 'Product') return [title(s.product), ['TextView', 'price', '20 euros', '', [16, 100, 344, 130]]];
   return [title('Menu'), ['TextView', 'about', 'About us', '', [16, 100, 344, 130]]];
 }
 const xml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function dump() {
-  const node = ([type, id, text, desc, b, m = {}], pkg, inner = '') => `<node index="0" text="${xml(text)}" resource-id="${pkg}:id/${id}" class="android.widget.${type}" package="${pkg}" content-desc="${xml(desc)}" checkable="${!!m.check}" checked="${!!m.checked}" clickable="${!!m.tap}" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="${!!m.password}" selected="false" bounds="[${b[0] * 3},${b[1] * 3}][${b[2] * 3},${b[3] * 3}]"${inner ? `>${inner}</node>` : ' />'}`;
+  const node = ([type, id, text, desc, b, m = {}], pkg, inner = '') => `<node index="0" text=${text.includes('"') ? `'${xml(text).replace(/&quot;/g, '"').replace(/'/g, '&apos;')}'` : `"${xml(text)}"`} resource-id="${pkg}:id/${id}" class="android.widget.${type}" package="${pkg}" content-desc="${xml(desc)}" checkable="${!!m.check}" checked="${!!m.checked}" clickable="${!!m.tap}" enabled="true" focusable="true" focused="false" scrollable="${!!m.scroll}" long-clickable="false" password="${!!m.password}" selected="false"${m.hint && !old ? ` hint="${m.hint}"` : ''} bounds="[${b[0] * 3},${b[1] * 3}][${b[2] * 3},${b[3] * 3}]"${inner ? `>${inner}</node>` : ' />'}`;
+  if (s.window) return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">${node(['FrameLayout', 'content', '', '', [0, 200, 360, 500]], 'android', [['TextView', 'alertTitle', "System UI isn't responding", '', [40, 210, 320, 260]], ['Button', 'aerr_close', 'Close app', '', [40, 300, 320, 370], { tap: 1 }], ['Button', 'aerr_wait', 'Wait', '', [40, 430, 320, 490], { tap: 1 }]].map((n) => node(n, 'android')).join(''))}</hierarchy>`;
   const pkg = s.ask ? 'com.google.android.permissioncontroller' : s.app || 'com.android.launcher3';
   const list = pkg === 'com.android.launcher3' ? [['TextView', 'icon', 'Shop', '', [10, 10, 90, 90], { tap: 1 }]] : screen();
   return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="${wide() ? 1 : 0}">${node(['FrameLayout', 'root', '', '', [0, 0, 360, 720]], pkg, list.map((n) => node(n, pkg, n[5]?.inner ? node(['TextView', 'name', n[5].inner, '', n[4]], pkg) : '')).join('') || ' ')}</hierarchy>`;
 }
 function tap(x, y) {
+  if (s.window) { if (y >= 1290) s.window = false; else s.killed = true; return; }
   if (!s.app && !s.ask) return;
-  const hit = screen().find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
+  const hit = screen().filter((n) => !n[5]?.scroll).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
   s.focus = null;
+  if (id === 'email' || id === 'password') s.keyboard = true;
   if (id === 'permission_deny_button') { s.ask = false; if (bad) crash('java.lang.SecurityException', 'camera not allowed', 'Camera.open(Camera.java:9)'); } else if (/^permission_allow/.test(id)) { s.ask = false; s.allowed = true; }
   else if (id === 'email' || id === 'password') s.focus = id;
   else if (id === 'login') { if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password) open('Home'); else open('Menu'); }
@@ -52,7 +56,8 @@ function tap(x, y) {
 function shell(cmd) {
   const w = cmd.trim().replace(/'/g, '').split(/\s+/), c = w.join(' ');
   let m;
-  if (/^getprop/.test(c)) return line({ 'ro.build.version.release': '16', 'ro.build.version.sdk': '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a' }[w[1]] || '');
+  if (mode === 'no-taps' && /^input/.test(c)) return line('java.lang.SecurityException: Injecting input events requires the caller (or the source of the instrumentation, if any) to have the INJECT_EVENTS permission.');
+  if (/^getprop/.test(c)) return line({ 'ro.build.version.release': old ? '8.0.0' : '16', 'ro.build.version.sdk': old ? '26' : '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a' }[w[1]] || '');
   if (/^pm path/.test(c)) return s.installed ? line(`package:/data/app/${PKG}/base.apk`) : undefined;
   if (/^pm clear/.test(c)) { Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false }); return line('Success'); }
   if ((m = c.match(/^settings get (\w+ \w+)/))) return line(s.set[m[1]] ?? 'null');
@@ -61,7 +66,7 @@ function shell(cmd) {
   if (/^cmd uimode night/.test(c)) { if (w[3]) s.night = w[3]; return line(`Night mode: ${s.night}`); }
   if (/^wm density/.test(c)) return line('Physical density: 480');
   if (/^wm size/.test(c)) return line('Physical size: 1080x2160');
-  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
+  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); if (old && cold) { s.window = true; return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: timeout\nActivity: ${PKG}/.Main\nWaitTime: 12388\nComplete`); } return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
   if (/^am force-stop/.test(c)) { s.running = false; s.app = null; s.ask = false; return undefined; }
   if (/^am kill/.test(c)) { if (!s.app) { s.running = false; } return undefined; }
   if (/^pidof/.test(c)) return s.running ? line('4321') : undefined;
@@ -71,9 +76,12 @@ function shell(cmd) {
   if (/^uiautomator dump/.test(c)) return undefined;
   if (/^cat .*qa\.xml/.test(c)) return out(dump());
   if ((m = c.match(/^input tap (\d+) (\d+)/))) return tap(Number(m[1]), Number(m[2]));
+  if ((m = c.match(/^input swipe \d+ (\d+) \d+ (\d+)/))) { s.scroll = Math.max(0, Math.min(2, (s.scroll || 0) + (Number(m[1]) > Number(m[2]) ? 1 : -1))); return undefined; }
   if ((m = c.match(/^input text (.*)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '') + m[1].replace(/%s/g, ' '); return undefined; }
   if ((m = c.match(/^input keyevent 123((?: 67)+)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '').slice(0, -m[1].length / 3); return undefined; }
-  if (/^input keyevent (4|KEYCODE_BACK)$/.test(c)) { if (s.ask) s.ask = false; else if (s.app) { s.stack.pop(); if (!s.stack.length) { s.app = null; s.running = false; } } return undefined; }
+  if (/^dumpsys input_method/.test(c)) { if (s.keyboard && /&& input keyevent 111$/.test(c)) s.keyboard = false; return undefined; }
+  if (/^dumpsys window/.test(c)) return line(`  mCurrentFocus=Window{9f57597 u0 ${s.window ? 'Application Not Responding: com.android.systemui' : `${PKG}/${PKG}.Main`}}`);
+  if (/^input keyevent (4|111|KEYCODE_BACK)$/.test(c)) { if (s.keyboard) s.keyboard = false; else if (s.ask) s.ask = false; else if (s.app) { s.stack.pop(); if (!s.stack.length) { s.app = null; s.running = false; } } return undefined; }
   if (/KEYCODE_HOME/.test(c)) { s.app = null; return undefined; }
   if (/^cmd power set-mode/.test(c)) { s.saver = w[3] === '1' && s.battery === 'unplug'; return undefined; }
   if (/^dumpsys battery/.test(c)) { s.battery = w[2]; if (w[2] === 'reset') s.saver = false; return undefined; }

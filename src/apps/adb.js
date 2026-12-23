@@ -11,9 +11,10 @@ function findAdb() {
   return [process.env.ADB_PATH, ...kits.map((d) => path.join(d, 'platform-tools', exe)), ...(process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, exe))].find((f) => f && fs.existsSync(f));
 }
 
-const run = (adb, args, { timeout = 30000, binary } = {}) => new Promise((resolve, reject) => {
-  execFile(adb, args, { timeout, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
-    if (e?.killed) reject(new Error('The phone did not answer in time'));
+const run = (adb, args, { timeout = 60000, binary, signal } = {}) => new Promise((resolve, reject) => {
+  execFile(adb, args, { timeout, signal, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
+    if (e?.name === 'AbortError') reject(new Error('Stopped'));
+    else if (e?.killed) reject(Object.assign(new Error('The phone did not answer in time'), { late: true }));
     else if (e && /device .*not found|device offline|no devices|closed$/m.test(String(err))) reject(Object.assign(new Error('The connection to the phone was lost'), { lost: true }));
     else resolve(binary ? out : `${out}${err}`); // many phone commands end with an error code although they worked
   });
@@ -83,12 +84,15 @@ const plain = (s) => s.replace(/&#x?([\da-f]+);/gi, (m, n) => String.fromCodePoi
 /** What is on the screen now, from "uiautomator dump". Returns a flat list, outermost first, or null. */
 function readScreen(xml) {
   const nodes = [], open = [];
-  for (const m of String(xml).matchAll(/<node\b((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>|<\/node>/g)) {
+  // A text that contains double quotes stands between single quotes.
+  for (const m of String(xml).matchAll(/<node\b((?:\s+[\w:-]+=(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|<\/node>/g)) {
     if (m[0] === '</node>') { open.pop(); continue; }
-    const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, plain(v)])), yes = (k) => a[k] === 'true';
+    const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map(([, k, v, w]) => [k, plain(v ?? w)])), yes = (k) => a[k] === 'true';
     const n = { text: (a.text || '').trim(), desc: (a['content-desc'] || '').trim(), hint: (a.hint || '').trim(), id: (a['resource-id'] || '').split('/').pop(), type: (a.class || '').split('.').pop(), pkg: a.package || '', box: (a.bounds?.match(/-?\d+/g) || [0, 0, 0, 0]).map(Number),
       tap: yes('clickable'), checkable: yes('checkable'), checked: yes('checked'), selected: yes('selected'), enabled: a.enabled !== 'false', scrolls: yes('scrollable'), password: yes('password'), inside: [], parent: open.at(-1) };
+    if (m[2] && /^(status|navigation)BarBackground$/.test(n.id)) continue; // coloured areas of the phone itself, which come and go
     n.field = /EditText$|AutoComplete/.test(n.type);
+    n.maybeHint = n.field && a.hint === undefined && !!n.text; // older Android versions show a hint like typed text
     nodes.push(n);
     n.parent?.inside.push(n);
     if (!m[2]) open.push(n);

@@ -27,15 +27,17 @@ const ODD = [['leaving the fields empty', ''], ['typing signs into the fields', 
 
 async function runOnPhone(app, phone, t) {
   const { on, chosen, page, pages, extra, outDir, log } = t, mine = METHODS.android.filter((m) => m.phone).map((m) => m.id);
-  // After "stop" the next command is refused, and then the phone gets its settings back.
+  // "Stop" ends the running command, and then the phone gets its settings back.
   let ending = false;
-  const go = (how) => async (...a) => { if (t.signal?.aborted && !ending) throw new Error('Stopped'); return phone[how](...a); }, sh = go('shell'), raw = go('raw');
+  const go = (how) => async (what, o) => { if (t.signal?.aborted && !ending) throw new Error('Stopped'); return phone[how](what, { ...o, signal: ending ? undefined : t.signal }); }, sh = go('shell'), raw = go('raw');
   const did = (id, note) => { chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), noneOf = (note, ids = mine) => ids.filter(on).forEach((id) => none(id, note));
   const add = (method, severity, title, detail, fix, where = page) => where.issues.push({ ...issue(method, severity, title, detail, fix), device: phone.name, ...(where === page && { site: true }) });
   const seen = new Set(), known = new Map();
   const quick = Number(process.env.QA_PHONE_PACE) || 1; // only the tests of this program make the waits shorter
   let doing = 'starting', pace = quick, shots = 0, typedSecret = false;
   const settle = (ms = 700) => wait(ms * pace), key = (k) => sh(`input keyevent ${k}`);
+  /** Escape closes the keyboard. Without an open keyboard, many Android versions take it as "back" and leave the screen. */
+  const hideKeyboard = () => sh("dumpsys input_method | grep -q 'mInputShown=true' && input keyevent 111");
 
   if (app.bundle) return noneOf('An App Bundle cannot be installed directly. Test an APK that was made from it');
   if (/^package:/m.test(await sh(`pm path ${quote(app.pkg)}`))) {
@@ -50,23 +52,33 @@ async function runOnPhone(app, phone, t) {
     return found.length > 0;
   };
   const look = async () => {
-    for (let i = 0; i < 3; i++) {
-      const s = readScreen(await sh('uiautomator dump /data/local/tmp/qa.xml >/dev/null 2>&1; cat /data/local/tmp/qa.xml; rm -f /data/local/tmp/qa.xml', { timeout: 30000 * Math.max(pace, 1) }));
-      if (s) return s;
+    for (let i = 0; i < 4; i++) {
+      const s = readScreen(await sh('uiautomator dump /data/local/tmp/qa.xml >/dev/null 2>&1; cat /data/local/tmp/qa.xml; rm -f /data/local/tmp/qa.xml', { timeout: 120000 }));
+      // Slow phones say that some other program does not respond. This window covers the app, so it is told to wait.
+      const window = s?.find((n) => n.id === 'aerr_wait') || s?.find((n) => n.id === 'aerr_close'), about = window && (await sh('dumpsys window | grep -m 1 mCurrentFocus')).match(/Application (?:Not Responding|Error): ([\w.]+)/)?.[1];
+      if (about && about !== app.pkg) await tap(window); else if (s) return s;
       await settle(800);
     }
     return null; // games and videos never stand still
   };
   const main = app.components.find(launcher), startName = `${app.pkg}/${main?.name}`;
   const start = async () => {
-    const out = await sh(`am start -W -n ${quote(startName)}`, { timeout: 60000 * Math.max(pace, 1) }), ms = Number(out.match(/TotalTime: (\d+)/)?.[1]);
-    return { ok: /Status: ok/.test(out), ms: Number.isFinite(ms) ? ms : null, out };
+    // Android gives up waiting after ten seconds, although the app may still be on its way. If the app crashes at the start, Android may never answer.
+    const out = await sh(`am start -W -n ${quote(startName)}`, { timeout: 25000 * Math.max(pace, 1) }).catch((e) => { if (!e.late) throw e; return 'Status: timeout'; }), late = /Status: timeout/.test(out);
+    let ok = /Status: ok/.test(out);
+    for (let i = 0; late && !ok && i < 10 && (await sh(`pidof ${quote(app.pkg)}`)).trim(); i++) { ok = await inFront(); if (!ok) await settle(1500); }
+    const ms = Number(out.match(late ? /WaitTime: (\d+)/ : /TotalTime: (\d+)/)?.[1]);
+    return { ok, ms: Number.isFinite(ms) ? ms : null, out };
   };
-  const activity = async () => (await sh("dumpsys activity activities | grep -m 1 -E 'ResumedActivity'")).match(/ u\d+ [\w.]+\/([\w.$]+)/)?.[1].split('.').pop() || 'Screen';
+  const front = async () => (await sh("dumpsys activity activities | grep -m 1 -E 'ResumedActivity'")).match(/ u\d+ ([\w.]+)\/([\w.$]+)/) || [];
+  const activity = async () => (await front())[2]?.split('.').pop() || 'Screen', inFront = async () => (await front())[1] === app.pkg;
   const tap = ({ box: [a, b, c, d] }) => sh(`input tap ${Math.round((a + c) / 2)} ${Math.round((b + d) / 2)}`);
-  const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); await sh(`input text ${quote(text.replace(/%/g, '%%').replace(/ /g, '%s'))}`); };
+  /** Android types "%s" as a space. So the two signs themselves have to be sent one after the other. */
+  const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); for (const part of text.split(/(?<=%)(?=s)/)) await sh(`input text ${quote(part.replace(/ /g, '%s'))}`); };
   const clear = (n) => sh(`input keyevent 123${' 67'.repeat(Math.min(80, Math.max(20, n.text.length + 1)))}`); // to the end, then delete
   const shot = async (name) => { const file = `screenshots/${name}.png`, png = await raw(['exec-out', 'screencap', '-p'], { binary: true, timeout: 40000 * Math.max(pace, 1) }); if (png.length < 1000) return null; fs.writeFileSync(path.join(outDir, file), png); return file; };
+  /** The visible bars of the phone. Android 10 and older do not name them. */
+  const bars = async () => [...(await sh('dumpsys window | grep -E "(STATUS_BAR|NAVIGATION_BAR|statusBars|navigationBars) frame=.* visible=true"')).matchAll(/(STATUS|status|NAV|nav)\w* frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/g)].map(([, what, ...box]) => ({ top: /status/i.test(what), box: box.map(Number) })).filter((x, i, all) => x.box[3] > x.box[1] && all.findIndex((y) => `${y.box}` === `${x.box}`) === i);
   const print = (ui) => ui.map((n) => `${n.type}|${n.id}|${n.text}|${n.desc}|${n.checked}|${n.selected}|${n.box}`).join('\n');
 
   // ---- settings: remembered now, put back at the end ----
@@ -91,32 +103,38 @@ async function runOnPhone(app, phone, t) {
   /** Shows a screen for the first time: takes a picture, checks it, and lists what can be tapped. */
   const remember = async (ui, name, sign) => {
     const title = ui.find((n) => /title|toolbar/i.test(n.id) && spoken(n)), many = [...known.values()].filter((s) => s.name === name).length;
-    const s = { name, page: { url: many ? `${name} (${many + 1})` : name, title: title ? spoken(title) : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), todo: [], scrolls: 0 };
+    const s = { name, page: { url: many ? `${name} (${many + 1})` : name, title: title ? spoken(title) : '', status: 'Screen', issues: [], screenshots: {}, metrics: {}, actions: [] }, done: new Set(), todo: [], rows: {}, leads: {}, scrolls: 0 };
     known.set(sign, s);
     pages.push(s.page);
     const file = await shot(`screen-${++shots}`);
     if (file) s.page.screenshots.phone = file;
     list(s, ui);
     if (on('accessibility')) for (const i of checkScreen(ui, density, size)) s.page.issues.push({ ...i, device: phone.name });
+    const covered = on('clicking') ? underBars(ui, await bars()) : [];
+    if (covered.length) add('clicking', 'major', 'Content lies under a bar', some(covered), 'Android 15 and later draw apps from edge to edge. Keep a distance with window insets, or with android:fitsSystemWindows.', s.page);
     return s;
   };
   const id = (n) => `${n.type}#${n.id}|${called(n)}`;
   const list = (s, ui) => {
     for (const n of ui) {
-      if (!n.tap || !n.enabled || n.pkg !== app.pkg || n.field || n.box[2] - n.box[0] < 4 || s.done.has(id(n)) || s.todo.some((x) => x.id === id(n))) continue;
+      if (!n.tap || !n.enabled || n.pkg !== app.pkg || n.field || n.box[2] - n.box[0] < 4 || s.done.has(id(n)) || s.todo.some((x) => x.id === id(n)) || (!spoken(n) && halfHidden(n))) continue;
       if (risky(called(n))) { s.done.add(id(n)); s.page.actions.push({ label: called(n), result: 'skipped, could change something' }); continue; }
-      if (s.todo.filter((x) => x.kind === `${n.type}#${n.id}`).length >= 3) continue; // three rows of a long list are enough
-      s.todo.push({ id: id(n), kind: `${n.type}#${n.id}`, label: called(n) });
+      // Rows of a list share their id. Many modern apps have no ids at all: there, rows are equally wide neighbours in a list.
+      const kind = n.id ? `${n.type}#${n.id}` : n.parent?.scrolls && n.parent.inside.filter((x) => x.type === n.type && x.box[0] === n.box[0] && x.box[2] === n.box[2]).length >= 3 ? `${n.type} in a list` : id(n);
+      s.rows[kind] = (s.rows[kind] || 0) + 1;
+      if (s.rows[kind] <= 12) s.todo.push({ id: id(n), kind, label: called(n) });
     }
   };
   const fillFields = async (ui) => {
-    for (const n of ui.filter((x) => x.field && x.enabled && (!x.text || x.text === x.hint || x.password)).slice(0, 6)) {
-      const what = `${n.text} ${n.hint} ${n.desc} ${n.id}`.toLowerCase();
+    for (const n of ui.filter((x) => x.field && x.enabled && (!x.text || x.text === x.hint || x.password || x.maybeHint)).slice(0, 6)) {
+      const what = `${n.text} ${n.hint} ${n.desc} ${n.id}`.toLowerCase(), text = n.password ? SECRET : /mail/.test(what) ? 'test@example.com' : /phone|mobile/.test(what) ? '5551234567' : /number|amount|age|zip|quantity|pin/.test(what) ? '12' : 'Test';
       await tap(n);
       await settle(300);
       if (n.password) typedSecret = true;
-      await type(n.password ? SECRET : /mail/.test(what) ? 'test@example.com' : /phone|mobile/.test(what) ? '5551234567' : /number|amount|age|zip|quantity|pin/.test(what) ? '12' : 'Test');
-      await key(111); // Escape closes the keyboard without leaving the screen
+      await type(text);
+      // The old text is still there: it was no hint but real content. So the new letters are taken away again.
+      if (n.maybeHint && !n.password && (await look())?.some((x) => x.field && x.id === n.id && x.text.length > text.length && x.text.includes(text))) await sh(`input keyevent${' 67'.repeat(text.length)}`);
+      await hideKeyboard();
     }
   };
 
@@ -124,7 +142,8 @@ async function runOnPhone(app, phone, t) {
   try {
     // ---- install and start ----
     log('Installing on the phone', 0.02);
-    await sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon usb; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0');
+    if (/INJECT_EVENTS/.test(await key('KEYCODE_WAKEUP'))) return noneOf('The phone does not let this program tap and type. Switch on "USB debugging (Security settings)" too. It is next to "USB debugging" in the developer options, for example on phones from Xiaomi');
+    await sh('wm dismiss-keyguard; svc power stayon usb; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0');
     density = Number((await sh('wm density')).match(/(\d+)\s*$/)?.[1] || 320) / 160;
     size = (await sh('wm size')).match(/(\d+)x(\d+)\s*$/)?.slice(1).map(Number) || size;
     const files = await installFiles(t.file, app, phone), out = await raw([files.length > 1 ? 'install-multiple' : 'install', '-t', ...files], { timeout: 300000 });
@@ -160,10 +179,11 @@ async function runOnPhone(app, phone, t) {
       for (let i = 0; i < 3; i++) { await key('KEYCODE_HOME'); await settle(800); const r = await start(); if (r.ms) warm.push(r.ms); await settle(600); }
       const middle = (l) => l.sort((a, b) => a - b)[Math.floor(l.length / 2)], [c, w] = [middle(cold), middle(warm)];
       extra.startTime = { cold: c, warm: w };
+      const long = (ms) => (ms >= 10000 ? 'more than 10' : (ms / 1000).toFixed(1)); // Android stops counting there
       // The limits are those of Android vitals in the Play Console: 5 seconds cold, 1.5 seconds hot.
-      if (c > 5000) add('speed', phone.emulator ? 'info' : 'major', 'App starts too slowly', `${(c / 1000).toFixed(1)} seconds after a full stop${phone.emulator ? ', on an emulator' : ''}`, 'Do less work before the first screen. Google counts more than 5 seconds as bad behaviour.');
-      if (w > 1500) add('speed', phone.emulator ? 'info' : 'minor', 'Coming back to the app is slow', `${(w / 1000).toFixed(1)} seconds${phone.emulator ? ', on an emulator' : ''}`, 'Keep what is on the screen, and load new data afterwards.');
-      did('speed', c ? `First screen after ${(c / 1000).toFixed(1)} s, coming back ${(w / 1000).toFixed(1)} s` : 'The phone gave no times');
+      if (c > 5000) add('speed', phone.emulator ? 'info' : 'major', 'App starts too slowly', `${long(c)} seconds after a full stop${phone.emulator ? ', on an emulator' : ''}`, 'Do less work before the first screen. Google counts more than 5 seconds as bad behaviour.');
+      if (w > 1500) add('speed', phone.emulator ? 'info' : 'minor', 'Coming back to the app is slow', `${long(w)} seconds${phone.emulator ? ', on an emulator' : ''}`, 'Keep what is on the screen, and load new data afterwards.');
+      did('speed', c ? `First screen after ${long(c)} s, coming back ${w ? `after ${long(w)} s` : 'not measured'}` : 'The phone gave no times');
       await crashes('speed');
     }
 
@@ -212,9 +232,9 @@ async function runOnPhone(app, phone, t) {
   /** Walks through the app like a curious user: taps what is new, goes back when everything was tried. */
   async function explore() {
     const most = { taps: 90, screens: t.screens || 20 }, until = Date.now() + 300000 * Math.min(Math.max(pace, 1), 4), asked = new Set(), blame = ['clicking', 'forms', 'accessibility'].find(on);
-    let taps = 0, stuck = 0, blind = 0;
+    let taps = 0, stuck = 0, blind = 0, from = null;
     while (taps < most.taps && stuck < 6 && blind < 3 && Date.now() < until) {
-      log(`Trying ${known.size} screens, ${taps} taps`, 0.15 + 0.4 * (taps / most.taps));
+      log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * (taps / most.taps));
       let ui = await look();
       if (!ui) { blind++; await key(4); await settle(); continue; }
       if (PERMISSION.test(ui[0].pkg)) {
@@ -238,6 +258,7 @@ async function runOnPhone(app, phone, t) {
       }
       const name = await activity(), sign = `${name}\n${[...new Set(ui.filter((n) => n.pkg === app.pkg).map((n) => `${n.type}#${n.id}`))].sort().join()}\n${ui.some((n) => n.id) ? '' : ui.map((n) => n.text).filter(Boolean).slice(0, 4)}`;
       let s = known.get(sign);
+      if (from) { (from.s.leads[from.kind] ||= []).push(sign); from = null; }
       if (!s) {
         if (known.size >= most.screens) { stuck++; await key(4); await settle(); continue; }
         s = await remember(ui, name, sign);
@@ -245,6 +266,9 @@ async function runOnPhone(app, phone, t) {
         doing = `filling in the fields on ${s.page.url}`;
         if (ui.some((n) => n.field)) { await fillFields(ui); if (await crashes(blame, s.page)) { await fresh(); continue; } ui = (await look()) || ui; }
       }
+      // Three rows of a list that lead to the same screen are enough. Rows that lead to different screens are all tried.
+      const alike = (l) => l?.length >= 3 && new Set(l).size === 1 && l[0] !== sign;
+      s.todo = s.todo.filter((x) => !alike(s.leads[x.kind]));
       const next = s.todo.shift(), target = next && ui.find((n) => id(n) === next.id);
       if (next && !target) { s.done.add(next.id); continue; }
       if (!next) {
@@ -266,6 +290,8 @@ async function runOnPhone(app, phone, t) {
       }
       s.done.add(next.id);
       taps++;
+      stuck = 0;
+      from = { s, kind: next.kind };
       doing = `tapping "${next.label}" on ${s.page.url}`;
       const before = print(ui);
       await tap(target);
@@ -289,7 +315,7 @@ async function runOnPhone(app, phone, t) {
       const ui = await look(), fields = (ui || []).filter((n) => n.field && n.enabled && n.pkg === app.pkg).slice(0, 5);
       if (!fields.length) return; // the app has moved on
       doing = `${what} on ${s.page.url}`;
-      for (const n of fields) { await tap(n); await settle(300); await clear(n); if (text) await type(text); await key(111); await settle(200); }
+      for (const n of fields) { await tap(n); await settle(300); await clear(n); if (text) await type(text); await hideKeyboard(); await settle(200); }
       if (await crashes('forms', s.page)) return void await fresh();
       const below = ui.filter((n) => n.tap && n.enabled && !n.field && !n.checkable && n.box[1] >= fields.at(-1).box[3] - 2 && !risky(called(n))), button = below.find((n) => /Button$/.test(n.type)) || below[0];
       if (!button) continue;
@@ -306,7 +332,7 @@ async function runOnPhone(app, phone, t) {
     doing = 'turning the phone sideways';
     await fresh();
     let ui = await look(), field = ui?.find((n) => n.field && n.enabled && !n.password && n.pkg === app.pkg);
-    if (field) { await tap(field); await settle(400); await type('Turned42'); await key(111); await settle(400); }
+    if (field) { await tap(field); await settle(400); await type('Turned42'); await hideKeyboard(); await settle(400); }
     await sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
     await settle(2000);
     if (!(await crashes('interruptions'))) {
@@ -443,22 +469,41 @@ async function runOnPhone(app, phone, t) {
     /** Exact words before parts of words, and things that can be tapped before headings with the same words. */
     const hit = (ui, words) => { const same = ui.filter((n) => [n.text, n.desc, n.hint, n.id].some((v) => norm(v) === norm(words))), part = ui.filter((n) => [n.text, n.desc, n.hint].some((v) => norm(v).includes(norm(words)))); return same.find(control) || part.find(control) || same[0] || part[0]; };
     const until = async (test, error) => { const end = Date.now() + 9000 * Math.max(pace, 0.15); for (;;) { const ui = await look(), x = ui && test(ui); if (x) return x; if (Date.now() > end) throw new Error(error); await settle(400); } };
+    /** Like a person: looks at the screen first, then scrolls down to the end, and then once more from the top. */
+    const search = async (test, error) => {
+      let ui = await look(), before = '', found = ui && test(ui);
+      if (!found && !ui?.some((n) => n.scrolls)) return until(test, error);
+      if (!found) { await settle(1200); ui = await look(); found = ui && test(ui); } // it may still be loading
+      for (const way of ['down', 'up']) for (let i = 0; i < 15 && !found && ui; i++) {
+        const area = ui.filter((n) => n.scrolls).sort((a, b) => room(b) - room(a))[0], now = way + print(ui);
+        if (!area || now === before) break; // the end of the list
+        before = now;
+        const [a, b, c, d] = area.box, x = (a + c) >> 1, low = Math.round(b + (d - b) * 0.8), high = Math.round(b + (d - b) * 0.25);
+        await sh(way === 'down' ? `input swipe ${x} ${low} ${x} ${high} 600` : `input swipe ${x} ${high} ${x} ${low} 300`); // slowly, so that nothing is skipped
+        await settle(500);
+        ui = await look();
+        found = ui && test(ui);
+      }
+      if (!found) throw new Error(error);
+      return found;
+    };
+    const room = ({ box: [a, b, c, d] }) => (c - a) * (d - b);
     /** A field is found by its own words, or by the label directly before it. */
     const field = (ui, words) => { const n = hit(ui, words); if (!n) return null; if (n.field) return n; const at = ui.indexOf(n); return ui.slice(at).find((x) => x.field) || null; };
-    const missing = (w) => `"${w}" was not found on the screen`;
+    const missing = (w) => `"${w}" was not found on the screen`, shows = (ui, words) => ui.some((n) => norm(`${n.text} ${n.desc}`).includes(norm(words))); // many buttons show their text in capitals
     for (const s of flow.steps) {
       const began = Date.now();
       doing = `the journey "${flow.name}", step "${s.line}"`;
       try {
         if (s.action === 'open') { if (/^https?:|^\w+:\/\//.test(s.target)) await sh(`am start -W -a android.intent.action.VIEW -d ${quote(s.target)} ${quote(app.pkg)}`); else await start(); }
-        else if (s.action === 'fill') { const n = await until((ui) => field(ui, s.target), missing(s.target)); await tap(n); await settle(300); if (n.text && n.text !== n.hint) await clear(n); await type(s.value); await key(111); }
-        else if (s.action === 'choose') { for (const words of [s.value, s.target]) { const n = await until((ui) => hit(ui, words), missing(words)); await tap(control(n) || n); await settle(); } }
-        else if (s.action === 'click') { const n = await until((ui) => hit(ui, s.target), missing(s.target)); await tap(control(n) || n); }
-        else if (s.action === 'check' || s.action === 'uncheck') { const n = await until((ui) => { const h = hit(ui, s.target); return h && (h.checkable ? h : ui.slice(ui.indexOf(h)).find((x) => x.checkable) || null); }, missing(s.target)); if (n.checked !== (s.action === 'check')) await tap(n); }
+        else if (s.action === 'fill') { const n = await search((ui) => field(ui, s.target), missing(s.target)); await tap(n); await settle(300); if (n.text && n.text !== n.hint) await clear(n); await type(s.value); await hideKeyboard(); }
+        else if (s.action === 'choose') { for (const words of [s.value, s.target]) { const n = await search((ui) => hit(ui, words), missing(words)); await tap(control(n) || n); await settle(); } }
+        else if (s.action === 'click') { const n = await search((ui) => hit(ui, s.target), missing(s.target)); await tap(control(n) || n); }
+        else if (s.action === 'check' || s.action === 'uncheck') { const n = await search((ui) => { const h = hit(ui, s.target); return h && (h.checkable ? h : ui.slice(ui.indexOf(h)).find((x) => x.checkable) || null); }, missing(s.target)); if (n.checked !== (s.action === 'check')) await tap(n); }
         else if (s.action === 'press') await key({ back: 4, home: 3, enter: 66, tab: 61, escape: 111 }[s.target.toLowerCase()] || s.target);
         else if (s.action === 'wait') await wait(Math.min(Number(s.target), 30) * 1000);
-        else if (s.action === 'text') await until((ui) => ui.some((n) => `${n.text} ${n.desc}`.includes(s.target)), `The text "${s.target}" did not appear`);
-        else if (s.action === 'noText') await until((ui) => !ui.some((n) => `${n.text} ${n.desc}`.includes(s.target)), `The text "${s.target}" is still there`);
+        else if (s.action === 'text') await search((ui) => shows(ui, s.target), `The text "${s.target}" did not appear`);
+        else if (s.action === 'noText') await until((ui) => !shows(ui, s.target), `The text "${s.target}" is still there`);
         else throw new Error('This step works only for websites');
         await settle(500);
         if (await crashes('journeys')) throw new Error('The app crashed');
@@ -499,6 +544,28 @@ async function installFiles(file, app, phone) {
   return out;
 }
 
+/** A row at the edge of a list: its text may be out of sight. */
+function halfHidden(n) {
+  let list = n.parent;
+  while (list && !list.scrolls) list = list.parent;
+  return !!list && (n.box[1] <= list.box[1] || n.box[3] >= list.box[3] || n.box[0] <= list.box[0] - 1 || n.box[2] >= list.box[2] + 1);
+}
+/** Texts and buttons that a bar covers when the screen opens. */
+function underBars(ui, bars) {
+  const title = ui.find((n) => n.id === 'action_bar_container'), out = [];
+  const within = (n, test) => { for (let x = n; x; x = x.parent) if (test(x)) return true; return false; };
+  for (const n of ui) {
+    const [a, b, c, d] = n.box;
+    if (n.inside.length || !(n.text || n.desc || n.tap) || d - b < 4 || within(n, (x) => x === title)) continue;
+    for (const { box, top, name } of [...bars, ...(title ? [{ box: title.box, top: true, name: 'title bar' }] : [])]) {
+      const hidden = Math.min(d, box[3]) - Math.max(b, box[1]);
+      if (hidden < (d - b) * (name ? 0.25 : 0.4) || Math.min(c, box[2]) <= Math.max(a, box[0]) || (!top && (!n.tap || within(n, (x) => x.scrolls)))) continue; // a list may run on below the lower bar
+      out.push(`${called(n)} (under the ${name || (top ? 'status bar' : 'navigation bar')})`);
+      break;
+    }
+  }
+  return out;
+}
 /** What TalkBack users and people with large fingers would notice on this screen. */
 function checkScreen(ui, density, [width, height]) {
   const nameless = [], tiny = [], fields = [], out = [];
@@ -508,7 +575,7 @@ function checkScreen(ui, density, [width, height]) {
     const me = n.id || n.type;
     if (n.field) { if (!n.text && !n.desc && !n.hint) fields.push(me); continue; }
     if (!n.tap) continue;
-    if (!spoken(n)) nameless.push(me);
+    if (!spoken(n) && !halfHidden(n)) nameless.push(me);
     const cut = a <= 0 || c >= width || b <= 0 || d >= height || n.parent?.scrolls; // partly scrolled away: its real size is unknown
     if (!cut && (w < 47 || h < 47)) tiny.push(`${called(n)} (${Math.round(w)} x ${Math.round(h)} dp)`);
   }
@@ -518,4 +585,4 @@ function checkScreen(ui, density, [width, height]) {
   return out;
 }
 
-module.exports = { runOnPhone, pickPhone, checkScreen };
+module.exports = { runOnPhone, pickPhone, checkScreen, underBars };

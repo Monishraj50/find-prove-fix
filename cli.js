@@ -69,8 +69,8 @@ const stop = (message) => { console.error(message); process.exit(1); };
   const place = (p) => { const [w] = p.where; return `${p.whole ? '' : `${w.page} `}${w.detail}`.trim().slice(0, 150); };
   console.log(`\n${r.target}: grade ${r.grade}, ${r.score} of 100 points`);
   for (const level of LEVELS) { const l = r.problems.filter((p) => p.severity === level); if (l.length) console.log(`\n${l.length} ${level}\n${l.slice(0, 12).map((p) => `  ${p.title}${p.pages > 1 ? ` (${p.pages} pages)` : ''}\n    ${place(p)}`).join('\n')}${l.length > 12 ? `\n  and ${l.length - 12} more in the report` : ''}`); }
-  const off = r.methods.filter((m) => !m.ran);
-  if (off.length) console.log(`\nNot run: ${off.map((m) => m.name).join(', ')}`);
+  const off = Object.entries(Object.groupBy(r.methods.filter((m) => !m.ran), (m) => m.note || 'Switched off'));
+  if (off.length) console.log(`\nNot run\n${off.map(([why, l]) => `  ${why}\n    ${l.map((m) => m.name).join(', ')}`).join('\n')}`);
   if (v.pdf) await require('./src/report').renderPdf(outDir);
   console.log(`\nReport: ${path.join(outDir, 'index.html')}`);
   process.exitCode = failOn !== 'never' && LEVELS.slice(0, LEVELS.indexOf(failOn) + 1).some((l) => r.totals[l]) ? 2 : 0;
