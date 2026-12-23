@@ -1,0 +1,11 @@
+test: Log in works
+open /contact
+fill user with bob
+fill pw with x
+click Login
+expect text Welcome back
+
+test: Buy a gadget
+open /products
+click Gadget
+expect text Add to cart

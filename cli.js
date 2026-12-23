@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Usage: node cli.js <url> [--pages 20] [--devices desktop,tablet,mobile]
+// Usage: node cli.js <url | app.apk> [--pages 20] [--devices desktop,tablet,mobile] [--no-explore]
+//        [--browsers firefox,webkit] [--flows journeys.txt] [--authorized]
+// --authorized adds the load test and security scan: use it only on sites you may test.
 const { runTest } = require('./src/runner');
+const { runApkTest } = require('./src/apk');
 const path = require('path');
 
 const args = process.argv.slice(2);
 const url = args.find((a) => /^https?:\/\//.test(a));
-if (!url) {
-  console.log('Usage: node cli.js <url> [--pages 20] [--devices desktop,tablet,mobile]');
+const apk = args.find((a) => /\.apk$/i.test(a) && !/^https?:/.test(a));
+if (!url && !apk) {
+  console.log('Usage: node cli.js <url | app.apk> [--pages 20] [--devices desktop,tablet,mobile] [--no-explore]');
   process.exit(1);
 }
 const opt = (name, def) => {
@@ -14,11 +18,16 @@ const opt = (name, def) => {
   return i >= 0 ? args[i + 1] : def;
 };
 
-runTest(url, {
+const onProgress = (p) => console.log(`[${p.phase}] ${p.message}`);
+(apk ? runApkTest(apk, { onProgress }) : runTest(url, {
   maxPages: parseInt(opt('pages', '20'), 10),
   devices: opt('devices', 'desktop,tablet,mobile').split(','),
-  onProgress: (p) => console.log(`[${p.phase}] ${p.message}`),
-})
+  explore: !args.includes('--no-explore'),
+  authorized: args.includes('--authorized'),
+  browsers: opt('browsers', '').split(',').filter(Boolean),
+  flows: opt('flows') && require('fs').readFileSync(opt('flows'), 'utf8'),
+  onProgress,
+}))
   .then(({ report, outDir }) => {
     console.log(`\nScore: ${report.score}/100 (grade ${report.grade})`);
     console.log(`Critical ${report.totals.critical} · Major ${report.totals.major} · Minor ${report.totals.minor}`);

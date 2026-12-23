@@ -14,6 +14,7 @@ button{padding:12px 20px;font-size:15px;font-weight:600;border:0;border-radius:8
 #progress{display:none;margin-top:20px;background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:20px}
 .bar{height:8px;background:#e4e7ec;border-radius:4px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;width:0;background:#2554c7;transition:width .3s}
 #log{font:12px/1.6 monospace;color:#667085;max-height:180px;overflow:auto;white-space:pre-wrap}
+[hidden]{display:none!important}input[type=file]{flex:1;padding:10px;border:1px solid #d0d5dd;border-radius:8px}
 .result{display:flex;gap:16px;align-items:center;margin-top:10px}.result .g{font-size:32px;font-weight:700}
 a.btn{display:inline-block;padding:10px 16px;background:#1a7f37;color:#fff;border-radius:8px;text-decoration:none;font-weight:600}
 h2{font-size:16px;margin:36px 0 10px}table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e4e7ec;border-radius:12px;overflow:hidden;font-size:14px}
@@ -23,15 +24,28 @@ th,td{padding:10px 12px;border-bottom:1px solid #e4e7ec;text-align:left}th{font-
 </head>
 <body><div class="wrap">
 <h1>QA Tester</h1>
-<div class="mute">Enter a website. It is crawled in a real browser and every page is tested for functional errors, broken links, performance, accessibility, SEO, security and mobile layout.</div>
+<div class="mute">Test a website or an Android app and get one graded report.</div>
 
 <form id="f">
-  <div class="row"><input type="url" id="url" placeholder="https://example.com" required><button id="go">Run test</button></div>
-  <div class="opts">
+  <div class="opts" role="radiogroup" aria-label="What to test">
+    <label><input type="radio" name="kind" value="web" checked> Website</label>
+    <label><input type="radio" name="kind" value="apk"> Android app (APK)</label>
+  </div>
+  <div class="row"><input type="url" id="url" aria-label="Website address" placeholder="https://example.com" required><input type="file" id="apk" aria-label="APK file" accept=".apk" hidden><button id="go">Run test</button></div>
+  <div class="mute" id="apknote" hidden>Checks security, permissions, signing, compatibility and leaked keys. The app is inspected, not run.</div>
+  <div class="opts" id="webopts">
     <label>Max pages <input type="number" id="pages" value="15" min="1" max="100"></label>
     <label><input type="checkbox" name="dev" value="desktop" checked disabled> Desktop</label>
     <label><input type="checkbox" name="dev" value="tablet" checked> Tablet</label>
     <label><input type="checkbox" name="dev" value="mobile" checked> Mobile</label>
+    <label title="Data-changing requests are blocked and risky buttons are skipped"><input type="checkbox" id="explore" checked> Click through buttons (safe mode)</label>
+    <label><input type="checkbox" name="br" value="firefox"> Firefox</label>
+    <label><input type="checkbox" name="br" value="webkit"> Safari engine</label>
+    <label><input type="checkbox" id="auth"> I own or may test this site: add load test and security scan</label>
+    <details style="width:100%"><summary>User journeys (optional)</summary>
+      <p class="mute">One step per line. These steps really run, including form submissions.</p>
+      <textarea id="flows" rows="6" aria-label="User journeys" style="width:100%;font:13px monospace" placeholder="test: Log in&#10;open /login&#10;fill Email with me@example.com&#10;click Log in&#10;expect text Welcome"></textarea>
+    </details>
   </div>
 </form>
 
@@ -43,26 +57,39 @@ th,td{padding:10px 12px;border-bottom:1px solid #e4e7ec;text-align:left}th{font-
 </div>
 
 <h2>Previous reports</h2>
-<table><thead><tr><th>Site</th><th>When</th><th>Pages</th><th>Grade</th><th>Issues</th><th></th></tr></thead><tbody id="hist"></tbody></table>
+<table><thead><tr><th>Tested</th><th>When</th><th>Pages</th><th>Grade</th><th>Issues</th><th></th></tr></thead><tbody id="hist"></tbody></table>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const phases = { crawl: 'Crawling & testing pages (desktop)', devices: 'Testing on tablet / mobile', links: 'Checking links', report: 'Writing report', done: 'Done', error: 'Failed' };
+const phases = { crawl: 'Crawling & testing pages (desktop)', devices: 'Testing on tablet / mobile', explore: 'Clicking through controls', app: 'Inspecting app', site: 'Site-wide tests', links: 'Checking links', report: 'Writing report', done: 'Done', error: 'Failed' };
 
 async function loadHistory() {
   const list = await (await fetch('/api/reports')).json();
-  $('hist').innerHTML = list.map(r => `<tr><td>${esc(r.target)}</td><td>${new Date(r.startedAt).toLocaleString()}</td><td>${r.pages}</td>
+  $('hist').innerHTML = list.map(r => `<tr><td>${esc(r.target)}</td><td>${new Date(r.startedAt).toLocaleString()}</td><td>${r.kind === 'android' ? 'app' : r.pages}</td>
     <td><b>${r.grade}</b> (${r.score})</td><td><span class="c">${r.totals.critical}</span> / <span class="m">${r.totals.major}</span> / ${r.totals.minor}</td>
     <td><a href="${r.url}" target="_blank">Open</a></td></tr>`).join('') || '<tr><td colspan="6" class="mute">No reports yet</td></tr>';
 }
+
+const isApk = () => document.querySelector('input[name=kind]:checked').value === 'apk';
+const showKind = () => {
+  const apk = isApk();
+  $('url').hidden = $('webopts').hidden = apk; $('url').required = !apk;
+  $('apk').hidden = $('apknote').hidden = !apk; $('apk').required = apk;
+};
+document.querySelectorAll('input[name=kind]').forEach((r) => (r.onchange = showKind));
+showKind();
 
 $('f').onsubmit = async (e) => {
   e.preventDefault();
   const devices = [...document.querySelectorAll('input[name=dev]:checked')].map(c => c.value);
   $('go').disabled = true; $('progress').style.display = 'block'; $('log').textContent = ''; $('result').innerHTML = '';
-  const r = await fetch('/api/tests', { method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ url: $('url').value, maxPages: +$('pages').value, devices }) });
+  $('phase').textContent = 'Starting…'; $('barfill').style.width = 0;
+  const file = $('apk').files[0];
+  const r = isApk() ? await fetch('/api/apps?name=' + encodeURIComponent(file.name), { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: file })
+    : await fetch('/api/tests', { method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ url: $('url').value, maxPages: +$('pages').value, devices, explore: $('explore').checked, authorized: $('auth').checked, flows: $('flows').value,
+      browsers: [...document.querySelectorAll('input[name=br]:checked')].map(c => c.value) }) });
   const j = await r.json();
   if (!r.ok) { $('phase').textContent = j.error; $('go').disabled = false; return; }
   const es = new EventSource(`/api/tests/${j.id}/events`);

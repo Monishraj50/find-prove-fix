@@ -57,7 +57,7 @@ async function performance(page, ctx) {
 
 /** Accessibility: axe-core (WCAG 2.x A/AA). */
 async function accessibility(page) {
-  await page.addScriptTag({ content: axeSource });
+  await page.evaluate(axeSource); // not a <script> tag: a strict CSP would block that
   const res = await page.evaluate(async () =>
     window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] } })
   );

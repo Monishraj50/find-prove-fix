@@ -29,6 +29,7 @@ function renderHtml(r) {
           ${m.bytes != null ? `<span>Size <b>${(m.bytes / 1024).toFixed(0)} KB</b></span>` : ''}
         </div>
         <div class="shots">${shots}</div>
+        ${p.actions?.length ? `<div class="metrics">Controls tried: ${p.actions.map((a) => `<span>${esc(a.label)} <b>${esc(a.result)}</b></span>`).join('')}</div>` : ''}
         ${issues.length ? `<table><thead><tr><th>Severity</th><th>Category</th><th>Issue</th><th>Detail</th></tr></thead><tbody>
           ${issues.map((x) => `<tr><td><span class="sev ${x.severity}">${x.severity}</span></td><td>${esc(x.category)}</td><td>${esc(x.title)}</td><td class="detail">${esc(x.detail)}</td></tr>`).join('')}
         </tbody></table>` : '<p class="clean">No issues found on this page.</p>'}
@@ -85,8 +86,8 @@ th{font-size:12px;color:var(--mute);font-weight:600}td.detail{color:var(--mute);
     <h1>QA Report</h1>
     <div class="mute">${esc(r.target)} · ${new Date(r.startedAt).toLocaleString()} · ${(r.durationMs / 1000).toFixed(1)}s · ${esc(r.devices.join(', '))}</div>
     <div class="kpis">
-      <div class="kpi"><b>${r.pagesTested}</b><span>Pages tested</span></div>
-      <div class="kpi"><b>${r.linksChecked}</b><span>Links checked</span></div>
+      ${r.app ? '' : `<div class="kpi"><b>${r.pagesTested}</b><span>Pages tested</span></div>
+      <div class="kpi"><b>${r.linksChecked}</b><span>Links checked</span></div>`}
       <div class="kpi critical"><b>${r.totals.critical}</b><span>Critical</span></div>
       <div class="kpi major"><b>${r.totals.major}</b><span>Major</span></div>
       <div class="kpi minor"><b>${r.totals.minor}</b><span>Minor</span></div>
@@ -95,6 +96,20 @@ th{font-size:12px;color:var(--mute);font-weight:600}td.detail{color:var(--mute);
   </div>
 </div>
 
+<h2>Test coverage</h2>
+<table><thead><tr><th>Test method</th><th>Result</th><th>Note</th></tr></thead><tbody>
+${(r.methods || []).map((m) => { const c = r.categories[m.category]; const n = c ? c.critical + c.major + c.minor : 0;
+    const res = !m.ran ? '<span class="mute">Not run</span>' : m.category === 'Regression' ? `${r.comparison.added.length} new, ${r.comparison.fixed.length} fixed` : n ? `${n} issue${n > 1 ? 's' : ''}` : 'Passed';
+    return `<tr><td>${esc(m.name)}</td><td>${res}</td><td class="detail">${esc(m.note)}</td></tr>`; }).join('')}
+</tbody></table>
+<p class="mute">Not automated: unit and integration tests need the source code; usability, acceptance and full penetration testing need people.</p>
+${r.comparison ? `<h2>Compared with the previous run</h2><p>Score ${r.comparison.previousScore} → ${r.score}</p>
+${[['New issues', r.comparison.added], ['Fixed', r.comparison.fixed]].map(([t, l]) => l.length ? `<b>${t}</b><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '').join('') || '<p>No change in issues.</p>'}
+${r.comparison.visual.map((v) => `<p>${esc(v.url)} looks ${v.percent}% different: <a href="${esc(v.diff)}">see what changed</a></p>`).join('')}` : ''}
+${r.flows ? `<h2>User journeys</h2><table><tbody>${r.flows.map((f) => `<tr><td>${esc(f.name)}</td><td>${f.passed ? 'Passed' : 'Failed'}</td><td class="detail">${f.passed ? `${f.steps} steps` : esc(`At "${f.failedAt}": ${f.error}`)}</td><td>${f.screenshot ? `<a href="${esc(f.screenshot)}">Screenshot</a>` : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+${r.load ? `<h2>Load test</h2><p>${r.load.users} users for ${r.load.seconds} s: ${r.load.requests} requests (${r.load.perSecond}/s), half within ${r.load.p50} ms, 95% within ${r.load.p95} ms, ${r.load.errors} failed.</p>` : ''}
+${r.app ? `<h2>App details</h2><table><tbody>${Object.entries(r.app).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>
+<p class="mute">This is a static inspection of the APK. The app was not installed or run, so crashes and screen behaviour are not covered.</p>` : ''}
 <h2>By category</h2>
 <div class="cats">${cats.map(([name, c]) => {
     const t = c.critical + c.major + c.minor + c.info || 1;
@@ -107,7 +122,7 @@ ${top.length ? `<table><thead><tr><th>Severity</th><th>Category</th><th>Issue</t
 ${top.map((g) => `<tr><td><span class="sev ${g.severity}">${g.severity}</span></td><td>${esc(g.category)}</td><td>${esc(g.title)}<div class="mute" style="font-size:12px">${esc(String(g.detail).slice(0, 160))}</div></td><td>${g.pages.size}</td></tr>`).join('')}
 </tbody></table>` : '<p class="clean">Nothing significant found.</p>'}
 
-<h2>Page-by-page results</h2>
+<h2>${r.app ? 'All findings' : 'Page-by-page results'}</h2>
 ${pageRows}
 </div></body></html>`;
 }
