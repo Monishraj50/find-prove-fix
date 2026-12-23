@@ -71,6 +71,7 @@ function tap(x, y) {
 function shell(cmd) {
   const w = cmd.trim().replace(/'/g, '').split(/\s+/), c = w.join(' ');
   let m;
+  if (/^\[ -n "\$p" \] && dumpsys meminfo \$\{p%% \*\}$/.test(c)) { if (!s.running) return undefined; const open = s.leaked + (s.closed || 0); s.closed = 0; return line(`        TOTAL PSS:    ${80000 + s.leaked * 4000}            TOTAL RSS:   150000\n\n Objects\n               Views:       47         ViewRootImpl:        1\n         AppContexts:        5           Activities: ${String(open).padStart(8)}`); } // closed screens are still counted once, as on the real Android 16
   if (mode === 'no-taps' && /^input/.test(c)) return line('java.lang.SecurityException: Injecting input events requires the caller (or the source of the instrumentation, if any) to have the INJECT_EVENTS permission.');
   if (/^getprop/.test(c)) return line({ 'ro.build.version.release': old ? '8.0.0' : '16', 'ro.build.version.sdk': old ? '26' : '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a' }[w[1]] || '');
   if (/^pm path/.test(c)) return s.installed ? line(`package:/data/app/${PKG}/base.apk`) : undefined;
@@ -87,7 +88,6 @@ function shell(cmd) {
   if (/^pidof/.test(c)) return s.running ? line('4321') : undefined;
   if (/^dumpsys activity/.test(c)) return s.app ? line(`    topResumedActivity=ActivityRecord{5a1 u0 ${PKG}/.${s.stack.findLast((x) => x !== 'Menu')} t12}`) : line('    topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t1}');
   if (/^dumpsys gfxinfo/.test(c)) return /reset/.test(c) ? undefined : line(`Total frames rendered: 900\nJanky frames: ${bad ? '540 (60.00%)' : '9 (1.00%)'}\nJanky frames (legacy): ${bad ? '540 (60.00%)' : '9 (1.00%)'}\n50th percentile: 8ms`);
-  if (/^dumpsys meminfo/.test(c)) { const open = s.leaked + (s.closed || 0); s.closed = 0; return line(`        TOTAL PSS:    ${80000 + s.leaked * 4000}            TOTAL RSS:   150000\n\n Objects\n               Views:       47         ViewRootImpl:        1\n         AppContexts:        5           Activities: ${String(open).padStart(8)}`); } // closed screens are still counted once, as on the real Android 16
   if (/ app_process .* Reader \d+ \d+/.test(c)) { // the own reader. The old phone does not allow it
     if (old || !s.pushed) return line('Error: java.lang.ClassNotFoundException: Reader');
     if (s.mute > 0) { s.mute--; return line('ERROR: null root node'); }

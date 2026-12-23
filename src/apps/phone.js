@@ -255,7 +255,7 @@ async function runOnPhone(app, phone, t) {
         extra.frames = { total: worst.total, slow: worst.slow };
         did('speed', `${times}. ${worst.slow.toFixed(0)}% of the pictures were late while scrolling`);
         if (worst.slow > 25) add('speed', phone.emulator ? 'info' : worst.slow > 50 ? 'major' : 'minor', 'Movement is not smooth', `${worst.slow.toFixed(0)}% of ${worst.total} pictures came too late while scrolling on ${worst.name}${phone.emulator ? ', on an emulator' : ''}`, 'Move slow work away from the main thread, and simplify the layouts.');
-      }
+      } else if (on('speed')) did('speed', `${times}. ${lame() ? 'This emulator is too slow to judge scrolling' : 'No screen that scrolls was found'}`);
     }
     await leak();
 
@@ -559,8 +559,8 @@ async function runOnPhone(app, phone, t) {
   }
 
   async function memory() {
-    // Android clears unused memory before it counts open screens, so a rising count is a real leak.
-    const read = async (again = 3) => { const m = await sh(`dumpsys meminfo ${quote(app.pkg)}`, { timeout: 60000 * Math.max(pace, 1) }); if (again && !/Activities:\s+\d/.test(m)) { await settle(3000); return read(again - 1); } return { screens: Number(m.match(/Activities:\s+(\d+)/)?.[1]), mb: Math.round(Number(m.match(/TOTAL(?: PSS:)?\s+(\d+)/)?.[1]) / 1024) }; };
+    // Android clears unused memory before it counts open screens, so a rising count is a real leak. Asked by name, Android 11 sometimes answers about all apps.
+    const read = async (again = 3) => { const m = await sh(`p=$(pidof ${quote(app.pkg)}); [ -n "$p" ] && dumpsys meminfo \${p%% *}`, { timeout: 60000 * Math.max(pace, 1) }); if (again && !/Activities:\s+\d/.test(m)) { await settle(3000); return read(again - 1); } return { screens: Number(m.match(/Activities:\s+(\d+)/)?.[1]), mb: Math.round(Number(m.match(/TOTAL(?: PSS:)?\s+(\d+)/)?.[1]) / 1024) }; };
     doing = 'turning the phone ten times';
     await fresh();
     await sh('settings put system accelerometer_rotation 0');
