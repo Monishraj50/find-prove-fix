@@ -1,11 +1,12 @@
-test: Log in works
-open /contact
-fill user with bob
-fill pw with x
-click Login
-expect text Welcome back
+test: Log in
+open /account
+fill User with mia
+fill Password with green-leaf
+click Log in
+expect text Hello mia
 
-test: Buy a gadget
-open /products
-click Gadget
-expect text Add to cart
+test: Buy a cactus
+open /plants
+click Golden cactus
+click Put in cart
+expect text In your cart

@@ -1,0 +1,103 @@
+// Talks to an Android phone or emulator through adb, the official tool from Google.
+// The formats read here were taken from Android's source code (Monkey, ActivityManagerShellCommand, AccessibilityNodeInfoDumper, ...).
+const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+function findAdb() {
+  const home = os.homedir(), exe = process.platform === 'win32' ? 'adb.exe' : 'adb', win = process.env.LOCALAPPDATA;
+  const kits = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, path.join(home, 'Library/Android/sdk'), path.join(home, 'Android/Sdk'), win && path.join(win, 'Android', 'Sdk')].filter(Boolean);
+  return [process.env.ADB_PATH, ...kits.map((d) => path.join(d, 'platform-tools', exe)), ...(process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, exe))].find((f) => f && fs.existsSync(f));
+}
+
+const run = (adb, args, { timeout = 30000, binary } = {}) => new Promise((resolve, reject) => {
+  execFile(adb, args, { timeout, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
+    if (e?.killed) reject(new Error('The phone did not answer in time'));
+    else if (e && /device .*not found|device offline|no devices|closed$/m.test(String(err))) reject(Object.assign(new Error('The connection to the phone was lost'), { lost: true }));
+    else resolve(binary ? out : `${out}${err}`); // many phone commands end with an error code although they worked
+  });
+});
+
+/** All phones and emulators that are connected, also those that are not ready. */
+async function listPhones() {
+  const adb = findAdb();
+  if (!adb) throw new Error('To test on a phone, the free program "adb" is needed. Install the "Android SDK Platform-Tools" from developer.android.com and start again.');
+  return (await run(adb, ['devices', '-l'], { timeout: 20000 })).split('\n').map((l) => l.match(/^(\S+)\s+(device|unauthorized|offline|authorizing|no permissions|recovery|sideload)\b(.*)$/)).filter(Boolean).map(([, serial, state, more]) => ({ serial, state, model: (more.match(/model:(\S+)/)?.[1] || serial).replace(/_/g, ' ') }));
+}
+
+/** Finds the phone to use. choice: true for the only one, or its serial number. Errors say what to do. */
+async function pickPhone(choice = true) {
+  const all = await listPhones(), adb = findAdb();
+  const wanted = typeof choice === 'string' && choice !== 'true' ? all.filter((d) => d.serial === choice) : all, ready = wanted.filter((d) => d.state === 'device');
+  if (!all.length) throw new Error('No Android phone was found. Connect it with a cable and switch on "USB debugging" in its developer options, or start an emulator.');
+  if (!wanted.length) throw new Error(`Phone ${choice} is not connected. Connected: ${all.map((d) => `${d.serial} (${d.model})`).join(', ')}`);
+  if (!ready.length) throw new Error(wanted[0].state === 'unauthorized' ? 'The phone does not trust this computer yet. Unlock it and tap "Allow" for USB debugging.' : `The phone is connected but not ready (${wanted[0].state}). Unplug it and connect it again.`);
+  if (ready.length > 1) throw new Error(`More than one phone is connected. Choose one: ${ready.map((d) => `${d.serial} (${d.model})`).join(', ')}`);
+  const { serial, model } = ready[0];
+  const phone = {
+    adb, serial, raw: (args, o) => run(adb, ['-s', serial, ...args], o), shell: (cmd, o) => run(adb, ['-s', serial, 'shell', cmd], o),
+    /** Through Wi-Fi, switching off the connection would also cut off this program. */
+    wireless: /^[\d.]+:\d+$|_adb-tls-connect/.test(serial),
+  };
+  const [release, sdk, emulator, abi] = (await phone.shell('getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.boot.qemu; getprop ro.product.cpu.abilist')).split('\n').map((l) => l.trim());
+  return Object.assign(phone, { sdk: Number(sdk), release, abis: (abi || '').split(','), emulator: emulator === '1' || /^emulator-/.test(serial), name: `${model}, Android ${release}${/^emulator-/.test(serial) ? ' (emulator)' : ''}` });
+}
+
+/** Texts for the phone's command line. Everything stays inside single quotes. */
+const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+
+/** Crashes and freezes of one app in the phone's log (logcat -v threadtime). */
+function readCrashes(log, pkg) {
+  const out = [];
+  let now = null;
+  for (const line of log.split('\n')) {
+    const m = line.match(/^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+\d+\s+[A-Z]\s+(\S+)\s*: ?(.*?)\r?$/);
+    if (!m) continue;
+    const [, time, pid, tag, text] = m;
+    if (tag === 'AndroidRuntime') {
+      if (/^FATAL EXCEPTION/.test(text)) out.push(now = { kind: 'crash', key: `${time}/${pid}`, lines: [] });
+      else if (now?.kind === 'crash') { const p = text.match(/^Process: ([\w.]+)/); if (p) [, now.process] = p; else if (!/^PID: /.test(text)) now.lines.push(text.trim()); }
+    } else if (tag === 'ActivityManager') {
+      const p = text.match(/^ANR in ([\w.]+)/);
+      if (p) out.push(now = { kind: 'freeze', key: `${time}/${p[1]}`, process: p[1], lines: [] });
+      else if (now?.kind === 'freeze' && /^Reason: /.test(text)) now.message = text.slice(8);
+    } else if (tag === 'DEBUG') {
+      const p = text.match(/>>> ([\w.]+)\S* <<</);
+      if (p) out.push(now = { kind: 'native', key: `${time}/${pid}`, process: p[1], lines: [] });
+      else if (now?.kind === 'native' && /^signal \d+/.test(text)) now.message = text.split(',')[0];
+      else if (now?.kind === 'native' && !now.at && /#00 pc/.test(text)) now.at = text.replace(/^\s*#00 pc \w+\s+/, '').split('/').pop();
+    }
+  }
+  return out.filter((c) => c.process === pkg).map((c) => {
+    if (c.kind === 'freeze') return { ...c, title: 'App freezes', text: c.message || 'No answer for several seconds' };
+    if (c.kind === 'native') return { ...c, title: 'App crashes in its native code', text: `${c.message || ''}${c.at ? ` in ${c.at}` : ''}` };
+    // The last "Caused by" names the real reason. The first line of the app's own code shows the place.
+    const from = Math.max(0, c.lines.findLastIndex((l) => /^Caused by: /.test(l))), [, error = 'unknown error', message = ''] = (c.lines[from] || '').match(/^(?:Caused by: )?([\w.$]+)(?::\s*(.*))?$/) || [];
+    const frames = c.lines.slice(from + 1).filter((l) => /^at /.test(l)), at = (frames.find((l) => l.startsWith(`at ${pkg.split('.').slice(0, 2).join('.')}`)) || c.lines.find((l) => l.startsWith(`at ${pkg.split('.').slice(0, 2).join('.')}`)) || frames[0] || '').slice(3);
+    return { ...c, title: `App crashes: ${error.split('.').pop()}`, text: `${message}${at ? ` at ${at}` : ''}` };
+  });
+}
+
+const plain = (s) => s.replace(/&#x?([\da-f]+);/gi, (m, n) => String.fromCodePoint(parseInt(n, /x/i.test(m) ? 16 : 10))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+/** What is on the screen now, from "uiautomator dump". Returns a flat list, outermost first, or null. */
+function readScreen(xml) {
+  const nodes = [], open = [];
+  for (const m of String(xml).matchAll(/<node\b((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>|<\/node>/g)) {
+    if (m[0] === '</node>') { open.pop(); continue; }
+    const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, plain(v)])), yes = (k) => a[k] === 'true';
+    const n = { text: (a.text || '').trim(), desc: (a['content-desc'] || '').trim(), hint: (a.hint || '').trim(), id: (a['resource-id'] || '').split('/').pop(), type: (a.class || '').split('.').pop(), pkg: a.package || '', box: (a.bounds?.match(/-?\d+/g) || [0, 0, 0, 0]).map(Number),
+      tap: yes('clickable'), checkable: yes('checkable'), checked: yes('checked'), selected: yes('selected'), enabled: a.enabled !== 'false', scrolls: yes('scrollable'), password: yes('password'), inside: [], parent: open.at(-1) };
+    n.field = /EditText$|AutoComplete/.test(n.type);
+    nodes.push(n);
+    n.parent?.inside.push(n);
+    if (!m[2]) open.push(n);
+  }
+  return nodes.length ? nodes : null;
+}
+const everything = (n) => [n, ...n.inside.flatMap(everything)];
+/** What a person or a screen reader calls this control: its own text or the texts inside it. */
+const spoken = (n) => n.text || n.desc || n.hint || everything(n).slice(1).map((x) => x.text || x.desc).filter(Boolean).join(' ').slice(0, 60);
+const called = (n) => spoken(n) || n.id.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2') || n.type;
+
+module.exports = { listPhones, pickPhone, readCrashes, readScreen, spoken, called, quote };

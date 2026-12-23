@@ -1,0 +1,110 @@
+// Every testing method the tool knows, in report order. The dashboard, the command line, the engine
+// and the report all read this list, so nothing can be offered without being run and reported.
+const GROUPS = {
+  works: 'Does it work?', fast: 'Is it fast and strong?', everyone: 'Can everyone use it?',
+  looks: 'Does it look right everywhere?', safe: 'Is it safe and private?', found: 'Can it be found and installed?', code: 'Is the code healthy?',
+};
+
+// quick: part of the quick test. permission: only runs when the user confirms they may test the target.
+const METHODS = {
+  web: [
+    { id: 'functional', group: 'works', quick: true, name: 'Pages and scripts', about: 'Every page opens, with no script errors, broken images or missing files' },
+    { id: 'links', group: 'works', quick: true, name: 'Links', about: 'Every link leads somewhere' },
+    { id: 'content', group: 'works', quick: true, name: 'Text and content', about: 'No placeholder text, "undefined", broken characters or empty pages' },
+    { id: 'clicking', group: 'works', name: 'Clicking every control', about: 'Buttons, menus, tabs and fields react without errors. Nothing is submitted or changed' },
+    { id: 'forms', group: 'works', quick: true, name: 'Forms', about: 'Forms refuse empty and wrong input before it is sent' },
+    { id: 'journeys', group: 'works', name: 'User journeys', about: 'Your own steps from start to end, such as log in and check out, with a video' },
+    { id: 'api', group: 'works', quick: true, name: 'API', about: 'Background calls work, answer quickly and match their description' },
+    { id: 'errors', group: 'works', quick: true, name: 'Error handling', about: 'Wrong addresses give a proper error page that reveals nothing technical' },
+    { id: 'monkey', group: 'works', name: 'Random use', about: 'Random clicks, keys and scrolling do not break the page' },
+    { id: 'speed', group: 'fast', quick: true, name: 'Speed', about: 'Core Web Vitals, page weight, compression and image sizes' },
+    { id: 'network', group: 'fast', name: 'Slow phone and connection', about: 'The start page is usable on a mid-range phone with a poor connection' },
+    { id: 'load', group: 'fast', permission: true, name: 'Load', about: 'Many visitors at the same time' },
+    { id: 'stress', group: 'fast', permission: true, name: 'Stress and spikes', about: 'Raises the number of visitors to find the limit, then checks recovery' },
+    { id: 'memory', group: 'fast', name: 'Memory and long use', about: 'Memory does not keep growing while the page is used' },
+    { id: 'recovery', group: 'fast', name: 'Recovery from failures', about: 'The page survives when its server, an outside service or the connection fails' },
+    { id: 'accessibility', group: 'everyone', quick: true, name: 'Accessibility', about: 'Automatic WCAG 2.2 A and AA checks' },
+    { id: 'keyboard', group: 'everyone', name: 'Keyboard only', about: 'Everything can be reached and seen without a mouse' },
+    { id: 'zoom', group: 'everyone', name: 'Zoom and text spacing', about: 'Nothing is cut off at 400% zoom or with wider text' },
+    { id: 'languages', group: 'everyone', name: 'Languages and regions', about: 'Longer translations fit, right-to-left works, other time zones cause no errors' },
+    { id: 'phones', group: 'looks', quick: true, name: 'Phones and tablets', about: 'Layout, tap targets and text size on several screens, upright and sideways' },
+    { id: 'browsers', group: 'looks', name: 'Other browsers', about: 'Firefox and the Safari engine show the same page without errors' },
+    { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems, and pages that look different' },
+    { id: 'security', group: 'safe', quick: true, name: 'Security settings', about: 'Certificate, security headers, cookies, leaked keys and libraries with known holes' },
+    { id: 'scan', group: 'safe', permission: true, name: 'Security scan', about: 'Private files, unusual input, unsafe redirects and cross-site access' },
+    { id: 'privacy', group: 'safe', quick: true, name: 'Privacy', about: 'Trackers and cookies used before the visitor agrees, and a privacy policy' },
+    { id: 'seo', group: 'found', quick: true, name: 'Search engines', about: 'Titles, descriptions, sitemap, robots file, structured data and sharing previews' },
+    { id: 'pwa', group: 'found', name: 'Installable web app', about: 'App manifest, icons and offline start, if the site offers them' },
+  ],
+  // phone: runs on a connected Android phone or emulator. Everything else reads the app file.
+  android: [
+    { id: 'package', group: 'works', quick: true, name: 'App file', about: 'Complete, signed, and every declared part exists, so it installs and starts' },
+    { id: 'compatibility', group: 'works', quick: true, name: 'New Android versions', about: 'Rules of Android 9 to 16 that make older code crash or stop working' },
+    { id: 'start', group: 'works', phone: true, name: 'Install and start', about: 'Installs, starts and stays open without a crash or a freeze' },
+    { id: 'clicking', group: 'works', phone: true, name: 'Every screen', about: 'Opens each screen it can find, taps every safe control and takes screenshots' },
+    { id: 'forms', group: 'works', phone: true, name: 'Unusual input', about: 'Fields survive empty, very long, too large and odd input without a crash' },
+    { id: 'journeys', group: 'works', phone: true, name: 'User journeys', about: 'Your own steps from start to end, such as log in and check out' },
+    { id: 'monkey', group: 'works', phone: true, name: 'Random use', about: 'Hundreds of random taps, swipes and keys do not crash the app' },
+    { id: 'interruptions', group: 'works', phone: true, name: 'Interruptions', about: 'Turning the phone, leaving and coming back, low memory and refused permissions' },
+    { id: 'applinks', group: 'works', name: 'Web links into the app', about: 'The website confirms the app, so that its links open the app' },
+    { id: 'speed', group: 'fast', phone: true, name: 'Speed', about: 'Start time, and how smoothly the screens move' },
+    { id: 'offline', group: 'fast', phone: true, name: 'Weak or no connection', about: 'The app starts and says something useful without internet. On an emulator also with a slow connection' },
+    { id: 'memory', group: 'fast', phone: true, name: 'Memory and long use', about: 'Memory does not keep growing while the app is used' },
+    { id: 'size', group: 'fast', quick: true, name: 'App size', about: 'Download size, double files, large pictures and debug information' },
+    { id: 'accessibility', group: 'everyone', quick: true, name: 'Accessibility', about: 'Names for buttons and fields, size of buttons and text. More is checked on a phone' },
+    { id: 'textsize', group: 'everyone', phone: true, name: 'Large text and dark theme', about: 'The app survives the largest text size and the dark theme' },
+    { id: 'languages', group: 'everyone', quick: true, name: 'Languages', about: 'Missing translations, wrong placeholders, fixed texts and right-to-left' },
+    { id: 'screens', group: 'looks', quick: true, name: 'Screen sizes', about: 'Tablets, foldables, turning, sharp pictures and dark theme' },
+    { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems compared with the last test of this app' },
+    { id: 'security', group: 'safe', quick: true, name: 'Security', about: 'Debugging, open parts, connections, encryption, web views and native code' },
+    { id: 'secrets', group: 'safe', quick: true, name: 'Secrets', about: 'Passwords, keys and private files inside the app' },
+    { id: 'privacy', group: 'safe', quick: true, name: 'Privacy', about: 'Personal data the app can reach, trackers and the privacy policy' },
+    { id: 'libraries', group: 'safe', quick: true, name: 'Outside libraries', about: 'Libraries with known security holes' },
+    { id: 'store', group: 'found', quick: true, name: 'Google Play rules', about: 'Everything the store refuses that can be seen in the file' },
+  ],
+  // mac: Apple allows running iPhone apps only on a Mac or an iPhone. The report lists these tests as not done.
+  ios: [
+    { id: 'package', group: 'works', quick: true, name: 'App file', about: 'Complete, signed for real iPhones, and not expired' },
+    { id: 'start', group: 'works', mac: true, name: 'Install and start', about: 'Installs, starts and stays open without a crash' },
+    { id: 'clicking', group: 'works', mac: true, name: 'Every screen', about: 'Opens each screen and taps every control' },
+    { id: 'speed', group: 'fast', mac: true, name: 'Speed and memory', about: 'Start time, smooth movement and memory use' },
+    { id: 'size', group: 'fast', quick: true, name: 'App size', about: 'Download size, double files and large pictures' },
+    { id: 'accessibility', group: 'everyone', mac: true, name: 'Accessibility', about: 'Names for buttons and fields, large text and VoiceOver' },
+    { id: 'languages', group: 'everyone', quick: true, name: 'Languages', about: 'Missing translations and wrong placeholders' },
+    { id: 'screens', group: 'looks', quick: true, name: 'Screen sizes', about: 'iPad, turning, split screen and dark theme' },
+    { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems compared with the last test of this app' },
+    { id: 'security', group: 'safe', quick: true, name: 'Security', about: 'Debugging, connections, encryption and protection of the program' },
+    { id: 'secrets', group: 'safe', quick: true, name: 'Secrets', about: 'Passwords, keys and private files inside the app' },
+    { id: 'privacy', group: 'safe', quick: true, name: 'Privacy', about: 'Personal data the app can reach, reasons for permissions and trackers' },
+    { id: 'libraries', group: 'safe', quick: true, name: 'Outside libraries', about: 'JavaScript libraries with known security holes' },
+    { id: 'store', group: 'found', quick: true, name: 'App Store rules', about: 'Everything Apple refuses that can be seen in the file' },
+  ],
+  code: [
+    { id: 'owntests', group: 'code', permission: true, name: 'The project\'s own tests', about: 'Runs the unit and integration tests that the developers wrote' },
+    { id: 'syntax', group: 'code', quick: true, name: 'Broken files', about: 'Program and settings files that cannot be read' },
+    { id: 'dependencies', group: 'safe', quick: true, name: 'Outside libraries', about: 'Libraries with known security holes, for Node.js projects' },
+    { id: 'secrets', group: 'safe', quick: true, name: 'Secrets', about: 'Passwords, keys and private files that lie in the project' },
+    { id: 'upkeep', group: 'code', quick: true, name: 'Care of the project', about: 'Tests, instructions, automatic checks and forgotten notes' },
+    { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems compared with the last test' },
+  ],
+};
+
+/**
+ * Decides which methods run. Returns Map(id -> { on, note }).
+ * choice: { only: [ids], skip: [ids], quick, authorized, phone }
+ */
+function choose(kind, { only, skip = [], quick, authorized, phone } = {}) {
+  const known = METHODS[kind].map((m) => m.id);
+  const wrong = [...(only || []), ...skip].filter((id) => !known.includes(id));
+  if (wrong.length) throw new Error(`Unknown test method: ${wrong.join(', ')}. Choose from: ${known.join(', ')}`);
+  return new Map(METHODS[kind].map((m) => {
+    if (only ? !only.includes(m.id) : skip.includes(m.id)) return [m.id, { on: false, note: 'Not chosen' }];
+    if (m.permission && !authorized) return [m.id, { on: false, note: kind === 'code' ? 'Needs your permission, because it runs programs from the project' : 'Needs your confirmation that you may test this site' }];
+    if (m.mac) return [m.id, { on: false, note: 'Needs a Mac with Xcode or an iPhone. Not part of this version' }];
+    if (m.phone && !phone) return [m.id, { on: false, note: 'Needs a connected Android phone or emulator' }];
+    if (quick && !only && !m.quick && !m.phone) return [m.id, { on: false, note: 'Not part of the quick test' }];
+    return [m.id, { on: true, note: '' }];
+  }));
+}
+
+module.exports = { GROUPS, METHODS, choose };

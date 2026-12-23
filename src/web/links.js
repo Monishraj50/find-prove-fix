@@ -1,0 +1,33 @@
+// Checks every link found on the pages, without following the ones that could change something.
+const { NEEDS_ACCESS } = require('./crawl');
+const { isRiskyAddress } = require('./safety');
+const { issue, pool } = require('../util');
+const LIMIT = 1000;
+
+async function statusOf(ctx, url) {
+  const ask = async (method, headers) => { try { return (await ctx.request.fetch(url, { method, headers, timeout: 15000, maxRedirects: 10 })).status(); } catch { return null; } };
+  const head = await ask('HEAD');
+  // Many servers answer HEAD wrongly. The second request asks for one byte only, in case it is a large file.
+  return head !== null && (head < 400 || NEEDS_ACCESS.has(head)) ? head : ask('GET', { range: 'bytes=0-0' });
+}
+
+/** Returns { checked, issues: Map(page address -> issues) }. */
+async function checkLinks(ctx, { links, status, site }, log) {
+  const all = [...links.keys()].filter((u) => !isRiskyAddress(u)).slice(0, LIMIT), out = new Map();
+  let done = 0;
+  await pool(all, 8, async (url) => {
+    let s = status.get(url), bad = '';
+    if (s === undefined) try { new URL(url); s = await statusOf(ctx, url.split('#')[0]); } catch { bad = 'The address is written incorrectly'; }
+    if (++done % 10 === 0) log(`Checking links`, done, all.length);
+    if (!bad && s !== null && (s < 400 || s === 416 || NEEDS_ACCESS.has(s))) return;
+    if (s >= 500 && status.has(url)) return; // the page itself is already reported
+    const own = site.has(url), { text, from } = links.get(url);
+    const title = bad ? 'Link address is not valid' : s === null ? 'Link does not answer' : s === 404 || s === 410 ? 'Broken link' : 'Link leads to an error';
+    for (const page of from) {
+      if (!out.has(page)) out.set(page, []);
+      out.get(page).push(issue('links', own || bad ? 'major' : 'minor', title, `${text ? `"${text}" → ` : ''}${url} (${bad || (s === null ? 'no answer' : `HTTP ${s}`)})`, 'Correct the address or remove the link.'));
+    }
+  });
+  return { checked: all.length, issues: out, skipped: links.size - all.length };
+}
+module.exports = { checkLinks };

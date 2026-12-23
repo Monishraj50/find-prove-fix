@@ -1,0 +1,97 @@
+// The report: complete, safe to open, and correct when two runs are compared.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { PNG } = require('pngjs');
+const { tmp } = require('./helpers');
+const { GROUPS, METHODS } = require('../src/methods');
+const { summarize } = require('../src/scoring');
+const { compareWithPrevious } = require('../src/compare');
+const { renderHtml } = require('../src/report');
+const { repeats } = require('../src/web/browser');
+const { runAppTest } = require('../src/apps');
+const { runCodeTest } = require('../src/code');
+
+const EVIL = '<img src=x onerror=alert(1)>"\'&';
+/** A report with everything in it that a website test can give. */
+function full(extra = {}) {
+  const url = 'https://shop.example/', issues = METHODS.web.flatMap((m, i) => ({ method: m.id, severity: ['critical', 'major', 'minor', 'info'][i % 4], title: `Problem ${i} ${EVIL}`, detail: `Detail ${EVIL}`, fix: `Fix ${EVIL}`, site: i % 5 === 0 }));
+  const pages = [{ url, title: `Home ${EVIL}`, status: 200, issues, screenshots: { desktop: 'screenshots/a.png', mobile: 'screenshots/b.png' }, metrics: { lcp: 1200, bytes: 250000, requests: 12 }, actions: [{ label: EVIL, result: 'works' }] }, { url: `${url}about?x=${EVIL}`, title: '', status: 404, issues: [], screenshots: {}, metrics: {} }];
+  const methods = METHODS.web.map((m) => ({ ...m, ran: m.id !== 'pwa', note: m.id === 'pwa' ? 'Not chosen' : EVIL }));
+  const step = { step: `click ${EVIL}`, ms: 40, ok: true };
+  return {
+    kind: 'web', target: `https://shop.example/${EVIL}`, runId: 'r1', startedAt: '2026-12-23T10:00:00.000Z', durationMs: 61000, finalUrl: url, devices: ['Desktop'], browsers: ['Chrome', 'Firefox'], pagesTested: 2, linksChecked: 1, seed: 7, groups: GROUPS, opened: true, methods, pages,
+    flows: [{ name: EVIL, passed: false, steps: [step, { ...step, ok: false }], failedAt: 'click', error: EVIL, screenshot: 'screenshots/c.png', video: 'screenshots/c.webm' }], login: { passed: true, steps: [step] },
+    load: { users: 10, seconds: 5, requests: 1000, perSecond: 200, p50: 20, p95: 40, errors: 0 }, stress: { limit: 40, broke: true, peak: 80, recovered: true, steps: [5, 10, 20, 40].map((users) => ({ users, p50: users, p95: users * 9, perSecond: 100, failed: 0 })) },
+    manual: [{ name: 'Colors', how: EVIL }], history: [{ startedAt: '2026-12-20T10:00:00.000Z', score: 40, grade: 'D' }, { startedAt: '2026-12-21T10:00:00.000Z', score: 50, grade: 'D' }],
+    comparison: { previousRun: '2026-12-21T10:00:00.000Z', previousScore: 50, added: [{ severity: 'major', title: EVIL, page: url }], fixed: [], visual: [{ url, screen: 'desktop', percent: 3.2, diff: 'screenshots/d.png', now: 'screenshots/a.png' }] }, ...summarize(pages, methods), ...extra,
+  };
+}
+const body = (html) => html.slice(html.indexOf('<body>'), html.indexOf('<script>'));
+const sound = (html, name) => {
+  assert.doesNotMatch(body(html).replace(/&#\d+;/g, '').replace(/No placeholder text, undefined/g, ''), /undefined|\bNaN\b|\[object |\bnull\b/, name);
+  assert.doesNotMatch(body(html), /<img src=x/, `${name}: text from the target became part of the page`);
+  assert.doesNotMatch(body(html), /(?:src|href|poster)="(?:https?:)?\/\//, `${name}: loads something from outside`);
+};
+
+test('the report shows every part, and text from a website cannot do anything in it', () => {
+  const html = renderHtml(full());
+  sound(html, 'web');
+  for (const id of ['fix', 'journeys', 'load', 'changes', 'pages', 'byhand', 'tests']) assert.match(html, new RegExp(`<section class="band" id="${id}"`));
+  // The dashboard shows the report inside its own page, so no name may be used twice.
+  const names = [...(fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8') + body(html)).matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names.filter((n, k) => names.indexOf(n) !== k), []);
+  for (const m of METHODS.web) assert.ok(html.includes(m.about.replace(/"/g, '&#34;').replace(/'/g, '&#39;')), m.name);
+  for (const id of [...body(html).matchAll(/href="#([\w-]+)"/g)].map((m) => m[1])) assert.ok(html.includes(`id="${id}"`), `link to #${id} leads nowhere`);
+  const links = [...body(html).matchAll(/id="([\w-]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(links).size, links.length, 'an id is used twice');
+});
+test('a report without any problem and one of a dead site read well too', () => {
+  const clean = full({ flows: undefined, login: undefined, load: undefined, stress: undefined, comparison: null, history: [] });
+  clean.pages.forEach((p) => { p.issues = []; });
+  Object.assign(clean, summarize(clean.pages, clean.methods));
+  const html = renderHtml(clean);
+  sound(html, 'clean');
+  assert.match(html, /No problems found/); assert.match(html, /Nothing to fix/);
+  assert.match(renderHtml({ ...full(), opened: false, score: 0, grade: 'F' }), /The site could not be opened/);
+});
+test('reports of apps and of source code are complete too', async () => {
+  const dir = tmp(), apps = path.join(__dirname, 'apps');
+  try {
+    for (const file of ['bad.apk', 'good.aab']) {
+      const { report, outDir } = await runAppTest(path.join(apps, file), { outDir: path.join(dir, file) }), html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+      sound(html, file); assert.match(html, /About the app/); assert.ok(html.includes(report.app.Identifier));
+    }
+    const { outDir } = await runCodeTest(path.join(__dirname, '..', 'demo-site'), { outDir: path.join(dir, 'code'), skip: ['dependencies'] });
+    sound(fs.readFileSync(path.join(outDir, 'index.html'), 'utf8'), 'code');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+const picture = (width, height, draw) => { const p = new PNG({ width, height }); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) p.data.set([...draw(x, y), 255], (y * width + x) * 4); return PNG.sync.write(p); };
+const stripes = (x, y) => (x < 20 && y < 30 ? [200, 0, 0] : y % 9 ? [255, 255, 255] : [0, 90, 200]);
+
+test('pictures are compared fairly, also when one is a pixel taller', () => {
+  const dir = tmp(), run = (name, startedAt, desktop, mobile, titles) => {
+    const out = path.join(dir, name), pages = [{ url: 'https://a.example/', screenshots: { desktop: 'd.png', mobile: 'm.png' }, issues: titles.map((title) => ({ method: 'content', severity: 'major', title })) }];
+    fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'd.png'), desktop); fs.writeFileSync(path.join(out, 'm.png'), mobile);
+    const report = { kind: 'web', target: 'https://a.example', startedAt, score: 50, grade: 'C', methods: METHODS.web.map((m) => ({ id: m.id, ran: true })), pages };
+    fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report));
+    return [report, out];
+  };
+  try {
+    run('one', '2026-12-01T00:00:00.000Z', picture(100, 99, stripes), picture(60, 100, stripes), ['Old', 'Same']);
+    const { comparison, history } = compareWithPrevious(...run('two', '2026-12-02T00:00:00.000Z', picture(100, 100, stripes), picture(60, 100, (x, y) => (y > 49 ? [0, 0, 0] : stripes(x, y))), ['Same', 'New']));
+    assert.deepEqual(comparison.added.map((i) => i.title), ['New']); assert.deepEqual(comparison.fixed.map((i) => i.title), ['Old']);
+    assert.equal(comparison.visual.find((v) => v.screen === 'desktop')?.percent ?? 0, comparison.visual.find((v) => v.screen === 'desktop') ? 1 : 0);
+    const mobile = comparison.visual.find((v) => v.screen === 'mobile');
+    assert.ok(mobile.percent > 40 && mobile.percent < 55, `${mobile.percent}`);
+    assert.equal(history.length, 1);
+    // Only earlier runs count, whatever order the folders have.
+    assert.equal(compareWithPrevious(JSON.parse(fs.readFileSync(path.join(dir, 'one', 'report.json'))), path.join(dir, 'one')).comparison, null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('a picture in which the browser repeated one corner is noticed', () => {
+  assert.equal(repeats(picture(80, 60, (x, y) => stripes(x % 40, y % 30))), true);
+  assert.equal(repeats(picture(80, 60, stripes)), false);
+});

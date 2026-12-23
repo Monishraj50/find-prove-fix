@@ -1,0 +1,112 @@
+// The command line and the dashboard's server, used from outside like a person or a script would.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+const { good, serve, wait, tmp } = require('./helpers');
+const ROOT = path.join(__dirname, '..'), APPS = path.join(__dirname, 'apps');
+const reports = tmp();
+test.after(() => fs.rmSync(reports, { recursive: true, force: true }));
+
+const cli = (...args) => new Promise((done) => {
+  const p = spawn(process.execPath, ['cli.js', ...args], { cwd: ROOT, env: { ...process.env, QA_REPORTS: reports } });
+  let out = '';
+  p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
+  p.on('close', (code) => done({ code, out }));
+});
+
+test('command line: wrong input gets a clear answer and code 1', async () => {
+  const cases = [
+    [[], /Usage/], [['nope'], /"nope" is not a web address/], [['http://localhost:1', '--screens', 'fridge'], /Unknown screen: fridge/], [['http://localhost:1', '--browsers', 'ie'], /Unknown browser: ie/],
+    [['missing.apk'], /File not found: missing\.apk/], [['./missing'], /Folder not found/], [['a.example', '--only', 'dance'], /Unknown test method: dance/], [['a.example', '--fly'], /Unknown option '--fly'[\s\S]*--help/],
+    [['a.example', '--pages', '0'], /Pages must be a number/], [['a.example', 'b.example'], /one target/], [['a.example', '--journeys', 'none.txt'], /--journeys cannot be read/], [['a.example', '--fail-on', 'all'], /--fail-on must be/],
+  ];
+  const all = await Promise.all(cases.map(([args]) => cli(...args)));
+  all.forEach(({ code, out }, i) => { assert.equal(code, 1, cases[i][0].join(' ')); assert.match(out, cases[i][1]); assert.doesNotMatch(out, /\n\s+at /, 'shows a program error'); });
+});
+test('command line: exit codes, choice of tests and output folder', async () => {
+  const out = path.join(reports, 'mine');
+  const [bad, never, fine, list] = await Promise.all([cli(path.join(APPS, 'bad.apk'), '--out', out), cli(path.join(APPS, 'bad.apk'), '--fail-on', 'never', '--only', 'store'), cli(path.join(APPS, 'good.apk'), '--fail-on', 'minor'), cli('--list')]);
+  assert.equal(bad.code, 2); assert.match(bad.out, /grade F/); assert.match(bad.out, /critical/); assert.ok(fs.existsSync(path.join(out, 'index.html')) && fs.existsSync(path.join(out, 'junit.xml')));
+  assert.equal(never.code, 0); assert.match(never.out, /Not run: App file/);
+  assert.equal(fine.code, 0, fine.out); assert.match(fine.out, /grade A, 100/);
+  assert.equal(list.code, 0); assert.match(list.out, /iPhone app[\s\S]*Source code/);
+  // QA_REPORTS decides where reports go: "mine" and one folder for each of the other two.
+  assert.equal(fs.readdirSync(reports).filter((d) => fs.existsSync(path.join(reports, d, 'report.json'))).length, 3);
+});
+
+/** Starts the dashboard on its own port and with its own folder of reports. */
+async function dashboard(use) {
+  const port = 3900 + Math.floor(Math.random() * 90), dir = tmp(), base = `http://localhost:${port}`;
+  const program = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: port, QA_REPORTS: dir, ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: path.join(dir, '..', path.basename(dir) + '-phone') } });
+  const get = async (p, o) => { const r = await fetch(base + p, o); return { status: r.status, type: r.headers.get('content-type'), text: await r.text(), get json() { return JSON.parse(this.text); } }; };
+  const post = (p, b) => get(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  const events = async (id) => (await get(`/api/tests/${id}/events`)).text.trim().split('\n\n').map((e) => JSON.parse(e.slice(e.indexOf('data: ') + 6)));
+  try {
+    for (let i = 0; i < 60 && !(await fetch(base).catch(() => 0)); i++) await wait(100);
+    await use({ port, dir, get, post, events, send: async (file, name = path.basename(file)) => get(`/api/files?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fs.readFileSync(file) }) });
+  } finally { program.kill('SIGTERM'); await new Promise((r) => { program.on('close', r); setTimeout(r, 3000); }); fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('dashboard: wrong input is refused before anything starts', () => dashboard(async ({ get, post, send, dir }) => {
+  const web = { kind: 'web', target: 'http://localhost:1' };
+  const cases = [[{}, /address/], [{ target: 'nope' }, /not a web address/], [{ target: 'file:///etc/passwd' }, /not a web address/], [{ kind: 'x', target: 'y' }, /Choose/], [{ ...web, browsers: ['ie'] }, /browser: ie/], [{ ...web, devices: ['fridge'] }, /screen: fridge/], [{ ...web, flows: 'dance' }, /line 1/],
+    [{ ...web, api: 'dance' }, /API line 1/], [{ ...web, only: 'links' }, /only/], [{ ...web, only: ['dance'] }, /dance/], [{ ...web, maxPages: '20; rm' }, /maxPages/], [{ ...web, maxPages: 9999 }, /Pages/], [{ kind: 'code', target: '/no/such/folder' }, /Folder not found/], [{ kind: 'app', target: '../../etc/passwd' }, /no longer here/]];
+  for (const [body, text] of cases) { const r = await post('/api/tests', body); assert.equal(r.status, 400, JSON.stringify(body)); assert.match(r.json.error, text); }
+  assert.equal((await send(__filename, 'notes.txt')).status, 400);
+  const fake = (await send(__filename, 'fake.apk')).json.id, odd = await post('/api/tests', { kind: 'app', target: fake });
+  assert.equal(odd.status, 400); assert.match(odd.json.error, /not .*(app|APK|ZIP)/i);
+  assert.equal((await get('/api/tests/none/events')).status, 404); assert.equal((await post('/api/tests/none/stop', {})).status, 404);
+  assert.deepEqual((await get('/api/reports')).json, []); assert.deepEqual(fs.readdirSync(dir), []);
+}));
+test('dashboard: other websites and other computers cannot use it', () => dashboard(async ({ port, dir, get }) => {
+  const raw = (method, p, headers) => new Promise((done) => { const q = http.request({ port, host: '127.0.0.1', path: p, method, headers }, (r) => { r.resume(); r.on('end', () => done(r)); }); q.end(method === 'POST' ? '{"kind":"web","target":"http://localhost:1"}' : undefined); });
+  const here = { host: `localhost:${port}` }, json = { 'content-type': 'application/json' };
+  assert.equal((await raw('GET', '/api/reports', { host: 'evil.example' })).statusCode, 403);
+  assert.equal((await raw('POST', '/api/tests', { ...here, ...json, origin: 'https://evil.example' })).statusCode, 403);
+  assert.equal((await raw('POST', '/api/tests', { ...here, ...json, origin: 'null' })).statusCode, 403);
+  assert.equal((await raw('GET', '/api/reports', { ...here, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' })).statusCode, 403);
+  assert.equal((await raw('POST', '/api/tests', { ...here, 'content-type': 'text/plain' })).statusCode, 400);
+  fs.writeFileSync(path.join(dir, '..', 'qa-secret.txt'), 'secret');
+  for (const p of ['/reports/../qa-secret.txt', '/reports/..%2fqa-secret.txt', '/api/reports/..%2f..', '/api/reports/%2e%2e/zip']) assert.ok([403, 404].includes((await raw('GET', p, here)).statusCode), p);
+  fs.rmSync(path.join(dir, '..', 'qa-secret.txt'));
+  const page = await raw('GET', '/', here);
+  assert.match(page.headers['content-security-policy'], /default-src 'none'.*frame-ancestors 'none'/); assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  const lost = await get('/nothing-here', { headers: { accept: 'text/html,*/*' } }); assert.equal(lost.status, 404); assert.match(lost.text, /This page does not exist.*href="\/"/s);
+  assert.equal((await get('/')).status, 200);
+}));
+test('dashboard: runs tests one after the other, shows progress, stops them and keeps reports', () => dashboard(async ({ dir, get, post, send, events }) => {
+  const site = await serve({ '/': good('<p>Hello</p><a href="/slow">Slow</a>'), '/slow': { ...good(), delay: 1500 } });
+  try {
+    const settings = { kind: 'web', target: site.url, only: ['functional', 'links', 'content'], devices: ['desktop'], browsers: [], maxPages: 2 };
+    const app = (await send(path.join(APPS, 'bad.apk'))).json.id;
+    const first = (await post('/api/tests', settings)).json.id, second = (await post('/api/tests', { kind: 'app', target: app })).json.id, third = (await post('/api/tests', settings)).json.id;
+    assert.deepEqual((await get('/api/tests')).json.map((j) => j.status), ['running', 'waiting', 'waiting']);
+    assert.equal((await post(`/api/tests/${third}/stop`, {})).status, 200);
+    assert.equal((await events(third)).at(-1).phase, 'stopped');
+    const seen = await events(first), app2 = await events(second);
+    assert.equal(seen.at(-1).phase, 'done', JSON.stringify(seen.at(-1)));
+    assert.ok(seen.length > 3 && seen.every((e, i) => !i || !e.percent || e.percent >= (seen[i - 1].percent || 0)), 'the progress goes back');
+    assert.match(app2[0].message, /Waiting/); assert.equal(app2.at(-1).phase, 'done');
+    const list = (await get('/api/reports')).json;
+    assert.deepEqual(list.map((r) => [r.kind, r.target]), [['android', 'bad.apk'], ['web', site.url]]);
+    assert.equal((await get(`/reports/${first}/index.html`)).status, 200);
+    assert.equal((await get(`/api/reports/${first}`)).json.kind, 'web');
+    assert.match((await get(`/api/reports/${second}/csv`)).text, /critical/);
+    assert.match((await get(`/api/reports/${second}/zip`)).text, /^PK/);
+    const pdf = await get(`/api/reports/${second}/pdf`);
+    assert.equal(pdf.status, 200); assert.match(pdf.text, /^%PDF/);
+
+    // A running test stops within a moment, and leaves nothing behind.
+    const long = (await post('/api/tests', { ...settings, only: undefined })).json.id;
+    await wait(1500);
+    const t = Date.now();
+    await post(`/api/tests/${long}/stop`, {});
+    assert.equal((await events(long)).at(-1).phase, 'stopped'); assert.ok(Date.now() - t < 3000);
+    assert.equal(fs.existsSync(path.join(dir, long)), false);
+    assert.equal((await get(`/api/reports/${first}`, { method: 'DELETE' })).status, 200);
+    assert.deepEqual((await get('/api/reports')).json.map((r) => r.id), [second]);
+  } finally { await site.close(); }
+}));

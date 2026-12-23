@@ -1,0 +1,1 @@
+<resources><string name="app_name">Good demo</string><string name="hello">Hello %1$s, you have %2$d messages</string><string name="login">Log in</string><string name="cart">Open the cart</string><string name="email">Email address</string><string name="policy" translatable="false">https://good.example/privacy</string><color name="back">#ffffff</color></resources>

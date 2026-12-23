@@ -1,40 +1,77 @@
 #!/usr/bin/env node
-// Usage: node cli.js <url | app.apk> [--pages 20] [--devices desktop,tablet,mobile] [--no-explore]
-//        [--browsers firefox,webkit] [--flows journeys.txt] [--authorized]
-// --authorized adds the load test and security scan: use it only on sites you may test.
-const { runTest } = require('./src/runner');
-const { runApkTest } = require('./src/apk');
+// The same tests without the dashboard, for the command line and for automatic checks.
+const fs = require('fs');
 const path = require('path');
+const { parseArgs } = require('util');
+const { GROUPS, METHODS } = require('./src/methods');
+const { TESTS, kindOf, withHome } = require('./src/run');
+const { firstLine } = require('./src/util');
 
-const args = process.argv.slice(2);
-const url = args.find((a) => /^https?:\/\//.test(a));
-const apk = args.find((a) => /\.apk$/i.test(a) && !/^https?:/.test(a));
-if (!url && !apk) {
-  console.log('Usage: node cli.js <url | app.apk> [--pages 20] [--devices desktop,tablet,mobile] [--no-explore]');
-  process.exit(1);
-}
-const opt = (name, def) => {
-  const i = args.indexOf('--' + name);
-  return i >= 0 ? args[i + 1] : def;
-};
+const HELP = `Usage: node cli.js <website, app file or project folder> [settings]
 
-const onProgress = (p) => console.log(`[${p.phase}] ${p.message}`);
-(apk ? runApkTest(apk, { onProgress }) : runTest(url, {
-  maxPages: parseInt(opt('pages', '20'), 10),
-  devices: opt('devices', 'desktop,tablet,mobile').split(','),
-  explore: !args.includes('--no-explore'),
-  authorized: args.includes('--authorized'),
-  browsers: opt('browsers', '').split(',').filter(Boolean),
-  flows: opt('flows') && require('fs').readFileSync(opt('flows'), 'utf8'),
-  onProgress,
-}))
-  .then(({ report, outDir }) => {
-    console.log(`\nScore: ${report.score}/100 (grade ${report.grade})`);
-    console.log(`Critical ${report.totals.critical} · Major ${report.totals.major} · Minor ${report.totals.minor}`);
-    console.log(`Report: ${path.join(outDir, 'index.html')}`);
-    process.exit(report.totals.critical > 0 ? 2 : 0); // non-zero exit lets CI fail the build
-  })
-  .catch((e) => {
-    console.error('Test run failed:', e.message);
-    process.exit(1);
-  });
+  node cli.js https://example.com
+  node cli.js my-app.apk --phone
+  node cli.js ./my-project
+
+What to test
+  --quick                 only the fast tests
+  --only a,b   --skip a,b choose tests by name. --list shows all names
+  --authorized            I may test this target. Adds load, stress and the security scan for a
+                          website, and the project's own tests for source code
+Website
+  --pages 20              at most this many pages
+  --screens a,b           desktop, tablet, mobile, small, sideways
+  --browsers a,b          firefox, webkit (the engine of Safari)
+  --login file            steps to log in first
+  --journeys file         your own user journeys, in plain English (also for apps on a phone)
+  --api file              your own API tests, such as: GET /api/products -> 200 has price
+  --openapi address       the description of the API, if it is not found by itself
+  --users 10 --seconds 5  size of the load test     --max-users 80  end of the stress test
+App
+  --phone[=serial]        also test on the connected Android phone or emulator
+  --replace               the app is already on the phone: remove it and its data first
+Result
+  --out folder            where to save the report  --pdf  also as PDF
+  --fail-on major         end with code 2 from this level on: critical (normal), major, minor, never
+  --seed 7                repeat the random tests of an earlier run
+
+Ends with 0 when all is well, 2 when problems were found, 1 when the test could not run.`;
+
+const text = { type: 'string' }, yes = { type: 'boolean' };
+const OPTIONS = { quick: yes, only: text, skip: text, authorized: yes, pages: text, screens: text, browsers: text, login: text, journeys: text, api: text, openapi: text, users: text, seconds: text, 'max-users': text, phone: text, replace: yes, out: text, pdf: yes, 'fail-on': text, seed: text, list: yes, help: { ...yes, short: 'h' } };
+const LEVELS = ['critical', 'major', 'minor'];
+const stop = (message) => { console.error(message); process.exit(1); };
+
+(async () => {
+  // "--phone" alone means the only connected phone.
+  const { values: v, positionals } = parseArgs({ args: process.argv.slice(2).map((a) => (a === '--phone' ? '--phone=true' : a)), options: OPTIONS, allowPositionals: true });
+  if (v.list) { for (const [kind, name] of [['web', 'Website'], ['android', 'Android app'], ['ios', 'iPhone app'], ['code', 'Source code']]) console.log(`${name}\n${METHODS[kind].map((m) => `  ${m.id.padEnd(15)}${m.name}: ${m.about}`).join('\n')}\n`); return; }
+  if (v.help || !positionals.length) { console.log(HELP); process.exitCode = v.help ? 0 : 1; return; }
+  if (positionals.length > 1) stop(`Only one target at a time. Not understood: ${positionals.slice(1).join(' ')}`);
+  const failOn = v['fail-on'] || 'critical';
+  if (![...LEVELS, 'never'].includes(failOn)) stop(`--fail-on must be one of: ${[...LEVELS, 'never'].join(', ')}`);
+
+  const list = (s) => s?.split(',').map((x) => x.trim()).filter(Boolean);
+  const read = (file, option) => { if (!file) return undefined; try { return fs.readFileSync(withHome(file), 'utf8'); } catch { return stop(`The file for --${option} cannot be read: ${file}`); } };
+  const [target] = positionals, kind = kindOf(target), where = kind === 'web' ? target : withHome(target), stopping = new AbortController();
+  const opts = {
+    quick: v.quick, authorized: v.authorized, only: list(v.only), skip: list(v.skip), maxPages: v.pages, devices: list(v.screens), browsers: list(v.browsers), seed: v.seed, openapi: v.openapi, phone: v.phone, replace: v.replace,
+    login: read(v.login, 'login'), flows: read(v.journeys, 'journeys'), api: read(v.api, 'api'), load: { users: v.users, seconds: v.seconds }, stress: { maxUsers: v['max-users'] }, env: process.env, outDir: v.out && path.resolve(withHome(v.out)), signal: stopping.signal,
+  };
+  await TESTS[kind].check(where, opts);
+
+  // The first Ctrl+C gives a phone its settings back. The second one ends at once.
+  process.on('SIGINT', () => { if (!v.phone || stopping.signal.aborted) process.exit(130); console.error('\nStopping. The phone gets its settings back first'); stopping.abort(); });
+  let shown = '';
+  opts.onProgress = ({ message, percent = 0 }) => { const now = `${String(percent).padStart(3)}%  ${message}`; if (message !== 'Done' && now !== shown) console.log(shown = now); };
+  const { report: r, outDir } = await TESTS[kind].run(where, opts);
+
+  const place = (p) => { const [w] = p.where; return `${p.whole ? '' : `${w.page} `}${w.detail}`.trim().slice(0, 150); };
+  console.log(`\n${r.target}: grade ${r.grade}, ${r.score} of 100 points`);
+  for (const level of LEVELS) { const l = r.problems.filter((p) => p.severity === level); if (l.length) console.log(`\n${l.length} ${level}\n${l.slice(0, 12).map((p) => `  ${p.title}${p.pages > 1 ? ` (${p.pages} pages)` : ''}\n    ${place(p)}`).join('\n')}${l.length > 12 ? `\n  and ${l.length - 12} more in the report` : ''}`); }
+  const off = r.methods.filter((m) => !m.ran);
+  if (off.length) console.log(`\nNot run: ${off.map((m) => m.name).join(', ')}`);
+  if (v.pdf) await require('./src/report').renderPdf(outDir);
+  console.log(`\nReport: ${path.join(outDir, 'index.html')}`);
+  process.exitCode = failOn !== 'never' && LEVELS.slice(0, LEVELS.indexOf(failOn) + 1).some((l) => r.totals[l]) ? 2 : 0;
+})().catch((e) => stop(`The test could not run. ${firstLine(e)}${/^ERR_PARSE_ARGS/.test(e.code || '') ? '\nSee all settings with --help' : ''}`));

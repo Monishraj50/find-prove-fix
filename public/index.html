@@ -1,111 +1,74 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QA Tester</title>
-<style>
-*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f6f7f9;color:#1c2230}
-.wrap{max-width:860px;margin:0 auto;padding:48px 20px}
-h1{margin:0 0 4px;font-size:26px}.mute{color:#667085}
-form{margin-top:24px;background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:20px;display:grid;gap:14px}
-.row{display:flex;gap:10px}input[type=url]{flex:1;padding:12px 14px;font-size:16px;border:1px solid #d0d5dd;border-radius:8px}
-button{padding:12px 20px;font-size:15px;font-weight:600;border:0;border-radius:8px;background:#2554c7;color:#fff;cursor:pointer}button:disabled{opacity:.5}
-.opts{display:flex;flex-wrap:wrap;gap:18px;align-items:center;font-size:14px}.opts input[type=number]{width:70px;padding:6px;border:1px solid #d0d5dd;border-radius:6px}
-#progress{display:none;margin-top:20px;background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:20px}
-.bar{height:8px;background:#e4e7ec;border-radius:4px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;width:0;background:#2554c7;transition:width .3s}
-#log{font:12px/1.6 monospace;color:#667085;max-height:180px;overflow:auto;white-space:pre-wrap}
-[hidden]{display:none!important}input[type=file]{flex:1;padding:10px;border:1px solid #d0d5dd;border-radius:8px}
-.result{display:flex;gap:16px;align-items:center;margin-top:10px}.result .g{font-size:32px;font-weight:700}
-a.btn{display:inline-block;padding:10px 16px;background:#1a7f37;color:#fff;border-radius:8px;text-decoration:none;font-weight:600}
-h2{font-size:16px;margin:36px 0 10px}table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e4e7ec;border-radius:12px;overflow:hidden;font-size:14px}
-th,td{padding:10px 12px;border-bottom:1px solid #e4e7ec;text-align:left}th{font-size:12px;color:#667085}
-.c{color:#c62828;font-weight:600}.m{color:#d9730d;font-weight:600}
-</style>
+<meta name="description" content="Tests websites, apps and source code, and gives a report about it">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23ffd84a' d='M0 0h8v8H0z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
 </head>
-<body><div class="wrap">
-<h1>QA Tester</h1>
-<div class="mute">Test a website or an Android app and get one graded report.</div>
+<body>
+<div class="bar"><b>QA Tester</b><a href="#start">New test</a></div>
+<p id="news" class="unseen" role="status"></p>
 
-<form id="f">
-  <div class="opts" role="radiogroup" aria-label="What to test">
-    <label><input type="radio" name="kind" value="web" checked> Website</label>
-    <label><input type="radio" name="kind" value="apk"> Android app (APK)</label>
-  </div>
-  <div class="row"><input type="url" id="url" aria-label="Website address" placeholder="https://example.com" required><input type="file" id="apk" aria-label="APK file" accept=".apk" hidden><button id="go">Run test</button></div>
-  <div class="mute" id="apknote" hidden>Checks security, permissions, signing, compatibility and leaked keys. The app is inspected, not run.</div>
-  <div class="opts" id="webopts">
-    <label>Max pages <input type="number" id="pages" value="15" min="1" max="100"></label>
-    <label><input type="checkbox" name="dev" value="desktop" checked disabled> Desktop</label>
-    <label><input type="checkbox" name="dev" value="tablet" checked> Tablet</label>
-    <label><input type="checkbox" name="dev" value="mobile" checked> Mobile</label>
-    <label title="Data-changing requests are blocked and risky buttons are skipped"><input type="checkbox" id="explore" checked> Click through buttons (safe mode)</label>
-    <label><input type="checkbox" name="br" value="firefox"> Firefox</label>
-    <label><input type="checkbox" name="br" value="webkit"> Safari engine</label>
-    <label><input type="checkbox" id="auth"> I own or may test this site: add load test and security scan</label>
-    <details style="width:100%"><summary>User journeys (optional)</summary>
-      <p class="mute">One step per line. These steps really run, including form submissions.</p>
-      <textarea id="flows" rows="6" aria-label="User journeys" style="width:100%;font:13px monospace" placeholder="test: Log in&#10;open /login&#10;fill Email with me@example.com&#10;click Log in&#10;expect text Welcome"></textarea>
-    </details>
-  </div>
-</form>
+<main id="start">
+  <section class="band"><form id="form" class="start" novalidate>
+    <h1 tabindex="-1">What should be tested?</h1>
+    <div class="kinds" role="group" aria-label="What should be tested?">
+      <button type="button" data-kind="web" aria-pressed="true">Website</button>
+      <button type="button" data-kind="app" aria-pressed="false">Android or iPhone app</button>
+      <button type="button" data-kind="code" aria-pressed="false">Source code</button>
+    </div>
+    <div>
+      <div class="go">
+        <input data-for="web" id="address" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" aria-label="Address of the website" placeholder="https://example.com">
+        <input data-for="app" id="file" type="file" accept=".apk,.aab,.apks,.xapk,.ipa" aria-label="App file: APK, AAB, APKS, XAPK or IPA" hidden>
+        <input data-for="code" id="folder" type="text" autocapitalize="off" spellcheck="false" aria-label="Folder of the project on this computer" placeholder="~/projects/my-shop" hidden>
+        <button class="main" id="go">Start test</button>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
+    </div>
+    <div data-for="app" id="phone-box" hidden></div>
+    <fieldset class="depth" id="depth"><legend class="unseen">How much should be tested?</legend>
+      <label class="pick"><input type="radio" name="depth" value="full" checked><span><b>Full test</b><small id="full-info"></small></span></label>
+      <label class="pick"><input type="radio" name="depth" value="quick"><span><b>Quick test</b><small id="quick-info"></small></span></label>
+      <label class="pick"><input type="radio" name="depth" value="own"><span><b>Choose tests</b><small id="own-info">Pick each test yourself</small></span></label>
+    </fieldset>
+    <label class="pick" data-for="web"><input type="checkbox" id="allowed"><span><b>This is my website, or I may test it</b><small>Adds three tests that put it under pressure: load, stress and a security scan. Leave this empty for websites of other people.</small></span></label>
+    <label class="pick" data-for="code" hidden><input type="checkbox" id="trusted"><span><b>Also run the project's own tests</b><small>This starts programs from the project. Only do this with code that you trust.</small></span></label>
+    <div id="own" hidden><div class="filters"><button type="button" id="all">Select all</button><button type="button" id="nothing">Select none</button></div><div id="choose"></div></div>
+    <details class="more" data-for="web phone"><summary>More settings</summary><div>
+      <label data-for="web"><span>At most this many pages</span><input id="most-pages" type="number" min="1" max="500" value="20"></label>
+      <div class="field" data-for="web" role="group" aria-label="Screens"><span>Screens</span><div class="checks" id="screens"></div></div>
+      <div class="field" data-for="web" role="group" aria-label="Browsers besides Chrome"><span>Browsers besides Chrome</span><div class="checks" id="browsers"></div></div>
+      <label data-for="web"><span>Login steps</span><textarea id="login" rows="4" spellcheck="false" autocapitalize="off" placeholder="open /login&#10;fill Email with me@example.com&#10;fill Password with my-password&#10;click Log in"></textarea></label>
+      <label data-for="web phone"><span>User journeys</span><textarea id="flows" rows="4" spellcheck="false" autocapitalize="off" placeholder="test: Buy something&#10;open /shop&#10;click Put in cart&#10;expect text In your cart"></textarea></label>
+      <label data-for="web"><span>Your own API tests</span><textarea id="api" rows="4" spellcheck="false" autocapitalize="off" placeholder="GET /api/products -> 200 has price&#10;GET /api/orders -> 401"></textarea></label>
+      <label data-for="web"><span>API description (OpenAPI), if it is not found by itself</span><input id="openapi" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="/openapi.json"></label>
+      <label data-for="web"><span>Load test: visitors at the same time</span><input id="users" type="number" min="1" max="200" value="10"></label>
+      <label data-for="web"><span>Load test: seconds</span><input id="seconds" type="number" min="1" max="3600" value="5"></label>
+      <label data-for="web"><span>Stress test: stop at this many visitors</span><input id="max-users" type="number" min="5" max="200" value="80"></label>
+      <label data-for="web phone"><span>Number of an earlier random test, to repeat it</span><input id="seed" type="number" min="0"></label>
+      <label data-for="phone" class="tick"><input id="replace" type="checkbox"><span>If the app is already on the phone, remove it and its data first</span></label>
+      <details class="small steps-help" data-for="web phone"><summary>Steps you can write</summary><p>One step per line. "test: Name" starts a new journey. Passwords do not appear in the report.</p><ul class="chips"><li>open /page</li><li>fill Email with a@b.com</li><li>choose Blue in Color</li><li>check Terms</li><li>click Log in</li><li>press Enter</li><li>wait 2</li><li>expect text Welcome</li><li>expect no text Error</li><li>expect url /home</li><li>expect title Shop</li></ul></details>
+    </div></details>
+  </form></section>
+  <section class="band" id="earlier" aria-label="Earlier tests" hidden></section>
+  <section class="band" id="covers"></section>
+</main>
 
-<div id="progress">
-  <b id="phase">Starting…</b>
-  <div class="bar"><i id="barfill"></i></div>
-  <div id="log"></div>
-  <div id="result"></div>
-</div>
+<main id="run" class="band" hidden><div class="run">
+  <h1 tabindex="-1" id="run-name"></h1>
+  <p class="now" id="percent" aria-hidden="true">0%</p>
+  <div class="track" id="track" role="progressbar" aria-label="Progress of the test" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+  <p id="now-doing" class="wrap"></p>
+  <p><button type="button" id="stop">Stop the test</button></p>
+  <ol class="log wrap" id="log" tabindex="0" aria-label="Finished steps"></ol>
+</div></main>
 
-<h2>Previous reports</h2>
-<table><thead><tr><th>Tested</th><th>When</th><th>Pages</th><th>Grade</th><th>Issues</th><th></th></tr></thead><tbody id="hist"></tbody></table>
-</div>
-<script>
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const phases = { crawl: 'Crawling & testing pages (desktop)', devices: 'Testing on tablet / mobile', explore: 'Clicking through controls', app: 'Inspecting app', site: 'Site-wide tests', links: 'Checking links', report: 'Writing report', done: 'Done', error: 'Failed' };
-
-async function loadHistory() {
-  const list = await (await fetch('/api/reports')).json();
-  $('hist').innerHTML = list.map(r => `<tr><td>${esc(r.target)}</td><td>${new Date(r.startedAt).toLocaleString()}</td><td>${r.kind === 'android' ? 'app' : r.pages}</td>
-    <td><b>${r.grade}</b> (${r.score})</td><td><span class="c">${r.totals.critical}</span> / <span class="m">${r.totals.major}</span> / ${r.totals.minor}</td>
-    <td><a href="${r.url}" target="_blank">Open</a></td></tr>`).join('') || '<tr><td colspan="6" class="mute">No reports yet</td></tr>';
-}
-
-const isApk = () => document.querySelector('input[name=kind]:checked').value === 'apk';
-const showKind = () => {
-  const apk = isApk();
-  $('url').hidden = $('webopts').hidden = apk; $('url').required = !apk;
-  $('apk').hidden = $('apknote').hidden = !apk; $('apk').required = apk;
-};
-document.querySelectorAll('input[name=kind]').forEach((r) => (r.onchange = showKind));
-showKind();
-
-$('f').onsubmit = async (e) => {
-  e.preventDefault();
-  const devices = [...document.querySelectorAll('input[name=dev]:checked')].map(c => c.value);
-  $('go').disabled = true; $('progress').style.display = 'block'; $('log').textContent = ''; $('result').innerHTML = '';
-  $('phase').textContent = 'Starting…'; $('barfill').style.width = 0;
-  const file = $('apk').files[0];
-  const r = isApk() ? await fetch('/api/apps?name=' + encodeURIComponent(file.name), { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: file })
-    : await fetch('/api/tests', { method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ url: $('url').value, maxPages: +$('pages').value, devices, explore: $('explore').checked, authorized: $('auth').checked, flows: $('flows').value,
-      browsers: [...document.querySelectorAll('input[name=br]:checked')].map(c => c.value) }) });
-  const j = await r.json();
-  if (!r.ok) { $('phase').textContent = j.error; $('go').disabled = false; return; }
-  const es = new EventSource(`/api/tests/${j.id}/events`);
-  es.onmessage = (m) => {
-    const ev = JSON.parse(m.data);
-    $('phase').textContent = phases[ev.phase] || ev.phase;
-    if (ev.total) $('barfill').style.width = Math.round((ev.done / ev.total) * 100) + '%';
-    $('log').textContent += ev.message + '\n'; $('log').scrollTop = 1e9;
-    if (ev.reportUrl) {
-      $('barfill').style.width = '100%';
-      $('result').innerHTML = `<div class="result"><span class="g">${ev.grade}</span><span>${ev.score}/100 · <span class="c">${ev.totals.critical} critical</span>, <span class="m">${ev.totals.major} major</span>, ${ev.totals.minor} minor</span>
-        <a class="btn" href="${ev.reportUrl}" target="_blank">Open full report</a></div>`;
-    }
-    if (ev.phase === 'done' || ev.phase === 'error') { es.close(); $('go').disabled = false; loadHistory(); }
-  };
-};
-loadHistory();
-</script>
-</body></html>
+<div id="report" hidden></div>
+<script src="view.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

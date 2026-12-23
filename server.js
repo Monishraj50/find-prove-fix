@@ -1,115 +1,170 @@
-// Web dashboard: submit a URL, watch live progress, open the report.
+// The dashboard: starts tests, shows their progress and keeps the reports. It works for this computer only.
 const express = require('express');
-const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const path = require('path');
+const AdmZip = require('adm-zip');
+const { fork } = require('child_process');
 const { pipeline } = require('stream/promises');
-const { runTest } = require('./src/runner');
-const { runApkTest } = require('./src/apk');
-const { parseFlows } = require('./src/suites');
+const { GROUPS, METHODS } = require('./src/methods');
+const DEVICES = require('./src/devices');
+const { TESTS, APP_FILE, withHome, reportsFolder } = require('./src/run');
+const { listPhones } = require('./src/apps/adb');
+const { renderPdf } = require('./src/report');
+const { firstLine } = require('./src/util');
+
+const PORT = Number(process.env.PORT) || 3000, REPORTS = reportsFolder(), MAX_FILE = 1e9;
+const FILES = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-files-')); // apps that were sent to the dashboard
+fs.mkdirSync(REPORTS, { recursive: true });
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const refuse = (res, status, error) => res.status(status).json({ error });
+const LOST = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found - QA Tester</title><link rel="stylesheet" href="/style.css"></head>
+<body><main><div class="band"><h1>This page does not exist</h1><p>It may have been deleted. <a href="/">Go to the start page</a></p></div></main></body></html>`;
 
 const app = express();
-app.use(express.json());
-const REPORTS = path.join(__dirname, 'reports');
-fs.mkdirSync(REPORTS, { recursive: true });
-app.use('/reports', express.static(REPORTS));
-app.use(express.static(path.join(__dirname, 'public')));
+app.disable('x-powered-by');
 
-const jobs = new Map(); // id -> { status, events[], listeners:Set, result }
-let running = 0;
-const MAX_CONCURRENT = 2;
-const MAX_APK = 300e6;
+// ---- Only pages of this dashboard may use it. Other websites that are open in the same browser may not. ----
+const HERE = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
+app.use((req, res, next) => {
+  const from = req.headers.origin;
+  if (!HERE.has(req.headers.host) || (from && !HERE.has(from.replace(/^http:\/\//, ''))) || /cross-site|same-site/.test(req.headers['sec-fetch-site'] || '') && !(req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate')) return refuse(res, 403, 'The dashboard only answers to this computer');
+  const inReport = req.path.startsWith('/reports/');
+  res.set({
+    'Content-Security-Policy': `default-src 'none'; script-src ${inReport ? "'unsafe-inline'" : "'self'"}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+    'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin',
+  });
+  next();
+});
+app.use(express.static(path.join(__dirname, 'public'), { redirect: false }));
+app.use('/reports', express.static(REPORTS, { redirect: false }));
+app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, express.json({ limit: '1mb' }));
 
-// Runs a test in the background and streams its progress. `run` gets (outDir, emit).
-function startJob(target, run) {
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const job = { id, target, status: 'running', events: [], listeners: new Set() };
-  jobs.set(id, job);
-  const emit = (ev) => {
-    job.events.push(ev);
-    for (const l of job.listeners) l.write(`data: ${JSON.stringify(ev)}\n\n`);
-  };
-  running++;
-  run(path.join(REPORTS, id), emit)
-    .then(({ report }) => {
-      job.status = 'done';
-      emit({ phase: 'done', message: 'Report ready', reportUrl: `/reports/${id}/index.html`, score: report.score, grade: report.grade, totals: report.totals });
-    })
-    .catch((e) => {
-      job.status = 'failed';
-      emit({ phase: 'error', message: e.message });
-    })
-    .finally(() => {
-      running--;
-      for (const l of job.listeners) l.end();
-    });
-  return id;
+// ---- What can be tested ----
+app.get('/api/methods', (req, res) => res.json({ groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }] }));
+app.get('/api/phones', async (req, res) => { try { res.json({ phones: await listPhones() }); } catch (e) { res.json({ phones: [], why: firstLine(e) }); } });
+
+// ---- Tests: one at a time, because speed and memory are only measured correctly on a quiet computer ----
+const jobs = new Map(), line = [];
+let current = null;
+const tell = (job, event) => { job.events.push(event); for (const l of job.listeners) l.write(`id: ${job.events.length - 1}\ndata: ${JSON.stringify(event)}\n\n`); };
+function end(job, event) {
+  Object.assign(job, { status: event.phase, worker: null });
+  if (event.phase !== 'done') fs.rmSync(job.outDir, { recursive: true, force: true }); // without a result there is no report
+  tell(job, event);
+  for (const l of job.listeners) l.end();
+  job.listeners.clear();
+  for (const old of [...jobs.values()].filter((j) => !/waiting|running/.test(j.status)).slice(0, -30)) jobs.delete(old.id);
 }
-const busy = (res) => running >= MAX_CONCURRENT && res.status(429).json({ error: 'Too many tests running, try again shortly' });
+function next() {
+  if (current || !line.length) return;
+  const job = current = line.shift();
+  let last, trouble = '';
+  job.status = 'running';
+  job.worker = fork(path.join(__dirname, 'src', 'worker.js'), { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  job.worker.stderr.on('data', (d) => { trouble = (trouble + d).slice(-3000); });
+  job.worker.on('message', (event) => { if (/^(done|error)$/.test(event.phase)) last = event; else tell(job, event); });
+  job.worker.on('error', (e) => { trouble += e.message; });
+  job.worker.on('close', () => {
+    current = null;
+    end(job, job.stopped ? { phase: 'stopped', message: 'The test was stopped' } : last || { phase: 'error', message: `The test ended unexpectedly. ${trouble.match(/^\w*Error: .*$/m)?.[0] || ''}`.trim() });
+    next();
+  });
+  job.worker.send({ kind: job.kind, target: job.target, opts: { ...job.opts, outDir: job.outDir } });
+}
 
-app.post('/api/tests', (req, res) => {
-  const { url, maxPages = 15, devices = ['desktop', 'tablet', 'mobile'], explore = true, authorized = false, flows = '', browsers = [] } = req.body || {};
-  try {
-    if (!/^https?:$/.test(new URL(url).protocol)) throw 0;
-  } catch {
-    return res.status(400).json({ error: 'Enter a valid http(s) URL' });
+/** Takes over only known settings of the right type. The tests check their values. */
+const SETTINGS = { quick: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', seed: 'number', login: 'string', flows: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', load: 'object', stress: 'object' };
+function settings(body) {
+  const opts = {};
+  for (const [name, type] of Object.entries(SETTINGS)) {
+    const v = body[name];
+    if (v === undefined || v === null || v === '') continue;
+    const fits = type === 'list' ? Array.isArray(v) && v.every((x) => typeof x === 'string') : type === 'object' ? typeof v === 'object' && !Array.isArray(v) : typeof v === type;
+    if (!fits) throw new Error(`The setting "${name}" is not understood`);
+    opts[name] = v;
   }
-  if (!Array.isArray(browsers) || browsers.some((b) => !['firefox', 'webkit'].includes(b))) return res.status(400).json({ error: 'Unknown browser' });
-  try { parseFlows(flows); } catch (e) { return res.status(400).json({ error: e.message }); }
-  if (busy(res)) return;
-  const max = Math.min(Math.max(+maxPages || 15, 1), 100);
-  res.json({ id: startJob(url, (outDir, onProgress) => runTest(url, { maxPages: max, devices, explore, authorized: authorized === true, flows, browsers, outDir, onProgress })) });
-});
-
-// The APK is sent as the raw request body.
-app.post('/api/apps', async (req, res) => {
-  const name = path.basename(String(req.query.name || ''));
-  if (!/\.apk$/i.test(name)) return res.status(400).json({ error: 'Only Android .apk files are supported so far' });
-  if (+req.headers['content-length'] > MAX_APK) return res.status(413).json({ error: 'APK is larger than 300 MB' });
-  if (busy(res)) return;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-apk-'));
-  const file = path.join(dir, 'app.apk');
-  const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
-  let size = 0;
+  return opts;
+}
+app.post('/api/tests', async (req, res) => {
+  const { kind = 'web', target } = req.body || {};
   try {
-    await pipeline(req, async function* (src) {
-      for await (const chunk of src) {
-        if ((size += chunk.length) > MAX_APK) throw new Error('APK is larger than 300 MB');
-        yield chunk;
-      }
-    }, fs.createWriteStream(file));
-  } catch (e) {
-    cleanup();
-    if (!res.destroyed) res.status(400).json({ error: e.message });
-    return;
-  }
-  res.json({ id: startJob(name, (outDir, onProgress) => runApkTest(file, { name, outDir, onProgress }).finally(cleanup)) });
+    if (!TESTS[kind]) throw new Error('Choose a website, an app or source code');
+    if (typeof target !== 'string' || !target.trim()) throw new Error({ web: 'Enter the address of the website', app: 'Choose an app file', code: 'Enter the folder of the project' }[kind]);
+    const opts = settings(req.body);
+    let where = target.trim(), name = where;
+    if (kind === 'app') { const f = files.get(where); if (!f) throw new Error('The file is no longer here. Choose it again'); where = f.path; opts.name = name = f.name; }
+    if (kind === 'code') where = withHome(where);
+    await TESTS[kind].check(where, { ...opts, env: process.env });
+    const id = newId(), job = { id, kind, name, target: where, opts, outDir: path.join(REPORTS, id), status: 'waiting', events: [], listeners: new Set() };
+    jobs.set(id, job);
+    line.push(job);
+    if (current) tell(job, { phase: 'waiting', message: `Waiting for ${line.length === 1 ? 'the running test' : `${line.length} other tests`}. Only one runs at a time, so that speed is measured correctly`, percent: 0 });
+    next();
+    return res.json({ id });
+  } catch (e) { return refuse(res, 400, firstLine(e)); }
 });
-
-// Server-sent events stream of progress
+app.get('/api/tests', (req, res) => res.json([...jobs.values()].filter((j) => /waiting|running/.test(j.status)).map(({ id, kind, name, status, events }) => ({ id, kind, name, status, percent: events.at(-1)?.percent || 0 }))));
 app.get('/api/tests/:id/events', (req, res) => {
   const job = jobs.get(req.params.id);
-  if (!job) return res.status(404).end();
-  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  if (!job) return refuse(res, 404, 'This test does not exist');
+  res.set({ 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
   res.flushHeaders();
-  for (const ev of job.events) res.write(`data: ${JSON.stringify(ev)}\n\n`);
-  if (job.status !== 'running') return res.end();
+  const from = Number(req.headers['last-event-id'] ?? -1) + 1; // after a short break only the news are sent again
+  job.events.slice(from).forEach((e, i) => res.write(`id: ${from + i}\ndata: ${JSON.stringify(e)}\n\n`));
+  if (!/waiting|running/.test(job.status)) return res.end();
   job.listeners.add(res);
-  req.on('close', () => job.listeners.delete(res));
+  return req.on('close', () => job.listeners.delete(res));
+});
+app.post('/api/tests/:id/stop', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job || !/waiting|running/.test(job.status)) return refuse(res, 404, 'This test is not running');
+  job.stopped = true;
+  if (job.worker) job.worker.send('stop'); else { line.splice(line.indexOf(job), 1); end(job, { phase: 'stopped', message: 'The test was stopped' }); }
+  return res.json({ ok: true });
 });
 
-// History of past runs
-app.get('/api/reports', (req, res) => {
-  const list = fs.readdirSync(REPORTS)
-    .filter((d) => fs.existsSync(path.join(REPORTS, d, 'report.json')))
-    .map((d) => {
-      const r = JSON.parse(fs.readFileSync(path.join(REPORTS, d, 'report.json'), 'utf8'));
-      return { id: d, kind: r.kind, target: r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, pages: r.pagesTested, url: `/reports/${d}/index.html` };
-    })
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  res.json(list);
+// ---- App files: sent as they are, kept until the dashboard ends, at most three ----
+const files = new Map();
+app.post('/api/files', async (req, res) => {
+  const name = path.basename(String(req.query.name || '')), type = name.match(APP_FILE)?.[0].toLowerCase(), id = newId(), file = path.join(FILES, id + type);
+  if (!type) return refuse(res, 400, 'Choose an Android app (.apk, .aab, .apks, .xapk) or an iPhone app (.ipa)');
+  if (Number(req.headers['content-length']) > MAX_FILE) return refuse(res, 413, 'The file is larger than 1 GB');
+  let size = 0;
+  try {
+    await pipeline(req, async function* (parts) { for await (const p of parts) { if ((size += p.length) > MAX_FILE) throw new Error('The file is larger than 1 GB'); yield p; } }, fs.createWriteStream(file));
+  } catch (e) { fs.rmSync(file, { force: true }); return res.destroyed ? undefined : refuse(res, 400, firstLine(e)); }
+  files.set(id, { path: file, name });
+  for (const [old, f] of [...files].slice(0, -3)) if (![current, ...line].some((j) => j?.target === f.path)) { files.delete(old); fs.rmSync(f.path, { force: true }); }
+  return res.json({ id });
 });
+process.on('exit', () => fs.rmSync(FILES, { recursive: true, force: true }));
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
 
-const PORT = process.env.PORT || 3000;
-// Local only: there are no user accounts yet, so do not expose this to a network.
-app.listen(PORT, '127.0.0.1', () => console.log(`QA Tester dashboard on http://localhost:${PORT}`));
+// ---- Reports ----
+const known = new Map(); // folder -> { time, summary }, so that large reports are read only once
+function summaries() {
+  return fs.readdirSync(REPORTS).map((id) => {
+    try {
+      const file = path.join(REPORTS, id, 'report.json'), time = fs.statSync(file).mtimeMs;
+      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick } }); }
+      return known.get(id).summary; // reports of the first version have no groups and can only be opened as files
+    } catch { return null; }
+  }).filter(Boolean).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+app.get('/api/reports', (req, res) => res.json(summaries()));
+app.param('report', (req, res, go, id) => { req.dir = path.join(REPORTS, id); if (/^[\w-]{1,80}$/.test(id) && fs.existsSync(path.join(req.dir, 'report.json'))) go(); else refuse(res, 404, 'This report does not exist'); });
+const fileName = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8')).target.replace(/^https?:\/\//, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'report';
+app.get('/api/reports/:report', (req, res) => res.sendFile(path.join(req.dir, 'report.json'), { dotfiles: 'allow' }));
+app.get('/api/reports/:report/zip', (req, res) => { const zip = new AdmZip(); zip.addLocalFolder(req.dir); res.attachment(`${fileName(req.dir)}.zip`).send(zip.toBuffer()); });
+app.get('/api/reports/:report/pdf', async (req, res) => {
+  try { const file = path.join(req.dir, 'report.pdf'); if (!fs.existsSync(file)) await renderPdf(req.dir); res.download(file, `${fileName(req.dir)}.pdf`, { dotfiles: 'allow' }); } catch (e) { refuse(res, 500, firstLine(e)); }
+});
+app.get('/api/reports/:report/csv', (req, res) => res.download(path.join(req.dir, 'problems.csv'), `${fileName(req.dir)}.csv`, { dotfiles: 'allow' }));
+app.delete('/api/reports/:report', (req, res) => { fs.rmSync(req.dir, { recursive: true, force: true }); res.json({ ok: true }); });
+
+app.use((req, res) => (req.accepts(['json', 'html']) === 'html' ? res.status(404).send(LOST) : refuse(res, 404, 'Not found')));
+app.use((e, req, res, _) => refuse(res, e.status || 500, e.status ? 'The request is not understood' : firstLine(e)));
+
+app.listen(PORT, '127.0.0.1', () => console.log(`QA Tester is ready: open http://localhost:${PORT} in your browser. Press Ctrl+C to end it.`))
+  .on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already used by another program. Use another one, for example: PORT=${PORT + 1} npm start` : e.message); process.exit(1); });

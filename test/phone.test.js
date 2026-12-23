@@ -1,0 +1,70 @@
+// The tests on a connected phone, with a pretend phone (fake-adb.js). The real thing needs a phone or an emulator.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { find, show, has, tmp } = require('./helpers');
+const { runAppTest } = require('../src/apps');
+const { readCrashes, readScreen, called } = require('../src/apps/adb');
+
+const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella';
+async function phone(app, { mode = '', installed, ...opts } = {}) {
+  const memory = `${tmp()}/phone.json`;
+  if (installed) fs.writeFileSync(memory, JSON.stringify({ log: [], set: {}, installed: true, t: 0, history: [], leaked: 1 }));
+  Object.assign(process.env, { ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: memory, FAKE_APP: app, FAKE_MODE: mode, QA_PHONE_PACE: '0.04' });
+  const { report } = await runAppTest(path.join(__dirname, 'apps/shop.apk'), { phone: true, seed: 7, outDir: tmp(), ...opts });
+  return { ...report, phone: JSON.parse(fs.readFileSync(memory, 'utf8')), note: (id) => report.methods.find((m) => m.id === id).note };
+}
+const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !== 'info'));
+
+test('a buggy app: everything planted is found, risky buttons stay untouched, settings are put back', async () => {
+  const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Umbrella' });
+  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button does nothing "Offers"/, /User journey fails: Wrong .*"Umbrella" did not appear/,
+    /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts disappear .*Terms and conditions/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60%/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
+  const { phone: p } = r;
+  assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
+  assert.deepEqual([p.installed, p.night, p.airplane, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, '1.0', '1', undefined, undefined]);
+  assert.match(r.pages.map((x) => x.url).join(), /Main,Menu,Products,Product/);
+  assert.ok(r.pages[1].screenshots.phone);
+});
+test('a clean app: a journey passes and nothing is reported', async () => {
+  const r = await phone('clean', { flows: JOURNEY });
+  assert.equal(onPhone(r), '');
+  assert.deepEqual([r.flows[0].passed, r.flows[0].steps.length, r.grade], [true, 10, 'A']);
+  assert.ok(!JSON.stringify(r).includes('with abc'), 'passwords are not shown');
+});
+test('unusual input: every kind is really typed, and a weak connection is tried on an emulator', async () => {
+  const r = await phone('clean', { mode: 'emulator', only: ['forms', 'offline'] }), typed = r.phone.history.filter((h) => /input text/.test(h));
+  assert.equal(onPhone(r), ''); assert.match(r.note('forms'), /very long text on 1 screen$/); assert.match(r.note('offline'), /slow connection and in flight mode/);
+  for (const x of [/<b>&;%%\$\\\{\}/, /-99999999999999999999\.5/, /(A%svery%slong%stext\.%s){25}/]) assert.equal(typed.filter((h) => x.test(h)).length, 2, `${x}\n${typed.join('\n').slice(0, 600)}`);
+  assert.deepEqual([r.phone.net, r.phone.airplane, r.phone.installed], ['full', false, false]);
+  has(await phone('buggy', { mode: 'emulator', only: ['offline'] }), /Empty screen on a weak connection/);
+});
+test('an app that crashes at the start, or cannot be installed, is named as such', async () => {
+  const r = await phone('buggy', { mode: 'crash-at-start' });
+  has(r, /App crashes: IllegalStateException While starting\. no config/); assert.equal(r.grade, 'F'); assert.match(r.note('monkey'), /does not stay open/); assert.equal(r.phone.installed, false);
+  has(await phone('clean', { mode: 'refuse' }), /App cannot be installed The app is not signed correctly \(NO_CERTIFICATES\)/);
+});
+test('an app that is already on the phone is not touched without permission', async () => {
+  const r = await phone('clean', { installed: true });
+  assert.match(r.note('start'), /already on the phone/); assert.equal(r.phone.installed, true); assert.ok(!r.phone.history.some((h) => /install|uninstall|clear/.test(h)));
+  assert.match((await phone('clean', { installed: true, replace: true, only: ['start'] })).note('start'), /^Started on Pretend Phone/);
+});
+test('stopping a test in the middle gives the phone its settings back', async () => {
+  const stop = new AbortController(), memory = `${tmp()}/phone.json`;
+  Object.assign(process.env, { ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: memory, FAKE_APP: 'clean', FAKE_MODE: '', QA_PHONE_PACE: '0.04' });
+  await assert.rejects(runAppTest(path.join(__dirname, 'apps/shop.apk'), { phone: true, seed: 7, outDir: tmp(), signal: stop.signal, onProgress: (e) => { if (/Largest text/.test(e.message)) setTimeout(() => stop.abort(), 300); } }), /Stopped/);
+  const p = JSON.parse(fs.readFileSync(memory, 'utf8'));
+  assert.deepEqual([p.installed, p.night, !!p.airplane, p.set['system font_scale'], p.set['system accelerometer_rotation']], [false, 'no', false, '1.0', '1']);
+  assert.ok(!p.history.some((h) => /monkey -p/.test(h)), 'nothing more is tested after the stop');
+});
+test('problems with the connection are explained', async () => {
+  await assert.rejects(phone('clean', { mode: 'none' }), /No Android phone was found\. Connect it/); await assert.rejects(phone('clean', { mode: 'unauthorized' }), /tap "Allow"/); await assert.rejects(phone('clean', { phone: 'XYZ' }), /Phone XYZ is not connected/);
+});
+test('formats of older and newer phones', () => {
+  const log = ['12-23 10:00:01.123  900  920 E ActivityManager: ANR in com.a.b (com.a.b/.Main)', '12-23 10:00:01.123  900  920 E ActivityManager: PID: 77', '12-23 10:00:01.123  900  920 E ActivityManager: Reason: Input dispatching timed out', '12-23 10:00:02.000  500  500 F DEBUG   : pid: 77, tid: 77, name: com.a.b  >>> com.a.b <<<', '12-23 10:00:02.000  500  500 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0', '12-23 10:00:02.000  500  500 F DEBUG   :       #00 pc 0000000000012345  /data/app/com.a.b/lib/arm64/libgame.so (draw+12)', '12-23 10:00:03.000  12  12 E AndroidRuntime: FATAL EXCEPTION: main', '12-23 10:00:03.000  12  12 E AndroidRuntime: Process: com.other, PID: 12', '12-23 10:00:03.000  12  12 E AndroidRuntime: java.lang.Error: x'].join('\n');
+  assert.deepEqual(readCrashes(log, 'com.a.b').map((c) => `${c.title}: ${c.text}`), ['App freezes: Input dispatching timed out', 'App crashes in its native code: signal 11 (SIGSEGV) in libgame.so (draw+12)']);
+  const ui = readScreen(`<hierarchy rotation="0"><node text="" resource-id="a:id/row" class="android.widget.LinearLayout" package="a" content-desc="" clickable="true" enabled="true" bounds="[0,0][100,90]"><node text="Tom &amp; &quot;Jo&quot; &#10;x" class="android.widget.TextView" package="a" bounds="[0,-5][100,50]" /></node></hierarchy>`);
+  assert.deepEqual([ui.length, called(ui[0]), ui[1].box], [2, 'Tom & "Jo" \nx', [0, -5, 100, 50]]); assert.equal(readScreen('ERROR: could not get idle state.'), null);
+  assert.deepEqual(readScreen('<hierarchy><node text="a > b/>" class="x.EditText" bounds="[0,0][1,1]" /><node text="c" /></hierarchy>').map((n) => n.text), ['a > b/>', 'c']);
+});

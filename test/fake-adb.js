@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// A pretend Android phone for tests. It answers like adb does, in the formats of Android's own source code.
+// FAKE_PHONE names its memory file. FAKE_APP is "buggy" or "clean". FAKE_MODE can block things.
+const fs = require('fs');
+const zlib = require('zlib');
+const PKG = 'com.demo.shop', file = process.env.FAKE_PHONE, bad = process.env.FAKE_APP === 'buggy', mode = process.env.FAKE_MODE || '';
+const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { log: [], set: { 'system accelerometer_rotation': '1', 'system font_scale': '1.0' }, night: 'no', leaked: 1, t: 0, history: [] };
+const out = (t) => process.stdout.write(t), line = (t) => out(`${t}\n`);
+const args = process.argv.slice(2), user = args[0] === '-s' ? args.slice(2) : args;
+s.history.push(user.join(' '));
+
+const stamp = () => { s.t += 1; return `12-23 10:${String(10 + Math.floor(s.t / 60)).padStart(2, '0')}:${String(s.t % 60).padStart(2, '0')}.000`; };
+const crash = (error, message, place) => { const t = stamp(), p = `${t}  4321  4321 E AndroidRuntime: `; s.log.push(`${p}FATAL EXCEPTION: main`, `${p}Process: ${PKG}, PID: 4321`, `${p}java.lang.RuntimeException: Unable to do it`, `${p}\tat android.app.ActivityThread.main(ActivityThread.java:8000)`, `${p}Caused by: ${error}: ${message}`, `${p}\tat android.os.Looper.loop(Looper.java:1)`, `${p}\tat ${PKG}.${place}`); s.running = false; s.app = null; };
+const open = (screen) => { s.stack = [...(s.stack || []), screen]; };
+const start = () => { if (!s.running) { s.running = true; s.stack = ['Main']; s.fields = {}; } s.app = PKG; };
+const wide = () => s.set['system user_rotation'] === '1';
+
+// ---- the app: [type, id, text, description, box in dp, more] ----
+function screen() {
+  const f = s.fields || {}, top = (s.stack || ['Main']).at(-1), title = (t) => ['TextView', 'title', t, '', [16, 30, 300, 70]];
+  if ((s.airplane || s.net === 'edge') && bad) return [];
+  if (s.ask) return [['TextView', 'permission_message', 'Allow Shop to take pictures?', '', [20, 200, 340, 260]], ['Button', 'permission_allow_foreground_only_button', 'While using the app', '', [20, 300, 340, 350], { tap: 1 }], ['Button', 'permission_deny_button', "Don't allow", '', [20, 360, 340, 410], { tap: 1 }]];
+  if (top === 'Main') return [title('Shop'),
+    ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1 }], ['EditText', 'password', f.password ? '•'.repeat(f.password.length) : bad ? '' : 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1 }],
+    ['Button', 'login', 'Log in', '', [16, 200, 344, 250], { tap: 1 }], ['Button', 'products', 'Products', '', [16, 260, 344, 310], { tap: 1 }], ['Button', 'buy', 'Buy now', '', [16, 320, 344, 370], { tap: 1 }],
+    ['ImageButton', 'menu', '', bad ? '' : 'Menu', bad ? [310, 30, 334, 54] : [296, 20, 344, 70], { tap: 1 }], ['Button', 'photo', 'Take photo', '', [16, 380, 344, 430], { tap: 1 }],
+    ...(bad ? [['Button', 'nothing', 'Offers', '', [16, 440, 344, 490], { tap: 1 }]] : []), ...(bad && Number(s.set['system font_scale']) > 1.5 ? [] : [['TextView', 'terms', 'Terms and conditions', '', [16, 560, 344, 590]]])];
+  if (top === 'Home') return [title(`Welcome ${f.email}`), ['CheckBox', 'news', 'Newsletter', '', [16, 100, 344, 150], { tap: 1, check: 1, checked: s.news }]];
+  if (top === 'Products') return [title('Products'), ...['Red shoes', 'Blue shoes', 'Hat', 'Scarf'].map((t, i) => ['LinearLayout', 'row', '', '', [0, 100 + i * 60, 360, 155 + i * 60], { tap: 1, inner: t }])];
+  if (top === 'Product') return [title(s.product), ['TextView', 'price', '20 euros', '', [16, 100, 344, 130]]];
+  return [title('Menu'), ['TextView', 'about', 'About us', '', [16, 100, 344, 130]]];
+}
+const xml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function dump() {
+  const node = ([type, id, text, desc, b, m = {}], pkg, inner = '') => `<node index="0" text="${xml(text)}" resource-id="${pkg}:id/${id}" class="android.widget.${type}" package="${pkg}" content-desc="${xml(desc)}" checkable="${!!m.check}" checked="${!!m.checked}" clickable="${!!m.tap}" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="${!!m.password}" selected="false" bounds="[${b[0] * 3},${b[1] * 3}][${b[2] * 3},${b[3] * 3}]"${inner ? `>${inner}</node>` : ' />'}`;
+  const pkg = s.ask ? 'com.google.android.permissioncontroller' : s.app || 'com.android.launcher3';
+  const list = pkg === 'com.android.launcher3' ? [['TextView', 'icon', 'Shop', '', [10, 10, 90, 90], { tap: 1 }]] : screen();
+  return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="${wide() ? 1 : 0}">${node(['FrameLayout', 'root', '', '', [0, 0, 360, 720]], pkg, list.map((n) => node(n, pkg, n[5]?.inner ? node(['TextView', 'name', n[5].inner, '', n[4]], pkg) : '')).join('') || ' ')}</hierarchy>`;
+}
+function tap(x, y) {
+  if (!s.app && !s.ask) return;
+  const hit = screen().find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
+  s.focus = null;
+  if (id === 'permission_deny_button') { s.ask = false; if (bad) crash('java.lang.SecurityException', 'camera not allowed', 'Camera.open(Camera.java:9)'); } else if (/^permission_allow/.test(id)) { s.ask = false; s.allowed = true; }
+  else if (id === 'email' || id === 'password') s.focus = id;
+  else if (id === 'login') { if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password) open('Home'); else open('Menu'); }
+  else if (id === 'products') open('Products');
+  else if (id === 'menu') { if (bad) crash('java.lang.NullPointerException', 'Attempt to read from null', 'Menu.show(Menu.java:42)'); else open('Menu'); }
+  else if (id === 'photo') { if (!s.allowed) s.ask = true; else open('Menu'); }
+  else if (id === 'row') { s.product = hit[5].inner; open('Product'); } else if (id === 'news') s.news = !s.news;
+}
+function shell(cmd) {
+  const w = cmd.trim().replace(/'/g, '').split(/\s+/), c = w.join(' ');
+  let m;
+  if (/^getprop/.test(c)) return line({ 'ro.build.version.release': '16', 'ro.build.version.sdk': '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a' }[w[1]] || '');
+  if (/^pm path/.test(c)) return s.installed ? line(`package:/data/app/${PKG}/base.apk`) : undefined;
+  if (/^pm clear/.test(c)) { Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false }); return line('Success'); }
+  if ((m = c.match(/^settings get (\w+ \w+)/))) return line(s.set[m[1]] ?? 'null');
+  if ((m = c.match(/^settings put (\w+ \w+) (\S+)/))) { const was = wide(); s.set[m[1]] = m[2]; if (was !== wide() && s.app) { if (bad) { s.leaked++; s.fields = {}; } } return undefined; }
+  if ((m = c.match(/^settings delete (\w+ \w+)/))) { delete s.set[m[1]]; return undefined; }
+  if (/^cmd uimode night/.test(c)) { if (w[3]) s.night = w[3]; return line(`Night mode: ${s.night}`); }
+  if (/^wm density/.test(c)) return line('Physical density: 480');
+  if (/^wm size/.test(c)) return line('Physical size: 1080x2160');
+  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
+  if (/^am force-stop/.test(c)) { s.running = false; s.app = null; s.ask = false; return undefined; }
+  if (/^am kill/.test(c)) { if (!s.app) { s.running = false; } return undefined; }
+  if (/^pidof/.test(c)) return s.running ? line('4321') : undefined;
+  if (/^dumpsys activity/.test(c)) return s.app ? line(`    topResumedActivity=ActivityRecord{5a1 u0 ${PKG}/.${s.stack.at(-1)} t12}`) : line('    topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t1}');
+  if (/^dumpsys gfxinfo/.test(c)) return /reset/.test(c) ? undefined : line(`Total frames rendered: 900\nJanky frames: ${bad ? '540 (60.00%)' : '9 (1.00%)'}\nJanky frames (legacy): ${bad ? '540 (60.00%)' : '9 (1.00%)'}\n50th percentile: 8ms`);
+  if (/^dumpsys meminfo/.test(c)) return line(`        TOTAL PSS:    ${80000 + s.leaked * 4000}            TOTAL RSS:   150000\n\n Objects\n               Views:       47         ViewRootImpl:        1\n         AppContexts:        5           Activities: ${String(s.leaked).padStart(8)}`);
+  if (/^uiautomator dump/.test(c)) return undefined;
+  if (/^cat .*qa\.xml/.test(c)) return out(dump());
+  if ((m = c.match(/^input tap (\d+) (\d+)/))) return tap(Number(m[1]), Number(m[2]));
+  if ((m = c.match(/^input text (.*)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '') + m[1].replace(/%s/g, ' '); return undefined; }
+  if ((m = c.match(/^input keyevent 123((?: 67)+)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '').slice(0, -m[1].length / 3); return undefined; }
+  if (/^input keyevent (4|KEYCODE_BACK)$/.test(c)) { if (s.ask) s.ask = false; else if (s.app) { s.stack.pop(); if (!s.stack.length) { s.app = null; s.running = false; } } return undefined; }
+  if (/KEYCODE_HOME/.test(c)) { s.app = null; return undefined; }
+  if (/^cmd connectivity airplane-mode/.test(c)) { s.airplane = w[3] === 'enable'; return undefined; }
+  if (/^monkey/.test(c)) { if (bad) { crash('java.lang.ArithmeticException', 'divide by zero', 'Cart.total(Cart.java:88)'); return line(`:Monkey: seed=7 count=600\n// CRASH: ${PKG} (pid 4321)\n// Short Msg: java.lang.ArithmeticException\n** Monkey aborted due to error.\nEvents injected: 214`); } return line(':Monkey: seed=7 count=600\nEvents injected: 600\n// Monkey finished'); }
+  return undefined; // wm dismiss-keyguard, svc, pkill, rm ...
+}
+
+const PNG = () => { const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; }, part = (t, d) => { const h = Buffer.alloc(4), e = Buffer.alloc(4), b = Buffer.concat([Buffer.from(t), d]); h.writeUInt32BE(d.length); e.writeUInt32BE(crc(b)); return Buffer.concat([h, b, e]); }, head = Buffer.from([0, 0, 0, 90, 0, 0, 0, 180, 8, 0, 0, 0, 0]); return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('tEXt', Buffer.alloc(1200, 'x')), part('IDAT', zlib.deflateSync(Buffer.alloc(180 * 91, 200))), part('IEND', Buffer.alloc(0))]); };
+if (user[0] === 'devices') line(`List of devices attached\n${mode === 'none' ? '' : mode === 'unauthorized' ? 'R5CT1\tunauthorized usb:1-1 transport_id:1' : `${mode === 'emulator' ? 'emulator-5554' : 'R5CT1'}                  device usb:1-1 product:demo model:Pretend_Phone device:demo transport_id:1`}\n`);
+else if (user[0] === 'install' || user[0] === 'install-multiple') { if (mode === 'refuse') line('Performing Streamed Install\nadb: failed to install x.apk: Failure [INSTALL_PARSE_FAILED_NO_CERTIFICATES: Failed collecting certificates]'); else { s.installed = true; line('Performing Streamed Install\nSuccess'); } }
+else if (user[0] === 'uninstall') { s.installed = false; s.app = null; line('Success'); }
+else if (user[0] === 'logcat') { if (user[1] === '-c') s.log = []; else line(user.includes('*:S') ? s.log.filter((l) => /AndroidRuntime|ActivityManager|DEBUG/.test(l)).join('\n') : s.log.join('\n')); }
+else if (user[0] === 'exec-out') process.stdout.write(PNG());
+else if (user[0] === 'emu') { if (user[2] === 'speed') s.net = user[3]; line('OK'); }
+else if (user[0] === 'pull') line('1 file pulled');
+else if (user[0] === 'shell') for (const part of user.slice(1).join(' ').split(/;|>\/dev\/null 2>&1/)) shell(part);
+fs.writeFileSync(file, JSON.stringify(s));

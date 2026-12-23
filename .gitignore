@@ -1,3 +1,6 @@
 node_modules
 reports
+research/research_notes
 *.png
+!docs/*.png
+*.idsig

@@ -1,0 +1,86 @@
+// Tests an Android or iPhone app: first the file, then (Android) on a connected phone.
+const fs = require('fs');
+const path = require('path');
+const { choose } = require('../methods');
+const { finish, newRun } = require('../finish');
+const { manualChecks } = require('../manual');
+const { issue, attempt, kb } = require('../util');
+const { parseFlows } = require('../web/journeys');
+const { openAndroid, kindOfFile } = require('./open');
+const { readCode, security, secrets, privacy, outsideLibraries } = require('./android-code');
+const android = require('./android');
+const ios = require('./ios');
+const { runOnPhone, pickPhone } = require('./phone');
+
+const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** For each method: what to run, and what to write next to it in the report. null means "does not apply". */
+const FILE_TESTS = {
+  android: {
+    package: [android.installing, (a) => `${a.format}, ${count(a.files.length, 'file')} inside`],
+    compatibility: [android.newVersions, (a) => `Made for Android version ${a.targetSdk}, runs from version ${a.minSdk}`],
+    applinks: [android.appLinks, () => 'The websites were asked', 'The app has no confirmed web links'],
+    size: [android.size, (a) => `${(a.buf.length / 1e6).toFixed(1)} MB`],
+    accessibility: [android.accessibility, (a) => `${count(a.layouts().length, 'screen layout')} read`, 'The screens are drawn in code, so they can only be checked on a phone'],
+    languages: [android.languages, (a) => (a.languages.length ? `${count(a.languages.length, 'translation')}: ${a.languages.slice(0, 8).join(', ')}${a.languages.length > 8 ? ' …' : ''}` : 'One language')],
+    screens: [android.screens, (a) => count(a.components.filter((c) => c.tag === 'activity').length, 'screen')],
+    security: [security, (a) => `${a.dex().reduce((n, d) => n + d.classes.length, 0).toLocaleString('en')} classes and ${count(a.libraries().length, 'native library').replace('librarys', 'libraries')} read`],
+    secrets: [(a) => secrets(a.files), (a) => `${count(a.files.length, 'file')} searched`],
+    privacy: [privacy, (a) => `${count(a.permissions.length, 'permission')}, ${count(readCode(a).trackers.length, 'tracker')} found`],
+    libraries: [outsideLibraries, (a) => `${Object.keys(a.versions).length} with a known version`],
+    store: [android.storeRules, () => 'Rules of 23 December 2026'],
+  },
+  ios: {
+    package: [ios.installing, (a) => `${count(a.files.length, 'file')} inside`],
+    size: [ios.size, (a) => `${(a.buf.length / 1e6).toFixed(1)} MB`],
+    languages: [ios.languages, (a) => (a.languages.length > 1 ? a.languages.slice(0, 8).join(', ') : 'One language')],
+    screens: [ios.screens, () => ''],
+    security: [ios.security, () => ''],
+    secrets: [(a) => secrets(a.files), (a) => `${count(a.files.length, 'file')} searched`],
+    privacy: [ios.privacy, (a) => count(a.trackers.length, 'tracker') + ' found'],
+    libraries: [ios.libraries, () => ''],
+    store: [ios.storeRules, () => 'Rules of 23 December 2026'],
+  },
+};
+
+function facts(app, kind) {
+  if (kind === 'ios') return { Identifier: app.pkg, Version: app.version, 'Lowest iOS version': app.minOs, 'Built with': `iOS ${app.sdk} kit`, Size: kb(app.buf.length), Frameworks: app.frameworks.join(', ') || 'none' };
+  const screens = app.components.filter((c) => c.tag === 'activity').length;
+  return { Identifier: app.pkg, Version: app.version, 'Android versions': `from ${app.minSdk}, made for ${app.targetSdk}`, Format: app.format, Size: kb(app.buf.length), Screens: screens, 'Parts that run in the background': app.components.length - screens, Processors: [...new Set(app.libraries().map((l) => l.abi))].join(', ') || 'all (no native code)', Signature: app.signature().schemes.join(', ') || 'none' };
+}
+
+/** Checks the file and the settings before the test starts. Errors are written for people. */
+async function prepareApp(file, opts = {}) {
+  if (!fs.existsSync(file)) throw new Error(`File not found: ${file}`);
+  const kind = kindOfFile(file);
+  const phone = kind === 'android' && opts.phone ? await pickPhone(opts.phone) : null;
+  return { kind, phone, chosen: choose(kind, { ...opts, phone: !!phone }), flows: parseFlows(opts.flows, opts.env) };
+}
+
+async function runAppTest(file, opts = {}) {
+  const { kind, phone, chosen, flows } = await prepareApp(file, opts), on = (id) => chosen.get(id).on, name = opts.name || path.basename(file);
+  const { started, runId, outDir } = newRun(opts.outDir), tell = opts.onProgress || (() => {}), todo = Object.entries(FILE_TESTS[kind]).filter(([id]) => on(id)), share = phone ? 25 : 95;
+  fs.mkdirSync(path.join(outDir, 'screenshots'), { recursive: true });
+  tell({ phase: 'file', message: `Opening ${name}`, percent: 1 });
+  const app = (kind === 'ios' ? ios.openIos : openAndroid)(file), issues = [], extra = {};
+  for (const [i, [id, [run, note, none]]] of todo.entries()) {
+    tell({ phase: 'file', message: `Checking: ${id}`, percent: Math.round(2 + (share * i) / todo.length) });
+    await new Promise(setImmediate); // lets the dashboard show the progress
+    await attempt(id, issues, async () => {
+      const r = await run(app);
+      if (r === null) { if (phone && id === 'accessibility') chosen.get(id).note = 'Checked on the phone'; else chosen.set(id, { on: false, note: none }); return []; }
+      chosen.get(id).note = note(app);
+      return r;
+    });
+  }
+  const page = { url: 'App file', title: `${app.label} ${app.version}`, status: app.format, issues: issues.map((i) => ({ ...i, site: true })), screenshots: {}, metrics: {} }, pages = [page];
+  if (phone) await runOnPhone(app, phone, { file, on, chosen, flows, page, pages, extra, outDir, seed: opts.seed, screens: opts.maxPages, replace: opts.replace, signal: opts.signal, log: (message, part) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part) }) });
+  if (opts.signal?.aborted) throw new Error('Stopped');
+  const trackers = kind === 'ios' ? app.trackers || [] : on('privacy') || on('security') ? readCode(app).trackers : [];
+  return finish({
+    kind, target: opts.name || path.basename(file), runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick,
+    devices: phone ? [phone.name] : [], pagesTested: pages.length, app: facts(app, kind), parts: (kind === 'ios' ? ios : android).parts(app), permissions: kind === 'ios' ? [] : app.permissions.map((p) => p.name.replace(/^android\.permission\./, '')), trackers, versions: app.versions || {}, ...extra,
+    manual: manualChecks(kind), pages,
+  }, chosen, outDir, { opened: !page.issues.some((i) => i.method === 'start' && i.severity === 'critical') });
+}
+module.exports = { runAppTest, prepareApp, issue };

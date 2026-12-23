@@ -1,0 +1,123 @@
+// Starting browsers, opening pages, and keeping automatic exploring harmless.
+const playwright = require('playwright');
+const { PNG } = require('pngjs');
+const { isRiskyAddress, onlyReads } = require('./safety');
+const { firstLine } = require('../util');
+
+async function launch(name = 'chromium') {
+  const opts = {};
+  if (name === 'chromium' && process.env.CHROMIUM_PATH) opts.executablePath = process.env.CHROMIUM_PATH;
+  if (name === 'firefox') opts.firefoxUserPrefs = { 'media.gmp-manager.updateEnabled': false }; // otherwise it downloads a video plugin at every start
+  if (process.env.QA_PROXY) opts.proxy = { server: process.env.QA_PROXY, bypass: 'localhost,127.0.0.1' };
+  try { return await playwright[name].launch(opts); } catch (e) {
+    throw /Executable doesn't exist/.test(e.message) ? new Error(`The browser is not installed yet. Run once: npx playwright install ${name}`) : e;
+  }
+}
+
+// Runs in the page before its own scripts, and records how it loads and reacts.
+function recordMetrics() {
+  const q = (window.__qa = { lcp: 0, cls: 0, tbt: 0, slowest: 0 });
+  const watch = (type, fn, extra) => {
+    try { new PerformanceObserver((l) => l.getEntries().forEach(fn)).observe({ type, buffered: true, ...extra }); } catch { /* this browser does not measure it */ }
+  };
+  let start = 0, last = 0, sum = 0;
+  watch('largest-contentful-paint', (e) => { q.lcp = Math.round(e.startTime); });
+  watch('longtask', (e) => { q.tbt += Math.max(0, Math.round(e.duration - 50)); });
+  watch('event', (e) => { if (e.interactionId) q.slowest = Math.max(q.slowest, e.duration); }, { durationThreshold: 40 });
+  watch('layout-shift', (e) => { // Google's rule: the worst burst of shifts counts, not the total
+    if (e.hadRecentInput) return;
+    if (e.startTime - last > 1000 || e.startTime - start > 5000) { start = e.startTime; sum = 0; }
+    last = e.startTime; sum += e.value; q.cls = Math.max(q.cls, sum);
+  });
+}
+
+/**
+ * A session in which nothing can be changed on the server. Data-changing requests, messages over live
+ * connections and risky addresses are stopped. Service workers are off: they could send requests unseen.
+ */
+async function guardedContext(browser, options) {
+  const ctx = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  const counts = new WeakMap();
+  const count = (page) => page && counts.set(page, (counts.get(page) || 0) + 1);
+  await ctx.route('**/*', (route) => {
+    const r = route.request();
+    if (onlyReads(r) && !isRiskyAddress(r.url())) return route.continue();
+    try { count(r.frame().page()); } catch { /* the page is already gone */ }
+    return route.abort('blockedbyclient');
+  });
+  await ctx.routeWebSocket(/.*/, (ws) => { ws.connectToServer(); ws.onMessage(() => {}); });
+  // Badly built servers also change data with GET forms, so only search forms are sent.
+  await ctx.addInitScript(() => {
+    const reads = (f) => (f.getAttribute('method') || 'get').toLowerCase() !== 'get' || f.getAttribute('role') === 'search' || !!f.querySelector('[type=search],[name=q],[name=s],[name=query],[name=search],[name=keyword]');
+    const send = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function submit() { if (reads(this)) send.call(this); };
+    addEventListener('submit', (e) => { if (!reads(e.target)) e.preventDefault(); }, true);
+  });
+  return { ctx, blocked: (page) => counts.get(page) || 0 };
+}
+
+const REASONS = [
+  [/ERR_NAME_NOT_RESOLVED|NS_ERROR_UNKNOWN_HOST/, 'This address does not exist (no DNS entry)'],
+  [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED/, 'The server does not answer'],
+  [/ERR_TOO_MANY_REDIRECTS/, 'The page redirects in a circle'],
+  [/ERR_CERT|ERR_SSL|SSL_ERROR/, 'The secure connection fails'],
+  [/ERR_INTERNET_DISCONNECTED|ERR_ADDRESS_UNREACHABLE|ERR_NETWORK_CHANGED|ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY/, 'No connection to this address from this computer'],
+  [/ERR_UNSAFE_PORT/, 'Browsers do not open this port for safety reasons'],
+  [/Timeout|ERR_TIMED_OUT/i, 'No answer within 30 seconds'],
+];
+/** Why a page did not open, in plain words. */
+const explain = (e) => { const text = firstLine(e); return `${(REASONS.find(([re]) => re.test(text)) || [])[1] || 'The page did not open'} (${text.replace(/^page\.goto: /, '').replace(/ at https?:.*$/, '')})`; };
+
+/** Opens a page, hands it to fn, and always closes it. */
+async function visit(ctx, url, fn, { settle = 250, timeout = 30000 } = {}) {
+  const page = await ctx.newPage();
+  try {
+    await page.goto(url, { waitUntil: 'load', timeout });
+    await page.waitForTimeout(settle);
+    return await fn(page);
+  } finally { await page.close().catch(() => {}); }
+}
+
+/** Closes cookie banners and pop-ups the way a visitor would, so they do not hide the page from the tests. */
+async function clearOverlays(page) {
+  for (let i = 0; i < 3; i++) {
+    let closed = false;
+    for (const frame of page.frames()) {
+      const inBanner = frame !== page.mainFrame();
+      if (inBanner && !/consent|cookie|privacy|cmp|sp_message/i.test(frame.url() + frame.name())) continue;
+      closed = await frame.evaluate((anywhere) => {
+        const ORDER = [/^(reject|decline|refuse|deny|no,? thanks|not now|(only|use) (necessary|essential)|necessary only)\b/i, /^(accept|agree|allow|i agree|ok|okay|got it|i understand|understood)\b/i, /^(close|dismiss|skip|maybe later)\b|^[×✕✖xX]$/i];
+        const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && (!e.checkVisibility || e.checkVisibility()); };
+        const covers = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height > innerWidth * innerHeight * 0.04; };
+        const boxes = anywhere ? [document.body] : [...document.body.querySelectorAll('*')].filter((e) =>
+          (e.matches('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]') || getComputedStyle(e).position === 'fixed') && visible(e) && covers(e));
+        for (const words of ORDER) for (const box of boxes)
+          for (const b of box.querySelectorAll('button,[role=button],input[type=button],a:not([href]),a[href^="#"],a[href^="javascript:"]')) {
+            const label = (b.innerText || b.value || b.getAttribute('aria-label') || '').trim();
+            if (visible(b) && words.test(label)) { b.click(); return true; }
+          }
+        return false;
+      }, inBanner).catch(() => false);
+      if (closed) break;
+    }
+    if (!closed) return;
+    await page.waitForTimeout(250);
+  }
+}
+
+/** True when the top left quarter of a picture was drawn over all of it. */
+function repeats(png) {
+  const { width, height, data } = PNG.sync.read(png), half = (width >> 1) * 4, low = (height >> 1) * width * 4;
+  for (let at = 0; at < low; at += width * 4) {
+    const left = data.subarray(at, at + half);
+    if (!left.equals(data.subarray(at + half, at + 2 * half)) || !left.equals(data.subarray(at + low, at + low + half))) return false;
+  }
+  return true;
+}
+/** Takes a picture of a simulated phone or tablet. On a busy computer Chrome now and then repeats the top left corner
+    over the whole picture. It is then taken again, because the comparison with the last run would call it a change. */
+async function picture(page, file) {
+  for (let i = 0; i < 4 && repeats(await page.screenshot({ path: file })); i++) await page.waitForTimeout(150);
+}
+
+module.exports = { launch, recordMetrics, guardedContext, visit, clearOverlays, explain, picture, repeats };
