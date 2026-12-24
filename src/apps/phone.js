@@ -54,7 +54,7 @@ async function runOnPhone(app, phone, t) {
     if (frozen && !found.some((c) => c.kind === 'freeze')) found.push({ ...frozen, kind: 'freeze', title: 'App freezes', text: `It did not answer for ${Math.round(frozen.ms / 1000)} seconds` });
     frozen = null;
     for (const c of found) {
-      const hang = c.kind === 'freeze', weak = hang && c.process && lame(), place = hang ? doing : `${c.title} ${c.text.split(' at ').at(-1)}`; // Android's own limit does not care how slow the phone is
+      const hang = c.kind === 'freeze', weak = hang && (c.unsure || c.process) && lame(), place = hang ? doing : `${c.title} ${c.text.split(' at ').at(-1)}`; // Android's own limit does not care how slow the phone is
       seen.add(c.key);
       c.known = seen.has(place);
       seen.add(place);
@@ -78,7 +78,8 @@ async function runOnPhone(app, phone, t) {
   const look = async () => {
     const since = Date.now();
     let mute = 0, tries = 0;
-    const note = () => { if (tries > 1 && mute > 5000 * pace) frozen = { ms: mute, doing }; }; // Android itself calls 5 seconds without an answer a freeze
+    // Android itself calls 5 seconds without an answer a freeze. On a slow emulator nobody can be sure, so there it becomes a hint.
+    const note = () => { const sure = mute > 5000 * pace; if (tries > 1 && (sure || (lame() && mute > 15000))) frozen = { ms: mute, doing, unsure: !sure }; };
     for (let i = 0; i < 4 || (mute && Date.now() - since < 40000 * pace); i++) {
       const answer = await read(), s = readScreen(answer);
       if (/null root node/.test(answer)) { mute = Date.now() - since; tries++; }
@@ -397,7 +398,7 @@ async function runOnPhone(app, phone, t) {
       const broken = async (now) => {
         const l = await crashes(blame, s.page), hang = l?.every((c) => c.kind === 'freeze');
         if (!l) return false;
-        s.page.actions.push({ label: next.label, result: hang ? 'freezes' : 'crash' });
+        s.page.actions.push({ label: next.label, result: !hang ? 'crash' : l.every((c) => c.unsure) ? 'answers very slowly' : 'freezes' });
         if (hang && now) ready = now; else { from = null; await fresh(); }
         return true;
       };

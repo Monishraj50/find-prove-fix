@@ -20,7 +20,7 @@ window.QA_API = (function () {
     return Object.assign(r, summarize(r.pages, r.methods), { quick: !!settings.quick, durationMs: all ? r.durationMs : 0 });
   }
   const key = (r) => r.app?.Identifier || r.folder || r.target;
-  const used = runs.filter((r) => r.group === 'app' && r.report.devices.length).reverse(); // apps that were recorded on a phone, the newest first
+  const used = runs.filter((r) => r.group === 'app' && r.report.devices.length).sort((a, b) => a.report.score - b.report.score); // apps that were recorded on a phone, the one with the most problems first
 
   return {
     samples: Object.fromEntries(['web', 'app', 'code'].map((k) => [k, [...new Set([...used, ...runs].filter((r) => r.group === k).map((r) => r.report.target))]])),
