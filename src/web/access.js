@@ -1,10 +1,11 @@
 // Several accounts of the same site: can one of them open what belongs to another one? Only reads, changes nothing.
 const { guardedContext } = require('./browser');
 const { runFlows } = require('./journeys');
-const { isRiskyAddress, RISKY_LABEL } = require('./safety');
+const { isRiskyAddress } = require('./safety');
 const { issue, pool } = require('../util');
 
 const MOST = 15, STAFF = /admin|staff|manager|support|owner|boss|editor|operator/i;
+const LEAVES = /log ?(out|off)|sign ?out|delete|remove|cancel|unsubscribe|abmeld|déconn|cerrar ses/i; // only links are opened, so "My orders" is fine
 const KEYS = /^(authorization|x-auth-token|x-access-token|x-api-key)$/;
 const plain = (u) => u.split('#')[0];
 /** The words of an answer, without what changes at every call. */
@@ -26,7 +27,7 @@ async function collect(browser, options, startUrl, site, seeds = []) {
       offered.add(plain(page.url()));
       for (const { href, text } of await page.evaluate(() => [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, text: a.innerText })))) {
         const u = plain(href);
-        if (!/^https?:/.test(u) || !site.has(u) || isRiskyAddress(u) || RISKY_LABEL.test(text)) continue;
+        if (!/^https?:/.test(u) || !site.has(u) || isRiskyAddress(u) || LEAVES.test(text)) continue;
         offered.add(u);
         if (!seen.has(u)) { seen.add(u); todo.push(u); }
       }
