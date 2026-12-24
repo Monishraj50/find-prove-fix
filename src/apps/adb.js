@@ -126,12 +126,21 @@ const everything = (n) => [n, ...n.inside.flatMap(everything)];
 const spoken = (n) => (n.text || n.desc || n.hint || everything(n).slice(1).map((x) => x.text || x.desc).filter(Boolean).join(' ').slice(0, 60)).replace(/\s+/g, ' ');
 const called = (n) => `${spoken(n) || n.id.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2') || n.type}${n.where ? ` (${n.where})` : ''}`;
 
+/** Small pictures often lie under a larger invisible area that takes the taps for them. A dark layer over the whole screen is no such area. */
+function tapArea(n) {
+  let top = n;
+  while (top.parent) top = top.parent;
+  const holds = (x, y) => x.box[0] <= y.box[0] && x.box[1] <= y.box[1] && x.box[2] >= y.box[2] && x.box[3] >= y.box[3], size = ([a, b, c, d]) => (c - a) * (d - b);
+  const all = everything(top), taps = all.filter((x) => x.tap || x.field);
+  return taps.find((x) => x !== n && x.type === 'View' && !x.inside.length && !spoken(x) && x.layer > n.layer && x.parent === n.parent && holds(x, n) && size(x.box) < size(top.box) / 6 && !taps.some((y) => y !== x && y !== n && holds(x, y)));
+}
+
 /** A place where a finger really meets this control. A bar or another control may lie over a part of it. null: it is hidden completely. */
 function aim(n, bars = []) {
   const line = (x) => { const l = []; for (; x; x = x.parent) l.unshift(x); return l; }, mine = line(n), [a, b, c, d] = n.box;
   const over = (x) => { const other = line(x), i = other.findIndex((p, k) => p !== mine[k]); return i > 0 && !!mine[i] && other[i].layer > mine[i].layer; }; // newer versions of Android tell what is drawn later
-  const above = [...everything(mine[0]).filter((x) => (x.tap || x.field || x.scrolls || x.id === 'action_bar_container') && over(x)), ...bars].map((x) => x.box);
+  const area = tapArea(n), above = [...everything(mine[0]).filter((x) => x !== area && (x.tap || x.field || x.scrolls || x.id === 'action_bar_container') && over(x)), ...bars].map((x) => x.box);
   return [[5, 5], [5, 8], [5, 2], [2, 5], [8, 5], [2, 8], [8, 8], [5, 9.5], [5, 0.5]].map(([x, y]) => [a + (c - a) * x / 10, b + (d - b) * y / 10]).find(([x, y]) => !above.some((o) => x >= o[0] && x <= o[2] && y >= o[1] && y <= o[3])) || null;
 }
 
-module.exports = { listPhones, pickPhone, readCrashes, readScreen, spoken, called, aim, quote };
+module.exports = { listPhones, pickPhone, readCrashes, readScreen, spoken, called, aim, tapArea, quote };

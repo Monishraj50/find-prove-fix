@@ -130,6 +130,16 @@ test('a control counts only if there is something to see at its place', () => {
   assert.equal(at((x, y) => (inside(x, y, [40, 46, 100, 60]) || y < 30 ? red : white), box), false, 'hidden behind a panel, with other things nearby');
   assert.equal(at((x, y) => (inside(x, y, [0, 0, 100, 60]) ? red : white), [0, 0, 100, 60]), true, 'a coloured area at the edge');
 });
+test('a larger invisible area over a small picture takes its taps', () => {
+  const node = (type, id, [a, b, c, d], layer, tap, inside = '') => `<node class="android.${type}" resource-id="com.demo:id/${id}" package="com.demo" bounds="[${a},${b}][${c},${d}]" drawing-order="${layer}" enabled="true" clickable="${tap}">${inside}</node>`;
+  const screen = (area, other = '') => readScreen(`<hierarchy>${node('widget.FrameLayout', 'root', [0, 0, 360, 720], 0, false, node('widget.ImageView', 'back', [16, 18, 40, 42], 1, true) + other + node('view.View', 'area', area, 3, true))}</hierarchy>`);
+  const look = (ui) => [aim(ui.find((n) => n.id === 'back')), checkScreen(ui, 1, [360, 720]).filter((i) => /small/.test(i.title)).map((i) => i.detail)], small = ['back (24 x 24 dp)'];
+  assert.deepEqual(look(screen([4, 4, 84, 64])), [[28, 30], []]);
+  assert.deepEqual(checkScreen(screen([4, 4, 84, 64]), 1, [360, 720]).map((i) => `${i.title}: ${i.detail}`), ['Buttons without a name: back'], 'the area is no button of its own');
+  assert.deepEqual(look(screen([0, 0, 360, 720])), [null, small], 'a dark layer over the whole screen is something else');
+  assert.deepEqual(look(screen([4, 4, 104, 64], node('widget.ImageView', 'more', [50, 18, 100, 66], 2, true)))[0], [28, 30], 'it may touch another button');
+  assert.deepEqual(look(screen([4, 4, 104, 68], node('widget.ImageView', 'more', [50, 18, 100, 66], 2, true))), [null, small], 'but it cannot belong to two');
+});
 test('screens are told apart, also in apps that do not name their parts', () => {
   const screen = (...parts) => signature('Main', parts.map(([type, id, text]) => ({ type, id, text, desc: '' })));
   const [home, settings, later] = [['Home', 'Welcome', '3 new'], ['Settings', 'Language', '3 new'], ['Home', 'Welcome', '4 new']].map((l) => screen(['FrameLayout', 'content', ''], ...l.map((t) => ['View', '', t]))); // Flutter, Compose

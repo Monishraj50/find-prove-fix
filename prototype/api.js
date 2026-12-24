@@ -20,17 +20,17 @@ window.QA_API = (function () {
     return Object.assign(r, summarize(r.pages, r.methods), { quick: !!settings.quick, durationMs: all ? r.durationMs : 0 });
   }
   const key = (r) => r.app?.Identifier || r.folder || r.target;
-  const used = runs.filter((r) => r.group === 'app' && r.report.devices.length); // apps that were recorded on a phone
+  const used = runs.filter((r) => r.group === 'app' && r.report.devices.length).reverse(); // apps that were recorded on a phone, the newest first
 
   return {
     samples: Object.fromEntries(['web', 'app', 'code'].map((k) => [k, [...new Set([...used, ...runs].filter((r) => r.group === k).map((r) => r.report.target))]])),
     methods: async () => info,
-    phones: async () => ({ phones: used.map((r) => ({ serial: r.id, model: `${r.report.devices[0]}, recorded`, state: 'device' })), why: 'A prototype cannot reach a phone. The real tool looks for phones that are connected with a cable and can then run ten more tests on them.' }),
+    phones: async () => ({ phones: used.filter((r, i) => used.findIndex((x) => x.report.devices[0] === r.report.devices[0]) === i).map((r) => ({ serial: r.id, model: `${r.report.devices[0]}, recorded`, state: 'device' })), why: 'A prototype cannot reach a phone. The real tool looks for phones that are connected with a cable and can then run ten more tests on them.' }),
     running: async () => [],
     async start(s) {
       const run = runs.filter((r) => r.group === s.kind && r.report.target === s.target).at(-1);
       if (!run) throw new Error(`The prototype only shows recorded tests of "${this.samples[s.kind].join('" and "')}". The real tool tests anything you enter here`);
-      if (s.phone && !used.includes(run)) throw new Error(`This prototype recorded only ${used[0].report.target} on a phone. For ${s.target}, choose "Only the app file"`);
+      if (s.phone && !used.includes(run)) throw new Error(`This prototype recorded only ${used.map((r) => r.report.target).join(' and ')} on a phone. For ${s.target}, choose "Only the app file"`);
       const report = only(run.report, s), id = `new${++count}`, steps = run.events.filter((e) => { if (e.phase === 'phone' && !s.phone) return false; const ids = PART[e.phase] || [e.phase]; return !report.methods.some((m) => ids.includes(m.id)) || report.methods.some((m) => ids.includes(m.id) && m.ran); });
       report.startedAt = new Date().toISOString();
       jobs.set(id, { steps, report });

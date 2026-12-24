@@ -12,7 +12,7 @@ const { METHODS } = require('../methods');
 const { RISKY_LABEL } = require('../web/safety');
 const { launcher } = require('./android');
 const { readZip } = require('./open');
-const { pickPhone, readCrashes, readScreen, spoken, called, aim, quote } = require('./adb');
+const { pickPhone, readCrashes, readScreen, spoken, called, aim, tapArea, quote } = require('./adb');
 
 const SECRET = 'Qa7391geheim'; // typed into password fields, then looked for in the phone's log
 const PERMISSION = /permissioncontroller|packageinstaller/;
@@ -158,8 +158,9 @@ async function runOnPhone(app, phone, t) {
   };
   const id = (n) => `${n.type}#${n.id}|${called(n)}`;
   const list = (s, ui) => {
-    for (const n of ui) {
-      if (!n.tap || !n.enabled || n.pkg !== app.pkg || n.field || n.box[2] - n.box[0] < 4 || s.done.has(id(n)) || s.todo.some((x) => x.id === id(n)) || (!spoken(n) && halfHidden(n, ui))) continue;
+    const area = (n) => /Layout|Group$|^View$/.test(n.type) && !n.parent?.scrolls && !/(List|Grid|Recycler)View$/.test(n.parent?.type), areas = tapAreas(ui); // real buttons first: a large area often opens a panel over them
+    for (const n of [...ui].sort((a, b) => area(a) - area(b))) {
+      if (!n.tap || !n.enabled || n.pkg !== app.pkg || n.field || areas.has(n) || n.box[2] - n.box[0] < 4 || s.done.has(id(n)) || s.todo.some((x) => x.id === id(n)) || (!spoken(n) && halfHidden(n, ui))) continue;
       if (risky(called(n))) { s.done.add(id(n)); s.page.actions.push({ label: called(n), result: 'skipped, could change something' }); continue; }
       if (!free(n)) { s.hidden.set(id(n), called(n)); continue; } // perhaps it can be reached after scrolling
       // Rows of a list share their id. Many modern apps have no ids at all: there, rows are equally wide neighbours in a list.
@@ -722,6 +723,8 @@ function tooLarge(before, now) {
     return same.length && !same.every((x) => cut(x, n)) ? [] : [`"${said(n).replace(/\s+/g, ' ').slice(0, 40)}" (${same.length ? 'cut off' : 'not visible'})`];
   });
 }
+/** Invisible areas that only make the buttons under them easier to hit. They are no buttons of their own. */
+const tapAreas = (ui) => new Set(ui.filter((n) => n.tap).map(tapArea));
 /** A row at the edge of a list, or behind a bar of the phone: its text may be out of sight. Then other rows of the same kind have a name. */
 function halfHidden(n, ui) {
   let list = n.parent;
@@ -747,13 +750,13 @@ function underBars(ui, bars) {
 }
 /** What TalkBack users and people with large fingers would notice on this screen. */
 function checkScreen(ui, density, [width, height]) {
-  const nameless = [], tiny = [], fields = [], out = [];
+  const nameless = [], tiny = [], fields = [], out = [], areas = tapAreas(ui);
   for (const n of ui) {
-    const [a, b, c, d] = n.box, w = (c - a) / density, h = (d - b) / density;
+    const [a, b, c, d] = (tapArea(n) || n).box, w = (c - a) / density, h = (d - b) / density;
     if (w < 2 || h < 2 || !n.enabled || /systemui/.test(n.pkg)) continue;
     const me = n.id || called(n);
     if (n.field) { if (!n.text && !n.desc && !n.hint) fields.push(me); continue; }
-    if (!n.tap) continue;
+    if (!n.tap || areas.has(n)) continue;
     if (!spoken(n) && !halfHidden(n, ui)) nameless.push(me);
     const cut = a <= 0 || c >= width || b <= 0 || d >= height || n.parent?.scrolls; // partly scrolled away: its real size is unknown
     if (!cut && (w < 47 || h < 47)) tiny.push(`${called(n).replace(/\)$/, n.where ? ', ' : ')')}${n.where ? '' : ' ('}${Math.round(w)} x ${Math.round(h)} dp)`);
