@@ -37,11 +37,13 @@ test('Android: split packages are put together', async () => {
   assert.deepEqual([app.format, app.parts, app.pkg, app.libraries().map((l) => l.abi)], ['Split APK package', 2, 'com.demo.good', ['arm64-v8a']]);
 });
 test('Android: web links are confirmed by the website', async () => {
-  const app = openAndroid(`${APPS}/bad.apk`), answer = (status, body) => async (url) => { assert.equal(url, 'https://shop.example/.well-known/assetlinks.json'); return { status, text: async () => body }; }, text = async (...a) => show(await appLinks(app, answer(...a)));
+  const app = openAndroid(`${APPS}/bad.apk`), answer = (status, body) => async (url) => { assert.equal(url, 'https://shop.example/.well-known/assetlinks.json'); return { status, text: async () => body }; }, text = async (...a) => show(await appLinks(app, { get: answer(...a), single: true }));
   const entry = (pkg, print) => JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: [print] } }]);
   assert.match(await text(404, ''), /open the browser instead of the app .*HTTP 404/); assert.match(await text(200, entry('other.app', 'x')), /does not name com\.demo\.bad/); assert.match(await text(200, entry('com.demo.bad', 'AA')), /another certificate/);
   assert.equal(await text(200, entry('com.demo.bad', app.signature().cert.fingerprint256)), '');
-  assert.equal(await appLinks(openAndroid(`${APPS}/good.apk`), answer(500, '')), null);
+  assert.equal(await appLinks(openAndroid(`${APPS}/good.apk`), { get: answer(500, '') }), null);
+  let n = 0;
+  assert.doesNotMatch(show(await appLinks(app, { get: async (url) => answer(...(++n === 1 ? [503, ''] : [200, '[]']))(url) })), /HTTP 503/, 'a website that was busy for a moment is asked again');
 });
 
 // ---- iPhone: a tiny program file is put together here, because it can only be compiled on a Mac ----

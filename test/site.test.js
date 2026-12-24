@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const { good, serve, check, find, show, has, none, tmp } = require('./helpers');
 const { runTest } = require('../src/web');
+const { approveLook } = require('../src/finish');
 
 test('privacy: trackers and cookies before consent, and no policy', async () => {
   // Nothing leaves the computer: the tracker address is only named, the test browser has no route to it.
@@ -81,6 +82,7 @@ test('regression: the second run is compared with the first, by problems and by 
     assert.match(c.added.map((x) => x.title).join(), /Buttons must have/);
     assert.equal(c.visual.length, 1);
     assert.ok(fs.existsSync(`${keep}/2/${c.visual[0].diff}`));
+    approveLook(`${keep}/2`);
     const again = (await runTest(site.url, { ...opts, outDir: `${keep}/3` })).report.comparison;
     assert.deepEqual([again.added, again.fixed, again.visual], [[], [], []], 'nothing changed, so nothing may be reported');
   } finally { await site.close(); fs.rmSync(keep, { recursive: true }); }

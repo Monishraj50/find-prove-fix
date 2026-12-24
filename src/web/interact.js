@@ -92,7 +92,7 @@ async function explore({ ctx, blocked }, p, tried, max = 40) {
   await page.close().catch(() => {});
   p.actions = actions;
   p.issues.push(...issues);
-  if (p.metrics.inp > 500) p.issues.push(issue('speed', p.metrics.inp > 1000 ? 'major' : 'minor', 'Slow reaction to a click (INP)', `${p.metrics.inp} ms. Good is up to 200 ms`, 'Do less work directly after a click, and show a first reaction at once.'));
+  if (p.metrics.inp > 500) p.issues.push({ needs: 'clicking', ...issue('speed', p.metrics.inp > 1000 ? 'major' : 'minor', 'Slow reaction to a click (INP)', `${p.metrics.inp} ms. Good is up to 200 ms`, 'Do less work directly after a click, and show a first reaction at once.') });
   return left;
 }
 
@@ -186,7 +186,7 @@ async function monkey({ ctx, blocked }, p, { seed, actions = 60 }) {
     if (seen.crashed) add('critical', 'Page crashes', `After ${last} (action ${did}, seed ${seed})`, 'Repeat the test with this seed while the browser console is open.');
   } catch (e) { if (!seen.crashed) add('info', 'Random use stopped early', firstLine(e)); }
   // Errors that a plain click also causes are already reported there.
-  const known = p.issues.filter((i) => i.method === 'clicking').map((i) => i.detail).join('\n');
+  const known = [...(p.first?.issues || []), ...p.issues].filter((i) => i.method === 'clicking').map((i) => i.detail).join('\n');
   for (const [e, when] of found) if (!known.includes(e)) add('major', 'Random use causes an error', `${e}, ${when} (seed ${seed})`, 'Repeat the action described here with the browser console open.');
   await page.close().catch(() => {});
   return did;

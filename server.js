@@ -10,6 +10,7 @@ const { GROUPS, METHODS } = require('./src/methods');
 const { builtIn } = require('./src/personas');
 const DEVICES = require('./src/devices');
 const { TESTS, APP_FILE, withHome, reportsFolder } = require('./src/run');
+const { markFine, unmarkFine, approveLook } = require('./src/finish');
 const { listPhones } = require('./src/apps/adb');
 const { renderPdf } = require('./src/report');
 const { firstLine } = require('./src/util');
@@ -75,7 +76,7 @@ function next() {
 }
 
 /** Takes over only known settings of the right type. The tests check their values. */
-const SETTINGS = { quick: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', minutes: 'number', seed: 'number', login: 'string', flows: 'string', ownPersonas: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', personas: 'list', load: 'object', stress: 'object' };
+const SETTINGS = { quick: 'boolean', again: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', minutes: 'number', seed: 'number', login: 'string', flows: 'string', ownPersonas: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', personas: 'list', load: 'object', stress: 'object' };
 function settings(body) {
   const opts = {};
   for (const [name, type] of Object.entries(SETTINGS)) {
@@ -162,6 +163,11 @@ app.get('/api/reports/:report/pdf', async (req, res) => {
   try { const file = path.join(req.dir, 'report.pdf'); if (!fs.existsSync(file)) await renderPdf(req.dir); res.download(file, `${fileName(req.dir)}.pdf`, { dotfiles: 'allow' }); } catch (e) { refuse(res, 500, firstLine(e)); }
 });
 app.get('/api/reports/:report/csv', (req, res) => res.download(path.join(req.dir, 'problems.csv'), `${fileName(req.dir)}.csv`, { dotfiles: 'allow' }));
+// ---- What somebody decides about a report. The answer is always the report as it is now ----
+const decide = (change) => (req, res) => { try { res.json(change(req.dir, req.body || {}, req.params)); } catch (e) { refuse(res, 400, firstLine(e)); } };
+app.post('/api/reports/:report/fine', decide((dir, { method, title, everywhere, why }) => markFine(dir, { method, title, everywhere: !!everywhere, why })));
+app.delete('/api/reports/:report/fine/:id', decide((dir, _, { id }) => unmarkFine(dir, id)));
+app.post('/api/reports/:report/look', decide((dir, { url, screen, undo }) => approveLook(dir, { url, screen, undo: !!undo })));
 app.delete('/api/reports/:report', (req, res) => { fs.rmSync(req.dir, { recursive: true, force: true }); res.json({ ok: true }); });
 
 app.use((req, res) => (req.accepts(['json', 'html']) === 'html' ? res.status(404).send(LOST) : refuse(res, 404, 'Not found')));

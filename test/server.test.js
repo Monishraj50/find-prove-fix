@@ -110,3 +110,21 @@ test('dashboard: runs tests one after the other, shows progress, stops them and 
     assert.deepEqual((await get('/api/reports')).json.map((r) => r.id), [second]);
   } finally { await site.close(); }
 }));
+test('dashboard and command line: "This is fine", and taking it back', () => dashboard(async ({ dir, get, post, send, events }) => {
+  const app = (await send(path.join(APPS, 'bad.apk'))).json.id, id = (await post('/api/tests', { kind: 'app', target: app, again: false })).json.id, one = async () => (await get('/api/reports')).json[0];
+  assert.equal((await events(id)).at(-1).phase, 'done');
+  const before = (await get(`/api/reports/${id}`)).json, first = before.problems[0], what = { method: first.method, title: first.title, everywhere: true, why: 'only a test' };
+  const marked = await post(`/api/reports/${id}/fine`, what);
+  assert.equal(marked.status, 200); assert.deepEqual([marked.json.fine[0].title, marked.json.accepted[0].why, marked.json.problems.length], [first.title, 'only a test', before.problems.length - 1]);
+  assert.deepEqual((await one()).totals, marked.json.totals, 'the list of reports shows the new numbers');
+  assert.ok((await get(`/reports/${id}/index.html`)).text.includes('only a test'), 'the saved page is new too');
+  assert.deepEqual([(await post(`/api/reports/${id}/fine`, what)).status, (await post(`/api/reports/${id}/fine`, {})).status, (await post(`/api/reports/${id}/look`, {})).status, (await post('/api/reports/none/fine', what)).status], [400, 400, 400, 404]);
+  // The list also works on the command line, for example for automatic checks on another computer.
+  const list = path.join(dir, 'fine.json'), mine = path.join(dir, '..', `${path.basename(dir)}-list.json`), count = (out) => Number(out.match(/(\d+) critical/)?.[1] || 0);
+  fs.copyFileSync(list, mine);
+  const [with1, without, missing] = await Promise.all([cli(path.join(APPS, 'bad.apk'), '--once', '--fine', mine), cli(path.join(APPS, 'bad.apk'), '--once'), cli(path.join(APPS, 'bad.apk'), '--fine', 'none.json')]);
+  fs.rmSync(mine);
+  assert.match(with1.out, /1 marked as fine\n/); assert.equal(count(with1.out), count(without.out) - 1); assert.doesNotMatch(without.out, /marked as fine/); assert.equal(missing.code, 1); assert.match(missing.out, /--fine cannot be read/);
+  const back = await get(`/api/reports/${id}/fine/${marked.json.accepted[0].id}`, { method: 'DELETE' });
+  assert.deepEqual([back.json.fine, back.json.score, back.json.problems.length], [[], before.score, before.problems.length]);
+}));

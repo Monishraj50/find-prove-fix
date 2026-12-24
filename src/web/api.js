@@ -39,18 +39,18 @@ function parseApiList(text, env = {}) {
 }
 
 async function runApiList(request, base, calls) {
-  const issues = [];
-  let passed = 0;
+  const issues = [], failed = [];
   for (const c of calls) {
+    const before = issues.length;
     try {
       const r = await request.fetch(new URL(c.target, base).href, { method: c.method, headers: { ...c.headers, ...(c.body && { 'content-type': 'application/json' }) }, data: c.body, timeout: 20000, maxRedirects: 5 });
       const text = await r.text();
       if (r.status() !== c.status) issues.push(issue('api', r.status() >= 500 ? 'critical' : 'major', 'Your API test failed', `${c.line}: the answer was HTTP ${r.status()}`, TELL));
       else if (c.has && !text.includes(c.has)) issues.push(issue('api', 'major', 'Your API test failed', `${c.line}: the answer does not contain "${c.has}"`, 'Compare the answer with what your app expects.'));
-      else passed++;
     } catch (e) { issues.push(issue('api', 'critical', 'Your API test failed', `${c.line}: ${firstLine(e)}`, TELL)); }
+    if (issues.length > before) failed.push(c);
   }
-  return { issues, passed, total: calls.length };
+  return { issues, failed, passed: calls.length - failed.length, total: calls.length };
 }
 
 const PLACES = ['/openapi.json', '/swagger.json', '/v3/api-docs', '/api/openapi.json', '/api-docs.json', '/swagger/v1/swagger.json', '/openapi.yaml'];

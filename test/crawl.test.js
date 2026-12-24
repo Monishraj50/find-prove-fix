@@ -78,3 +78,8 @@ test('typing mistakes are explained before a test starts', () => {
   assert.equal(prepare('localhost:3000/x').startUrl, 'http://localhost:3000/x');
   for (const [a, o, re] of [['nope', {}, /not a web address/], ['file:///etc/passwd', {}, /not a web address/], ['', {}, /not a web address/], ['a.com', { devices: ['fridge'] }, /Unknown screen: fridge/], ['a.com', { browsers: ['ie'] }, /Unknown browser: ie/], ['a.com', { only: ['magic'] }, /Unknown test method: magic/], ['a.com', { maxPages: -1 }, /Pages must be/], ['a.com', { load: { users: 1e6 } }, /Visitors must be/], ['a.com', { flows: 'open /\ndance' }, /line 2/], ['a.com', { api: 'GET /x' }, /API line 1/], ['a.com', { login: 'fill Password with $NOT_SET' }, /NOT_SET/]]) assert.throws(() => prepare(a, o), re);
 });
+test('an error without any text is reported by its status, and only once', async () => {
+  const r = await check({ '/': good('<a href="/gone">Gone</a><a href="/crash">Crash</a>'), '/gone': { status: 404, body: '' }, '/crash': { status: 500, body: '' } }, { only: ['functional', 'links'] });
+  has(r, /links: Broken link .*\/gone/, /functional: Server error HTTP 500/);
+  none(r, /does not open/, /Broken link .*\/crash/);
+});

@@ -88,3 +88,10 @@ test('libraries from npm, Yarn and pnpm are looked up with their exact versions'
 test('wrong folders are refused with a clear message', async () => {
   await assert.rejects(run('/no/such/folder'), /Folder not found/); await assert.rejects(run(__filename), /not a folder/); await assert.rejects(run(tmp()), /contains no files/);
 });
+test('tests of the project that fail by chance do not count, and the others are run twice', async () => {
+  const flaky = "const fs = require('fs'); require('node:test')('sometimes', () => { if (!fs.existsSync('seen')) { fs.writeFileSync('seen', ''); throw new Error('first time'); } });\n", make = (code) => project({ 'package.json': { scripts: { test: 'node --test' } }, 'a.test.js': code }), opts = { authorized: true, only: ['owntests'] };
+  const once = await run(make(flaky), opts), always = await run(make("require('node:test')('never', () => { throw new Error('no'); });\n"), opts), single = await run(make(flaky), { ...opts, again: false });
+  assert.deepEqual([once.problems.length, once.unsure[0].title, once.runs[0].again], [0, "The project's own tests fail", 'passed']); assert.match(note(once, 'owntests'), /failed \(1\), but passed in a second run/);
+  assert.deepEqual([always.problems[0].twice, always.unsure.length, always.runs[0].again], [true, 0, 'failed']);
+  assert.deepEqual([single.problems.length, single.runs[0].again], [1, undefined]);
+});

@@ -10,6 +10,8 @@ const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { lo
 const out = (t) => process.stdout.write(t), line = (t) => out(`${t}\n`);
 const args = process.argv.slice(2), user = args[0] === '-s' ? args.slice(2) : args;
 s.history.push(user.join(' '));
+/** The mode "flaky" breaks each thing only the first time. */
+const first = (what) => mode === 'flaky' && !(s.once ||= {})[what] && (s.once[what] = true);
 
 const stamp = () => { s.t += 1; return `12-23 10:${String(10 + Math.floor(s.t / 60)).padStart(2, '0')}:${String(s.t % 60).padStart(2, '0')}.000`; };
 const crash = (error, message, place) => { const t = stamp(), p = `${t}  4321  4321 E AndroidRuntime: `; s.log.push(`${p}FATAL EXCEPTION: main`, `${p}Process: ${PKG}, PID: 4321`, `${p}java.lang.RuntimeException: Unable to do it`, `${p}\tat android.app.ActivityThread.main(ActivityThread.java:8000)`, `${p}Caused by: ${error}: ${message}`, `${p}\tat android.os.Looper.loop(Looper.java:1)`, `${p}\tat ${PKG}.${place}`); s.running = false; s.app = null; };
@@ -59,13 +61,13 @@ function tap(x, y) {
   const hit = screen().filter((n) => !n[5]?.scroll).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
   s.focus = null; s.toast = id === 'coupon';
   if (id === 'like') s.liked = !s.liked;
-  if (id === 'stock') s.mute = 5; // busy: Android cannot read the screen for a while
+  if (id === 'stock' || (id === 'coupon' && first('freeze'))) s.mute = 5; // busy: Android cannot read the screen for a while
   if (id === 'email' || id === 'password') s.keyboard = true;
   if (id === 'permission_deny_button') { s.ask = false; if (bad) crash('java.lang.SecurityException', 'camera not allowed', 'Camera.open(Camera.java:9)'); } else if (/^permission_allow/.test(id)) { s.ask = false; s.allowed = true; }
   else if (id === 'email' || id === 'password') s.focus = id;
-  else if (id === 'login') { if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password && mode !== 'login' && !bad && !/^(abc|Qa7391geheim)$/.test(s.fields.password)) s.toast = true; s.fault = !!s.fields.email && !s.fields.email.includes('@'); if (s.fault) { if (bad) s.fields = {}; else s.toast = true; return; } if (s.fields.email && s.fields.password && (s.wrong = (mode === 'login' || !bad) && !['abc', ...(mode === 'login' ? [] : ['Qa7391geheim'])].includes(s.fields.password)) === false) { s.session = true; open('Home'); } else if (!s.wrong) open('Menu'); else if (!bad) s.toast = true; }
+  else if (id === 'login') { if (s.fields.email === 'bo@example.com' && first('login')) return; if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password && mode !== 'login' && !bad && !/^(abc|Qa7391geheim)$/.test(s.fields.password)) s.toast = true; s.fault = !!s.fields.email && !s.fields.email.includes('@'); if (s.fault) { if (bad) s.fields = {}; else s.toast = true; return; } if (s.fields.email && s.fields.password && (s.wrong = (mode === 'login' || !bad) && !['abc', ...(mode === 'login' ? [] : ['Qa7391geheim'])].includes(s.fields.password)) === false) { s.session = true; open('Home'); } else if (!s.wrong) open('Menu'); else if (!bad) s.toast = true; }
   else if (id === 'products') open('Products');
-  else if (id === 'menu') { if (bad) crash('java.lang.NullPointerException', 'Attempt to read from null', 'Menu.show(Menu.java:42)'); else open('Menu'); }
+  else if (id === 'menu') { if (bad || first('menu')) crash('java.lang.NullPointerException', 'Attempt to read from null', 'Menu.show(Menu.java:42)'); else open('Menu'); }
   else if (id === 'photo') { if (!s.allowed) s.ask = true; else open('Menu'); }
   else if (id === 'row') { s.product = hit[5].inner; s.pieces = 1; open('Product'); } else if (id === 'more') s.pieces++;
   else if (id === 'fewer') { if (bad && s.pieces === 1) crash('java.lang.ArithmeticException', 'divide by zero', 'Product.price(Product.java:28)'); else s.pieces = Math.max(1, s.pieces - 1); } else if (id === 'news') s.news = !s.news;
@@ -79,13 +81,13 @@ function shell(cmd) {
   if (/^pm path/.test(c)) return s.installed ? line(`package:/data/app/${PKG}/base.apk`) : undefined;
   if (/^pm clear/.test(c)) { s.saved = null; Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false, session: false }); return line('Success'); }
   if ((m = c.match(/^settings get (\w+ \w+)/))) return line(s.set[m[1]] ?? 'null');
-  if ((m = c.match(/^settings put (\w+ \w+) (\S+)/))) { const was = wide(); s.set[m[1]] = m[2]; if (was !== wide() && s.app) { if (bad) { s.leaked++; s.fields = {}; } else s.closed = (s.closed || 0) + 1; } return undefined; }
+  if ((m = c.match(/^settings put (\w+ \w+) (\S+)/))) { const was = wide(); s.set[m[1]] = m[2]; if (was !== wide() && s.app) { if (bad) { s.leaked++; s.fields = {}; } else if (first('turn')) s.fields = {}; else s.closed = (s.closed || 0) + 1; } return undefined; }
   if ((m = c.match(/^settings delete (\w+ \w+)/))) { delete s.set[m[1]]; return undefined; }
   if (/^cmd uimode night/.test(c)) { if (w[3]) s.night = w[3]; return line(`Night mode: ${s.night}`); }
   if (/^cmd alarm set-timezone/.test(c)) { if (mode !== 'no-zone') s.zone = w[3]; return undefined; }
   if (/^wm density/.test(c)) return line('Physical density: 480');
   if (/^wm size/.test(c)) return line('Physical size: 1080x2160');
-  if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); if (old && cold) { s.window = true; s.mute = 1; s.loading = 3; return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: timeout\nActivity: ${PKG}/.Main\nWaitTime: 12388\nComplete`); } return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
+  if (/^am start/.test(c)) { if (mode === 'crash-at-start' || first('start')) { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); if (old && cold) { s.window = true; s.mute = 1; s.loading = 3; return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: timeout\nActivity: ${PKG}/.Main\nWaitTime: 12388\nComplete`); } return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
   if (/^am force-stop/.test(c)) { s.saved = null; s.running = false; s.app = null; s.ask = false; return undefined; }
   if (/^am kill/.test(c)) { if (!s.app && s.running) { s.running = false; if (!bad) s.saved = { stack: s.stack, fields: s.fields }; } return undefined; }
   if (/^pidof/.test(c)) return s.running ? line('4321') : undefined;
@@ -117,7 +119,7 @@ function shell(cmd) {
   if (/^cmd power set-mode/.test(c)) { s.saver = w[3] === '1' && s.battery === 'unplug'; return undefined; }
   if (/^dumpsys battery/.test(c)) { s.battery = w[2]; if (w[2] === 'reset') s.saver = false; return undefined; }
   if (/^cmd connectivity airplane-mode/.test(c)) { s.airplane = w[3] === 'enable'; return undefined; }
-  if (/^monkey/.test(c)) { if (bad) { crash('java.lang.ArithmeticException', 'divide by zero', 'Cart.total(Cart.java:88)'); return line(`:Monkey: seed=7 count=600\n// CRASH: ${PKG} (pid 4321)\n// Short Msg: java.lang.ArithmeticException\n** Monkey aborted due to error.\nEvents injected: 214`); } return line(':Monkey: seed=7 count=600\nEvents injected: 600\n// Monkey finished'); }
+  if (/^monkey/.test(c)) { if (bad || first('monkey')) { crash('java.lang.ArithmeticException', 'divide by zero', 'Cart.total(Cart.java:88)'); return line(`:Monkey: seed=7 count=600\n// CRASH: ${PKG} (pid 4321)\n// Short Msg: java.lang.ArithmeticException\n** Monkey aborted due to error.\nEvents injected: 214`); } return line(':Monkey: seed=7 count=600\nEvents injected: 600\n// Monkey finished'); }
   return undefined; // wm dismiss-keyguard, svc, pkill, rm ...
 }
 

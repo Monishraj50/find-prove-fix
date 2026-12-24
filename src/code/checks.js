@@ -190,22 +190,26 @@ function counts(out) {
   const cover = last(/^\W*all files\s*\|\s*([\d.]+)/gim) ?? last(/^TOTAL\s.*?(\d+)%/gm) ?? last(/^coverage: ([\d.]+)% of statements/gm);
   return { passed, failed, cover };
 }
-async function ownTests(p, outDir, tell, limit = 600000) {
+async function ownTests(p, outDir, tell, { single, limit = 600000 } = {}) {
   const list = ownPrograms(p), out = [], notes = [];
   if (!list.length) return null;
   p.runs = [];
   for (const t of list) {
     if (t.before) { out.push(issue('owntests', 'info', `${t.name} could not run`, t.before, '')); continue; }
     tell(`Running: ${t.name}`);
-    const began = Date.now(), r = await start(t.program, t.args, { cwd: p.dir, timeout: limit, env: { CI: '1', NODE_TEST_CONTEXT: undefined, FORCE_COLOR: '0' } }), c = counts(r.out), ms = Date.now() - began;
+    const run = () => start(t.program, t.args, { cwd: p.dir, timeout: limit, env: { CI: '1', NODE_TEST_CONTEXT: undefined, FORCE_COLOR: '0' } });
+    const began = Date.now(), r = await run(), c = counts(r.out), ms = Date.now() - began;
     const absent = r.missing || (r.code && /No module named pytest|command not found|not recognized as/.test(r.out)), none = r.code === 5 && /pytest/.test(t.args.join(' '));
     if (absent || none) { out.push(issue('owntests', 'info', `${t.name} could not run`, none ? 'No tests were found in the files' : `"${path.basename(t.args.includes('pytest') ? 'pytest' : t.program)}" is not installed on this computer`, '')); continue; }
     const file = `own-tests-${p.runs.length + 1}.txt`;
     fs.writeFileSync(path.join(outDir, file), r.out);
-    p.runs.push({ name: t.name, command: [path.basename(t.program), ...t.args].join(' '), ok: r.code === 0 && !r.late, ms, ...c, file });
-    notes.push(`${t.name}: ${r.late ? 'stopped after 10 minutes' : r.code === 0 ? `passed${c.passed ? ` (${c.passed})` : ''}` : `failed${c.failed ? ` (${c.failed})` : ''}`}${c.cover === undefined ? '' : `, ${c.cover}% of the code is covered`}`);
+    // Tests can fail by chance, so failed ones get a second run. Types and code rules give the same answer every time.
+    let again;
+    if (r.code && !r.late && t.severity === 'critical' && !single && ms < 300000) { tell(`Second run: ${t.name}`); const x = await run(); again = x.code === 0 && !x.late ? 'passed' : 'failed'; }
+    p.runs.push({ name: t.name, command: [path.basename(t.program), ...t.args].join(' '), ok: r.code === 0 && !r.late, ms, ...c, file, ...(again && { again }) });
+    notes.push(`${t.name}: ${r.late ? 'stopped after 10 minutes' : r.code === 0 ? `passed${c.passed ? ` (${c.passed})` : ''}` : `failed${c.failed ? ` (${c.failed})` : ''}${again === 'passed' ? ', but passed in a second run' : ''}`}${c.cover === undefined ? '' : `, ${c.cover}% of the code is covered`}`);
     if (r.late) out.push(issue('owntests', 'major', `${t.name} do not come to an end`, 'Stopped after 10 minutes', 'Look for a test that waits for something.'));
-    else if (r.code) out.push(issue('owntests', t.severity, { Tests: 'The project\'s own tests fail', Types: 'The types do not fit together', 'Code rules': 'The project breaks its own code rules' }[t.name] || `${t.name} fail`, `${c.failed ? `${c.failed} failed${c.passed ? `, ${c.passed} passed` : ''}. ` : ''}${r.out.split('\n').map((l) => l.trim().replace(/ \([\d.]+ ?ms\)$/, '')).filter((l) => !/^\S+ failing tests:$/.test(l) && /^(not ok|✖|✕|×|●|FAIL|FAILED|E  |--- FAIL|error|.*\berror TS\d+|\w*Error:)/i.test(l)).filter((l, i, all) => all.indexOf(l) === i).slice(0, 3).join(' · ')}`, `Run "${[path.basename(t.program), ...t.args].join(' ')}" in the project. The full output is in ${file}.`));
+    else if (r.code) out.push({ ...issue('owntests', t.severity, { Tests: 'The project\'s own tests fail', Types: 'The types do not fit together', 'Code rules': 'The project breaks its own code rules' }[t.name] || `${t.name} fail`, `${c.failed ? `${c.failed} failed${c.passed ? `, ${c.passed} passed` : ''}. ` : ''}${r.out.split('\n').map((l) => l.trim().replace(/ \([\d.]+ ?ms\)$/, '')).filter((l) => !/^\S+ failing tests:$/.test(l) && /^(not ok|✖|✕|×|●|FAIL|FAILED|E  |--- FAIL|error|.*\berror TS\d+|\w*Error:)/i.test(l)).filter((l, i, all) => all.indexOf(l) === i).slice(0, 3).join(' · ')}`, `Run "${[path.basename(t.program), ...t.args].join(' ')}" in the project. The full output is in ${file}.`), ...(again && { [again === 'passed' ? 'once' : 'twice']: true }) });
   }
   if (!p.runs.length) { p.whyNot = out.map((i) => `${i.title}: ${i.detail}`).join('. '); return null; }
   p.runNote = notes.join('. ');

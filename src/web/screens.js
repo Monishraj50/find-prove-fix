@@ -82,7 +82,7 @@ async function inRegions(browser, pages, { options, log }) {
       try {
         await page.goto(p.url, { waitUntil: 'load', timeout: 30000 });
         await page.waitForTimeout(400);
-        const known = new Set(p.issues.filter((i) => i.method === 'content').map((i) => i.title));
+        const known = new Set([...(p.first?.issues || []), ...p.issues].filter((i) => i.method === 'content').map((i) => i.title));
         const fresh = errors.filter((e) => !(p.known || []).includes(e));
         if (fresh.length) p.issues.push(issue('languages', 'major', 'Script error in another region', `${name}: ${fresh[0]}`, 'Do not read back dates or numbers that were formatted for people. Use ISO dates and plain numbers in code.'));
         for (const i of checks.content(await checks.readPage(page)).filter((x) => x.title === 'Program value shown as text' && !known.has(x.title))) p.issues.push(issue('languages', 'major', 'Date or number breaks in another region', `${name}: ${i.detail}`, i.fix));

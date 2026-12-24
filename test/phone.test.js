@@ -21,7 +21,7 @@ const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !=
 
 test('a buggy app: everything planted is found, risky buttons stay untouched, settings are put back', async () => {
   const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Unicorn' });
-  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /App crashes: ArithmeticException While tapping "Fewer" on Product until the number is below zero/, /Button shows no reaction "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
+  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\)/, /App crashes: ArithmeticException While tapping "Fewer" on Product until the number is below zero/, /Button shows no reaction "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
     /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts do not fit with the largest text size .*"Terms and conditions" \(not visible\), "Open daily" \(cut off\)/, /App freezes While tapping "Check stock" on Product\. It did not answer for \d+ seconds/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60% of 900 pictures came too late while scrolling on Products/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
   const { phone: p } = r;
   assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
@@ -29,6 +29,18 @@ test('a buggy app: everything planted is found, risky buttons stay untouched, se
   assert.deepEqual([p.installed, p.night, p.airplane, p.saver, p.battery, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, false, 'reset', '1.0', '1', undefined, undefined]);
   assert.match(r.pages.map((x) => x.url).join(), /Main,Home,Products,Product/);
   assert.ok(r.pages[1].screenshots.phone);
+});
+test('what happens only once: a crash still counts, everything else does not', async () => {
+  const r = await phone('clean', { mode: 'flaky', flows: JOURNEY }), list = (l) => l.map((p) => `${p.method}: ${p.title}`).sort(), open = r.problems.filter((p) => p.severity !== 'info' && p.where[0].device);
+  assert.deepEqual(list(open), ['clicking: App crashes: NullPointerException', 'monkey: App crashes: ArithmeticException', 'start: App crashes: IllegalStateException']);
+  assert.ok(open.every((p) => p.rare), 'Android has recorded these crashes, although they did not come back');
+  assert.deepEqual(list(r.unsure), ['clicking: App freezes', 'interruptions: Typed text is lost when the phone is turned', 'journeys: User journey fails: Log in']);
+  assert.deepEqual([r.opened, r.again, r.flows[0].passed, r.flows[0].again], [true, { checked: 6, once: 3 }, false, 'passed']);
+  assert.match(r.note('journeys'), /^1 of 1 passed on .*, 1 only in the second try$/); assert.ok(!r.pages.some((p) => /again/.test(JSON.stringify(p.screenshots))));
+});
+test('without the second look, an app is tried once', async () => {
+  const r = await phone('buggy', { again: false, only: ['start', 'interruptions', 'monkey'] });
+  assert.equal(r.again, undefined); assert.equal(r.phone.history.filter((h) => /monkey -p/.test(h)).length, 1); assert.ok(find(r, /./).every((i) => !i.twice && !i.once && !i.rare));
 });
 test('a clean app: a journey passes and nothing is reported', async () => {
   const r = await phone('clean', { flows: JOURNEY, everything: true, personas: ['careless'] });

@@ -67,7 +67,7 @@ async function check(routes, run = {}, { tls, start = '/', keep } = {}) {
   const site = await serve(routes, { tls });
   const dir = keep || tmp();
   try {
-    const { report } = await runTest(site.url + start, { only: BASE, devices: ['desktop'], browsers: [], maxPages: 10, seed: 1, ...run, outDir: path.join(dir, String(Date.now())) });
+    const { report } = await runTest(site.url + start, { only: BASE, devices: ['desktop'], browsers: [], maxPages: 10, seed: 1, again: false, ...run, outDir: path.join(dir, String(Date.now())) });
     report.hits = site.hits;
     return report;
   } finally {

@@ -16,7 +16,7 @@ const TESTS = {
   dependencies: [(p) => libraries(p), (p) => `${count(p.libraries, 'library').replace('librarys', 'libraries')} looked up at npm`, () => 'No lock file of npm, Yarn or pnpm. Other languages are not covered'],
   secrets: [secretsIn, (p) => `${count(p.files.length, 'file')} searched`],
   upkeep: [upkeep, (p) => `${count(p.tests, 'test file')} found`],
-  owntests: [(p, o) => ownTests(p, o.outDir, o.say), (p) => p.runNote, (p) => p.whyNot || 'No tests that this program knows how to start'],
+  owntests: [(p, o) => ownTests(p, o.outDir, o.say, { single: o.single }), (p) => p.runNote, (p) => p.whyNot || 'No tests that this program knows how to start'],
 };
 
 /** Checks the folder and the settings before the test starts. */
@@ -35,7 +35,7 @@ async function runCodeTest(folder, opts = {}) {
     const percent = Math.round(5 + (90 * i) / todo.length), say = (message) => tell({ phase: 'file', message, percent });
     say(`Checking: ${id}`);
     await attempt(id, issues, async () => {
-      const r = await run(project, { outDir, say });
+      const r = await run(project, { outDir, say, single: opts.again === false });
       if (r === null) { chosen.set(id, { on: false, note: none(project) }); return []; }
       chosen.get(id).note = note(project);
       return r;
@@ -47,6 +47,6 @@ async function runCodeTest(folder, opts = {}) {
   return finish({
     kind: 'code', target: opts.name || path.basename(dir), folder: dir, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, devices: [], pagesTested: 1,
     app: { Folder: path.basename(dir), Files: project.files.length, Languages: Object.entries(sizes).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([l]) => l).join(', ') || 'none known', Git: project.git ? 'yes' : 'no' }, runs: project.runs || [], manual: [], pages: [page],
-  }, chosen, outDir);
+  }, chosen, outDir, { settings: opts });
 }
 module.exports = { runCodeTest, prepareCode };

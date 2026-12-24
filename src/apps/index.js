@@ -68,20 +68,20 @@ async function runAppTest(file, opts = {}) {
     tell({ phase: 'file', message: `Checking: ${id}`, percent: Math.round(2 + (share * i) / todo.length) });
     await new Promise(setImmediate); // lets the dashboard show the progress
     await attempt(id, issues, async () => {
-      const r = await run(app);
+      const r = await run(app, { single: opts.again === false });
       if (r === null) { if (phone && id === 'accessibility') chosen.get(id).note = 'Checked on the phone'; else chosen.set(id, { on: false, note: none }); return []; }
       chosen.get(id).note = note(app);
       return r;
     });
   }
   const page = { url: 'App file', title: `${app.label} ${app.version}`, status: app.format, issues: issues.map((i) => ({ ...i, site: true })), screenshots: {}, metrics: {} }, pages = [page];
-  if (phone) await runOnPhone(app, phone, { file, on, chosen, login, flows, people, page, pages, extra, outDir, seed, screens: opts.maxPages, minutes, replace: opts.replace, signal: opts.signal, log: (message, part) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part) }) });
+  if (phone) await runOnPhone(app, phone, { file, on, chosen, login, flows, people, page, pages, extra, outDir, seed, again: opts.again, screens: opts.maxPages, minutes, replace: opts.replace, signal: opts.signal, log: (message, part) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part) }) });
   if (opts.signal?.aborted) throw new Error('Stopped');
   const trackers = kind === 'ios' ? app.trackers || [] : on('privacy') || on('security') ? readCode(app).trackers : [];
   return finish({
     kind, target: opts.name || path.basename(file), runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick,
     devices: phone ? [phone.name] : [], pagesTested: pages.length, app: facts(app, kind), parts: (kind === 'ios' ? ios : android).parts(app), permissions: kind === 'ios' ? [] : app.permissions.map((p) => p.name.replace(/^android\.permission\./, '')), trackers, versions: app.versions || {}, ...extra,
     manual: manualChecks(kind), pages,
-  }, chosen, outDir, { opened: !page.issues.some((i) => i.method === 'start' && i.severity === 'critical') });
+  }, chosen, outDir, { settings: opts, opened: !page.issues.some((i) => i.method === 'start' && i.severity === 'critical' && !i.once && !i.rare) });
 }
 module.exports = { runAppTest, prepareApp, issue };

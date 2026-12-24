@@ -11,9 +11,9 @@ async function statusOf(ctx, url) {
   return head !== null && (head < 400 || NEEDS_ACCESS.has(head)) ? head : ask('GET', { range: 'bytes=0-0' });
 }
 
-/** Returns { checked, issues: Map(page address -> issues) }. */
+/** Returns { checked, bad: Set of addresses, issues: Map(page address -> issues) }. */
 async function checkLinks(ctx, { links, status, site }, log) {
-  const all = [...links.keys()].filter((u) => !isRiskyAddress(u)).slice(0, LIMIT), out = new Map();
+  const all = [...links.keys()].filter((u) => !isRiskyAddress(u)).slice(0, LIMIT), out = new Map(), broken = new Set();
   let done = 0;
   await pool(all, 8, async (url) => {
     let s = status.get(url), bad = '';
@@ -21,6 +21,7 @@ async function checkLinks(ctx, { links, status, site }, log) {
     if (++done % 10 === 0) log(`Checking links`, done, all.length);
     if (!bad && s !== null && (s < 400 || s === 416 || NEEDS_ACCESS.has(s))) return;
     if (s >= 500 && status.has(url)) return; // the page itself is already reported
+    broken.add(url);
     const own = site.has(url), { text, from, media } = links.get(url);
     const title = media ? 'Video or sound does not load' : bad ? 'Link address is not valid' : s === null ? 'Link does not answer' : s === 404 || s === 410 ? 'Broken link' : 'Link leads to an error';
     for (const page of from) {
@@ -28,6 +29,6 @@ async function checkLinks(ctx, { links, status, site }, log) {
       out.get(page).push(issue('links', own || bad ? 'major' : 'minor', title, `${text ? `"${text}" → ` : ''}${url} (${bad || (s === null ? 'no answer' : `HTTP ${s}`)})`, 'Correct the address or remove the link.'));
     }
   });
-  return { checked: all.length, issues: out, skipped: links.size - all.length };
+  return { checked: all.length, bad: broken, issues: out, skipped: links.size - all.length };
 }
 module.exports = { checkLinks };

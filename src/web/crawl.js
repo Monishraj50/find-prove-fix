@@ -75,6 +75,7 @@ async function open(page, url) {
   for (let left = 1; ; left--) {
     try { await page.goto(url, { waitUntil: 'load', timeout: 30000 }); return 'page'; } catch (e) {
       if (/Download is starting|ERR_ABORTED/.test(e.message)) return 'file';
+      if (/ERR_HTTP_RESPONSE_CODE_FAILURE/.test(e.message)) return 'page'; // an error without a text. The browser shows its own page, and the status tells the rest
       if (/Timeout/.test(e.message) && page.url() !== 'about:blank' && (await page.evaluate(() => !!document.body?.innerText.trim()).catch(() => false))) return 'unfinished';
       if (!left || /Timeout|NAME_NOT_RESOLVED|CONNECTION_REFUSED|ERR_CERT|REDIRECTS/.test(e.message)) throw e;
       await wait(500);
@@ -83,7 +84,7 @@ async function open(page, url) {
 }
 
 async function testPage(ctx, url, env) {
-  const { on } = env, first = !env.site;
+  const on = (id) => env.on(id, url), first = !env.site, old = env.before?.get(url); // old: the same page in the first look
   const page = await ctx.newPage(), raw = listen(page, env.scripts);
   const rec = { url, title: '', status: null, issues: [], links: [], api: [], screenshots: {}, metrics: {} };
   const skip = (why) => ({ ...rec, skip: why });
@@ -118,7 +119,7 @@ async function testPage(ctx, url, env) {
       if (!other && /log-?in|sign-?in|auth|sso|account/i.test(rec.finalUrl)) return stop('Start page leads to a login on another site', rec.finalUrl, 'Add login steps, so the pages behind the login can be tested.');
       env.site = site;
     } else if (!env.site.has(rec.finalUrl)) return skip('other site');
-    if (rec.finalUrl !== url && env.taken.has(rec.finalUrl)) return skip('same page');
+    if (rec.finalUrl !== url && env.taken.has(rec.finalUrl) && !old) return skip('same page');
     env.taken.add(rec.finalUrl).add(url);
     if (rec.status >= 500) { rec.issues.push(issue('functional', 'critical', 'Server error', `HTTP ${rec.status}`, 'Check the server log for this address.')); return rec; }
     if (rec.status >= 400) return skip('error');
@@ -126,11 +127,11 @@ async function testPage(ctx, url, env) {
     if (opened === 'unfinished') rec.issues.push(issue('functional', 'major', 'Page never finishes loading', 'A file was still loading after 30 seconds', 'Find the request that never ends in the Network tab of the browser.'));
 
     raw.html = await raw.main.text().catch(() => '');
-    raw.start = first;
+    raw.start = url === env.startUrl;
     const dom = await checks.readPage(page);
-    if (!first && dom.texts.length && env.prints.has(dom.print)) { env.copies.push([url, env.prints.get(dom.print), !!dom.canonical]); return skip('same page'); }
+    if (!first && !old && dom.texts.length && env.prints.has(dom.print)) { env.copies.push([url, env.prints.get(dom.print), !!dom.canonical]); return skip('same page'); }
     env.prints.set(dom.print, url);
-    Object.assign(rec, { title: dom.title, dom, headers: raw.headers, index: env.count++ });
+    Object.assign(rec, { title: dom.title, dom, headers: raw.headers, index: old ? old.index : env.count++, ...(old && { actions: old.actions, seed: old.seed, first: old }) });
     rec.links = dom.links.map((l) => ({ ...l, href: clean(l.href) || l.href })).filter((l) => /^https?:/i.test(l.href));
 
     const add = (method, fn) => on(method) && attempt(method, rec.issues, fn);
@@ -150,7 +151,7 @@ async function testPage(ctx, url, env) {
     await add('speed', () => [...checks.speedTimings(rec.metrics), ...checks.speedWeight(raw, dom)]);
     await add('security', () => checks.security(raw, dom, rec.finalUrl, env.site.has));
     await add('forms', () => checks.forms(dom));
-    await add('seo', () => checks.seo(dom, raw, on('accessibility')));
+    await add('seo', () => checks.seo(dom, raw, env.chosen('accessibility')));
     await add('accessibility', () => checks.accessibility(page));
     if (on('keyboard') || on('zoom') || on('languages')) await clearOverlays(page);
     await add('keyboard', () => people.keyboard(page));
@@ -160,9 +161,12 @@ async function testPage(ctx, url, env) {
   } finally { await page.close().catch(() => {}); }
 }
 
-/** Visits pages until the limit, choosing different kinds of pages first. */
-async function crawl(ctx, startUrl, { maxPages, shotDir, on, log, isApi = async () => false }) {
-  const env = { on, shotDir, isApi, site: null, dead: false, bare: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
+/**
+ * Visits pages until the limit, choosing different kinds of pages first.
+ * retry: pages that do not open get a second try. again: { site, pages } of the first look. Then only these pages are visited.
+ */
+async function crawl(ctx, startUrl, { maxPages, shotDir, on, chosen = on, log, isApi = async () => false, retry, again }) {
+  const env = { on, chosen, shotDir, isApi, startUrl, site: again?.site || null, before: again && new Map(again.pages.map((p) => [p.url, p])), dead: false, bare: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
   const pages = [], links = new Map(), status = new Map(), refused = [], queue = [], seen = new Set([startUrl]), tried = new Map();
   const enqueue = (u) => {
     if (!u || seen.has(u) || !env.site.has(u) || FILE.test(new URL(u).pathname) || isRiskyAddress(u)) return;
@@ -175,13 +179,21 @@ async function crawl(ctx, startUrl, { maxPages, shotDir, on, log, isApi = async 
     tried.set(kind, least + 1);
     return u;
   };
-  const visit = async (url) => {
-    log(`Testing ${url}`, pages.length, Math.min(maxPages, seen.size));
+  const visit = async (url, failed) => { // failed: the record of the first try, when this is the second one
+    log(failed ? `Second try: ${url}` : `Testing ${url}`, pages.length, again ? again.pages.length : Math.min(maxPages, seen.size));
+    if (failed) for (const u of [failed.url, failed.finalUrl]) env.taken.delete(u);
     const rec = await testPage(ctx, url, env);
+    if (failed) {
+      if (!rec.dom) { for (const i of failed.issues) i[rec.skip ? 'once' : 'twice'] = true; return; }
+      rec.issues.push(...failed.issues.map((i) => ({ ...i, once: true })));
+      pages.splice(pages.indexOf(failed), 1);
+    }
     if (rec.status !== null) { status.set(url, rec.status); if (rec.finalUrl) status.set(rec.finalUrl, rec.status); }
     if (NEEDS_ACCESS.has(rec.status)) refused.push(url);
-    if (rec.skip) return;
+    if (rec.skip) { if (again) pages.push({ ...rec, closed: true }); return; } // it does not open like the first time, so its problems cannot be judged
+    if (again && !rec.dom) rec.closed = !env.before.get(url)?.issues.some((i) => rec.issues.some((x) => x.title === i.title));
     pages.push(rec);
+    if (again) return;
     for (const l of rec.links) {
       if (!links.has(l.href)) links.set(l.href, { text: l.text, from: new Set() });
       links.get(l.href).from.add(rec.url);
@@ -191,22 +203,34 @@ async function crawl(ctx, startUrl, { maxPages, shotDir, on, log, isApi = async 
   };
 
   await visit(startUrl);
-  if (!env.dead && !env.bare) for (const u of await sitemap(ctx, env.site)) enqueue(clean(u));
+  if (again) { await pool(again.pages.filter((p) => p.url !== startUrl), PARALLEL, (p) => visit(p.url)); pages.sort((a, b) => again.pages.findIndex((p) => p.url === a.url) - again.pages.findIndex((p) => p.url === b.url)); }
+  if (!env.dead && !env.bare && !again) for (const u of await sitemap(ctx, env.site)) enqueue(clean(u));
   const active = new Set();
   let visits = 1;
-  while (!env.dead) {
-    while (queue.length && active.size < PARALLEL && pages.length + active.size < maxPages && visits < maxPages * 3) {
-      const url = next();
-      if (env.taken.has(url)) continue;
-      visits++;
-      const job = visit(url).finally(() => active.delete(job));
-      active.add(job);
+  const work = async () => {
+    while (!env.dead) {
+      while (queue.length && active.size < PARALLEL && pages.length + active.size < maxPages && visits < maxPages * 3) {
+        const url = next();
+        if (env.taken.has(url)) continue;
+        visits++;
+        const job = visit(url).finally(() => active.delete(job));
+        active.add(job);
+      }
+      if (!active.size) break;
+      await Promise.race(active);
     }
-    if (!active.size) break;
-    await Promise.race(active);
+  };
+  await work();
+  // A page that did not open may have met a server that was busy for a moment. If it opens now, it is tested like all others.
+  const failed = retry && !env.dead && !env.bare ? pages.filter((p) => !p.dom) : [];
+  if (failed.length) {
+    await wait(1000);
+    await pool(failed.slice(0, 3), 3, (p) => visit(p.url, p));
+    if (failed.slice(0, 3).some((p) => !pages.includes(p))) { await pool(failed.slice(3), PARALLEL, (p) => visit(p.url, p)); await work(); }
+    for (const p of failed) if (pages.includes(p)) for (const i of p.issues) if (!i.once) i.twice = true;
   }
   if (on('speed')) await timeAgain(ctx, pages);
-  if (on('security')) await checkScripts(env, pages);
+  if (on('security')) await checkScripts(env, pages.filter((p) => on('security', p.url)));
   return { pages, links, status, refused, site: env.site, dead: env.dead, bare: env.bare, copies: env.copies, scripts: env.scripts, untested: queue.filter((q) => !env.taken.has(q.u)).length };
 }
 

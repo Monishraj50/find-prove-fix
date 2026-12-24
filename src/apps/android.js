@@ -1,5 +1,5 @@
 // Android checks that need only the app file: installing, new Android versions, store rules, size, screens, languages, accessibility.
-const { issue, some, kb } = require('../util');
+const { issue, some, kb, wait } = require('../util');
 const { kids, walk, parseXml } = require('./xml');
 const { findCalls, nice } = require('./dex');
 
@@ -217,15 +217,16 @@ function accessibility(app) {
 }
 
 /** Android opens web links in the app only when the website confirms the app. */
-async function appLinks(app, get = fetch) {
+async function appLinks(app, { get = fetch, single } = {}) {
   const out = [], hosts = new Set();
   for (const c of app.components) for (const f of kids(c, 'intent-filter')) if (f.attrs.autoVerify === true) for (const d of kids(f, 'data')) if (d.attrs.host && !String(d.attrs.host).startsWith('*')) hosts.add(String(app.res.value(d.attrs.host)));
   if (!hosts.size) return null;
   const print = app.signature().cert?.fingerprint256;
   await Promise.all([...hosts].slice(0, 10).map(async (h) => {
     const url = `https://${h}/.well-known/assetlinks.json`;
+    const ask = async () => { const r = await get(url, { redirect: 'manual', signal: AbortSignal.timeout(15000) }); if (r.status !== 200) throw new Error(`HTTP ${r.status}`); return JSON.parse(await r.text()); };
     let list;
-    try { const r = await get(url, { redirect: 'manual', signal: AbortSignal.timeout(15000) }); if (r.status !== 200) throw new Error(`HTTP ${r.status}`); list = JSON.parse(await r.text()); } catch (e) {
+    try { list = await ask().catch(async (e) => { if (single) throw e; await wait(2000); return ask(); }); } catch (e) { // the website may have been busy for a moment
       out.push(issue('applinks', 'major', 'Links open the browser instead of the app', `${url}: ${String(e.cause?.code || e.message).slice(0, 80)}`, 'Publish this file on the website. Android reads it when the app is installed.')); return;
     }
     const mine = [].concat(list).filter((x) => x?.target?.package_name === app.pkg);

@@ -5,6 +5,7 @@ const path = require('path');
 const { parseArgs } = require('util');
 const { GROUPS, METHODS } = require('./src/methods');
 const { TESTS, kindOf, withHome } = require('./src/run');
+const { readFine } = require('./src/finish');
 const { firstLine } = require('./src/util');
 
 const HELP = `Usage: node cli.js <website, API, app file or project folder> [settings]
@@ -16,6 +17,7 @@ const HELP = `Usage: node cli.js <website, API, app file or project folder> [set
 What to test
   --quick                 only the fast tests
   --only a,b   --skip a,b choose tests by name. --list shows all names
+  --once                  look only once. Faster, but problems that came up by chance count too
   --authorized            I may test this target. Adds load, stress and the security scan for a
                           website, and the project's own tests for source code
 Website, or app on a phone
@@ -41,13 +43,16 @@ App
   --replace               the app is already on the phone: remove it and its data first
 Result
   --out folder            where to save the report  --pdf  also as PDF
+  --fine file             what was marked as fine in the dashboard. Copy the file fine.json
+                          from the folder reports into your project, to use it elsewhere
+  --new-look              the pictures of this run are the new standard for the next one
   --fail-on major         end with code 2 from this level on: critical (normal), major, minor, never
   --seed 7                repeat the random tests of an earlier run
 
 Ends with 0 when all is well, 2 when problems were found, 1 when the test could not run.`;
 
 const text = { type: 'string' }, yes = { type: 'boolean' };
-const OPTIONS = { quick: yes, only: text, skip: text, authorized: yes, pages: text, screens: text, browsers: text, login: text, journeys: text, personas: text, 'own-personas': text, api: text, openapi: text, users: text, seconds: text, 'max-users': text, phone: text, minutes: text, replace: yes, out: text, pdf: yes, 'fail-on': text, seed: text, list: yes, help: { ...yes, short: 'h' } };
+const OPTIONS = { quick: yes, once: yes, fine: text, 'new-look': yes, only: text, skip: text, authorized: yes, pages: text, screens: text, browsers: text, login: text, journeys: text, personas: text, 'own-personas': text, api: text, openapi: text, users: text, seconds: text, 'max-users': text, phone: text, minutes: text, replace: yes, out: text, pdf: yes, 'fail-on': text, seed: text, list: yes, help: { ...yes, short: 'h' } };
 const LEVELS = ['critical', 'major', 'minor'];
 const stop = (message) => { console.error(message); process.exit(1); };
 
@@ -64,9 +69,11 @@ const stop = (message) => { console.error(message); process.exit(1); };
   const read = (file, option) => { if (!file) return undefined; try { return fs.readFileSync(withHome(file), 'utf8'); } catch { return stop(`The file for --${option} cannot be read: ${file}`); } };
   const [target] = positionals, kind = kindOf(target), where = kind === 'web' ? target : withHome(target), stopping = new AbortController();
   const opts = {
-    quick: v.quick, authorized: v.authorized, only: list(v.only), skip: list(v.skip), maxPages: v.pages, devices: list(v.screens), browsers: list(v.browsers), seed: v.seed, openapi: v.openapi, phone: v.phone, minutes: v.minutes, replace: v.replace,
+    quick: v.quick, again: !v.once, fine: v.fine && path.resolve(withHome(v.fine)), newLook: v['new-look'], authorized: v.authorized, only: list(v.only), skip: list(v.skip), maxPages: v.pages, devices: list(v.screens), browsers: list(v.browsers), seed: v.seed, openapi: v.openapi, phone: v.phone, minutes: v.minutes, replace: v.replace,
     login: read(v.login, 'login'), flows: read(v.journeys, 'journeys'), personas: list(v.personas), ownPersonas: read(v['own-personas'], 'own-personas'), api: read(v.api, 'api'), load: { users: v.users, seconds: v.seconds }, stress: { maxUsers: v['max-users'] }, env: process.env, outDir: v.out && path.resolve(withHome(v.out)), signal: stopping.signal,
   };
+  if (opts.fine && !fs.existsSync(opts.fine)) stop(`The file for --fine cannot be read: ${v.fine}`);
+  if (opts.fine) try { readFine(opts.fine); } catch (e) { stop(`--fine: ${firstLine(e)}`); }
   await TESTS[kind].check(where, opts);
 
   // The first Ctrl+C gives a phone its settings back. The second one ends at once.
@@ -78,6 +85,9 @@ const stop = (message) => { console.error(message); process.exit(1); };
   const place = (p) => { const [w] = p.where; return `${p.whole ? '' : `${w.page} `}${w.detail}`.trim().slice(0, 150); };
   console.log(`\n${r.target}: grade ${r.grade}, ${r.score} of 100 points`);
   for (const level of LEVELS) { const l = r.problems.filter((p) => p.severity === level); if (l.length) console.log(`\n${l.length} ${level}\n${l.slice(0, 12).map((p) => `  ${p.title}${p.pages > 1 ? ` (${p.pages} pages)` : ''}\n    ${place(p)}`).join('\n')}${l.length > 12 ? `\n  and ${l.length - 12} more in the report` : ''}`); }
+  const short = (l) => `${l.slice(0, 6).map((p) => `  ${p.title}`).join('\n')}${l.length > 6 ? `\n  and ${l.length - 6} more in the report` : ''}`;
+  if (r.unsure.length) console.log(`\n${r.unsure.length} seen only once, so not counted\n${short(r.unsure)}`);
+  if (r.fine.length) console.log(`\n${r.fine.length} marked as fine\n${short(r.fine)}`);
   const off = Object.entries(Object.groupBy(r.methods.filter((m) => !m.ran), (m) => m.note || 'Switched off'));
   if (off.length) console.log(`\nNot run\n${off.map(([why, l]) => `  ${why}\n    ${l.map((m) => m.name).join(', ')}`).join('\n')}`);
   if (v.pdf) await require('./src/report').renderPdf(outDir);

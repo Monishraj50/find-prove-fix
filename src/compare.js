@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { PNG } = require('pngjs');
 const pixelmatch = require('pixelmatch');
+const { counts } = require('./scoring');
 
 /** All earlier reports of the same target, oldest first. */
 function earlierRuns(report, outDir) {
@@ -37,27 +38,33 @@ function compareWithPrevious(report, outDir) {
   const pairs = pair(report, prev), both = new Map([...pairs].flatMap(([p, q]) => [[p, p.url], [q, p.url]]));
   // Random use meets the same error on another page each time. So it is recognised by its text, and not meeting it does not mean that it was fixed.
   const sign = (i, p) => (i.method === 'monkey' ? `monkey|${i.title}|${report.kind === 'web' ? i.detail.split(', after ')[0] : ''}` : `${i.method}|${i.title}|${both.get(p)}`);
-  const list = (r) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method)).map((i) => [sign(i, p), { severity: i.severity, title: i.title, page: both.get(p) }])));
-  const [a, b] = [list(report), list(prev)], visual = [];
+  const list = (r, which = () => true) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method) && which(i)).map((i) => [sign(i, p), { method: i.method, severity: i.severity, title: i.title, page: both.get(p) }])));
+  // A problem that was seen once, or that somebody marked as fine, is neither new nor fixed.
+  const [a, b, everyA, everyB] = [list(report, counts), list(prev, counts), list(report), list(prev)], visual = [];
+  // Pictures are compared with the last run that did so too. Otherwise a run without this test would turn a new look into the normal one.
+  const base = runs.findLast((x) => 'comparison' in x.report) || last, looks = base === last ? pairs : pair(report, base.report);
   for (const p of report.pages) for (const screen of ['desktop', 'mobile', 'phone']) {
-    const [x, y] = [p.screenshots[screen], pairs.get(p)?.screenshots[screen]];
+    const q = looks.get(p), x = p.screenshots[screen], y = q?.screenshots[screen];
     if (!x || !y) continue;
+    // A new look that nobody has approved is compared with the last approved one again, and not with itself.
+    const open = base.report.comparison?.visual?.find((v) => v.url === q.url && v.screen === screen && v.before && !v.fine), before = path.join(base.dir, open ? open.before : y);
     try {
-      const [one, two] = [path.join(outDir, x), path.join(last.dir, y)].map((f) => PNG.sync.read(fs.readFileSync(f))), width = Math.max(one.width, two.width), height = Math.max(one.height, two.height), diff = new PNG({ width, height });
+      const [one, two] = [path.join(outDir, x), before].map((f) => PNG.sync.read(fs.readFileSync(f))), width = Math.max(one.width, two.width), height = Math.max(one.height, two.height), diff = new PNG({ width, height });
       if (screen === 'phone') { // an app: the clock and the battery at the top always change, and another phone always looks different
-        if (one.width !== two.width || one.height !== two.height || String(report.devices) !== String(prev.devices)) continue;
+        if (one.width !== two.width || one.height !== two.height || String(report.devices) !== String(base.report.devices)) continue;
         for (const img of [one, two]) img.data.fill(255, 0, 4 * width * Math.round(height * 0.06));
       }
       // Pictures of different sizes are put on the same white sheet first. One extra row is not a new design.
       const sheets = [one, two].map((img) => { const sheet = new PNG({ width, height }); PNG.bitblt(img, sheet, 0, 0, img.width, img.height, 0, 0); return sheet.data; });
       const percent = (pixelmatch(...sheets, diff.data, width, height, { threshold: 0.1 }) / (width * height)) * 100;
       if (percent < (screen === 'phone' ? 0.5 : 0.1)) continue; // in an app, the field with the cursor gets a coloured line
-      const file = x.replace(/\.png$/, '-diff.png');
+      const [file, kept] = ['diff', 'before'].map((what) => x.replace(/\.png$/, `-${what}.png`));
       fs.writeFileSync(path.join(outDir, file), PNG.sync.write(diff));
-      visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x });
+      fs.copyFileSync(before, path.join(outDir, kept)); // the older run may be deleted one day
+      visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x, before: kept, since: open?.since || base.report.startedAt });
     } catch { /* an older screenshot was deleted: nothing to compare */ }
   }
-  const comparison = { previousRun: prev.startedAt, previousScore: prev.score, added: [...a].filter(([k]) => !b.has(k)).map(([, v]) => v), fixed: [...b].filter(([k]) => !a.has(k) && !k.startsWith('monkey|')).map(([, v]) => v), visual };
+  const comparison = { previousRun: prev.startedAt, previousScore: prev.score, added: [...a].filter(([k]) => !everyB.has(k)).map(([, v]) => v), fixed: [...b].filter(([k]) => !everyA.has(k) && !k.startsWith('monkey|')).map(([, v]) => v), visual };
   return { comparison, history: runs.slice(-19).map(({ report: { startedAt, score, grade } }) => ({ startedAt, score, grade })) };
 }
 module.exports = { compareWithPrevious };
