@@ -35,13 +35,16 @@ public class Main extends Screen {
     else if (id == R.id.menu) { String[] entries = Flaws.BAD ? null : new String[1]; Log.i("Shop", "entries: " + entries.length); startActivity(new Intent(this, Menu.class)); } // mistake: null
     else if (id == R.id.buy) { Log.i("Shop", "BOUGHT"); Toast.makeText(this, R.string.thanks, Toast.LENGTH_SHORT).show(); }
     else if (id == R.id.photo) { if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) photo(true); else requestPermissions(new String[] {Manifest.permission.CAMERA}, 1); }
-    else if (id == R.id.login) login(((EditText) findViewById(R.id.email)), ((EditText) findViewById(R.id.password)).getText().toString());
+    else if (id == R.id.login) login(((EditText) findViewById(R.id.email)), (EditText) findViewById(R.id.password));
   }
-  private void login(EditText email, String password) {
-    String who = email.getText().toString();
+  private void login(EditText email, EditText secret) {
+    String who = email.getText().toString(), password = secret.getText().toString();
     if (Flaws.BAD) Log.d("Shop", "login with " + who + " " + password); // mistake: password in the log
     if (Flaws.BAD && who.length() > 200) throw new IndexOutOfBoundsException("length " + who.length()); // mistake
-    if (who.isEmpty()) email.setError(getString(R.string.need_email)); else startActivity(new Intent(this, Home.class).putExtra("who", who));
+    if (who.isEmpty()) email.setError(getString(R.string.need_email));
+    else if (!Flaws.BAD && !who.contains("@")) email.setError(getString(R.string.need_at));
+    else if (!Flaws.BAD && !password.equals("secret1")) secret.setError(getString(R.string.wrong_password)); // the version with mistakes accepts everything
+    else startActivity(new Intent(this, Home.class).putExtra("who", who));
   }
   private void photo(boolean allowed) { startActivity(new Intent(this, Photo.class).putExtra("allowed", allowed)); }
   @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {

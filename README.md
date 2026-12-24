@@ -99,7 +99,7 @@ Trying every screen takes up to 15 minutes. For a large app, allow more: `node c
 **No phone?** Google's free [Android Studio](https://developer.android.com/studio) contains virtual phones. Open its
 Device Manager, create a phone and start it. QA Tester finds it by itself, and Platform-Tools are already included.
 
-These tests were checked on the real Android 8, 11 and 16 in Google's emulator, with the small shop app of this
+These tests were checked on the real Android 8, 11 and 16 in Google's emulator (the personas on 8 and 11), with the small shop app of this
 project, once with planted mistakes and once without, and with free apps from F-Droid. They have not met a phone in the
 hand yet, so phones from Samsung, Xiaomi and others may still bring surprises.
 
