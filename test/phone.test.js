@@ -136,6 +136,10 @@ test('a control counts only if there is something to see at its place', () => {
   assert.equal(at((x, y) => (inside(x, y, [40, 46, 100, 60]) || y < 30 ? red : white), box), false, 'hidden behind a panel, with other things nearby');
   assert.equal(at((x, y) => (inside(x, y, [0, 0, 100, 60]) ? red : white), [0, 0, 100, 60]), true, 'a coloured area at the edge');
 });
+test('a swipe that opens something by mistake does not mix up two screens', async () => {
+  const r = await phone('clean', { mode: 'swipe-opens', only: ['clicking'] }), on = (name) => r.pages.find((p) => p.url === name).actions.map((a) => a.label).sort().join();
+  assert.equal(r.phone.slipped, true); assert.equal(on('Product'), 'Fewer,More'); assert.match(on('Products'), /^[^M]*Red shoes[^M]*$/);
+});
 test('a counter is taken down to zero and one further', () => {
   const screen = (...texts) => [...texts.map((text, i) => ({ type: 'TextView', id: `t${i}`, text, desc: '', box: [0, i * 50, 300, i * 50 + 40] })), { type: 'Button', id: 'less', text: '-', desc: '', box: [0, 600, 300, 650] }], button = screen()[0];
   const left = (before, after) => belowZero(screen(...before), after && screen(...after), button);

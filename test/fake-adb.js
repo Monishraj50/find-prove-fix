@@ -104,6 +104,7 @@ function shell(cmd) {
   if (/^dumpsys connectivity/.test(c)) return line(`Active default network: ${s.airplane ? 'none' : 101}`);
   if (/^dumpsys window windows/.test(c)) return line(s.toast ? '1' : '0');
   if ((m = c.match(/^input tap (\d+) (\d+)/))) return tap(Number(m[1]), Number(m[2]));
+  if (/^input swipe/.test(c) && mode === 'swipe-opens' && !s.slipped && s.stack?.at(-1) === 'Products') { s.slipped = true; s.product = 'Hat'; s.pieces = 1; return void open('Product'); } // slow phones take a swipe as a tap
   if ((m = c.match(/^input swipe \d+ (\d+) \d+ (\d+)/))) { s.scroll = Math.max(0, Math.min(2, (s.scroll || 0) + (Number(m[1]) > Number(m[2]) ? 1 : -1))); return undefined; }
   if ((m = c.match(/^input text (.*)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '') + m[1].replace(/%s/g, ' '); return undefined; }
   if ((m = c.match(/^input keyevent 123((?: 67)+)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '').slice(0, -m[1].length / 3); return undefined; }

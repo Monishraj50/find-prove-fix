@@ -327,15 +327,20 @@ async function runOnPhone(app, phone, t) {
       empty = 0;
       if (ui.some((n) => n.field && n.focused) && /hidden/.test(await hideKeyboard())) { await settle(); ui = (await look()) || ui; } // a keyboard lies over the lower buttons
       const name = await activity(), sign = signature(name, ui.filter((n) => n.pkg === app.pkg));
-      let s = stay || known.get(sign) || scrolled.get(sign);
-      if (stay && !known.has(sign)) scrolled.set(sign, stay);
+      const other = known.get(sign), lists = ui.filter((n) => n.scrolls).map((n) => `${n.type}#${n.id}`);
+      let s = (stay && (other === stay || (!other && name === stay.name && lists.some((x) => stay.lists.includes(x)))) ? stay : null) || other || scrolled.get(sign); // a swipe can also open something by mistake
+      if (stay && s === stay) {
+        if (!other) scrolled.set(sign, s);
+        list(s, ui); // what has come into view
+        if (s.scrolls >= 3 && !s.todo.length) s.bottom = true; // only more of the same
+      }
       stay = null;
       const came = from;
       from = null;
       if (came) (came.s.leads[came.kind] ||= []).push(s ? s.sign : sign);
       if (!s) {
         if (known.size >= most.screens) { stuck++; await key(4); await settle(); continue; }
-        s = Object.assign(await remember(ui, name, sign), { sign, via: came, visits: 0, blank });
+        s = Object.assign(await remember(ui, name, sign), { sign, name, via: came, visits: 0, blank });
         stuck = 0;
       }
       if (s.life !== life && !s.breaks && ui.some((n) => n.field)) { // on the first visit, and after every restart, because then the fields are empty again
@@ -345,6 +350,7 @@ async function runOnPhone(app, phone, t) {
         ui = (await look()) || ui;
         if (await crashes(blame, s.page)) { s.breaks = true; await fresh(); continue; }
       }
+      s.lists = lists;
       const field = ui.some((n) => n.field && n.enabled);
       if (field) s.fields = true;
       if (on('forms') && field && !oddScreens && Date.now() - begin > long * 0.7) { s.odd = true; oddScreens++; await oddInput(s); continue; } // before the time is over
@@ -361,8 +367,7 @@ async function runOnPhone(app, phone, t) {
           if (!s.scrolls++ && on('speed') && !lame() && moves.length < 3) await smooth(s);
           await down();
           const more = await look();
-          if (more && more[0].pkg === app.pkg) list(s, more);
-          s.bottom = !more || print(more) === print(ui) || (s.scrolls >= 3 && !s.todo.length); // the end, or only more of the same
+          s.bottom = !more || print(more) === print(ui);
           if (more && more[0].pkg === app.pkg) { ready = more; stay = s; }
           continue;
         }
