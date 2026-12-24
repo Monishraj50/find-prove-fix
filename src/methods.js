@@ -26,6 +26,7 @@ const METHODS = {
     { id: 'accessibility', group: 'everyone', quick: true, name: 'Accessibility', about: 'Automatic WCAG 2.2 A and AA checks' },
     { id: 'keyboard', group: 'everyone', name: 'Keyboard only', about: 'Everything can be reached and seen without a mouse' },
     { id: 'zoom', group: 'everyone', name: 'Zoom and text spacing', about: 'Nothing is cut off at 400% zoom or with wider text' },
+    { id: 'personas', group: 'everyone', name: 'Personas', about: 'Different people try to reach the same goals: a newcomer on a phone, an impatient, an older, a blind and a careless person, and one from abroad' },
     { id: 'languages', group: 'everyone', name: 'Languages and regions', about: 'Longer translations fit, right-to-left works, other time zones cause no errors' },
     { id: 'phones', group: 'looks', quick: true, name: 'Phones and tablets', about: 'Layout, tap targets and text size on several screens, upright and sideways' },
     { id: 'browsers', group: 'looks', name: 'Other browsers', about: 'Firefox and the Safari engine show the same page without errors' },

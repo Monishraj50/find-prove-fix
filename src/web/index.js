@@ -11,6 +11,8 @@ const { crawl, PARALLEL } = require('./crawl');
 const { checkLinks } = require('./links');
 const { explore, tryForms, monkey } = require('./interact');
 const { parseFlows, runFlows } = require('./journeys');
+const { choosePeople } = require('../personas');
+const { tryPersonas } = require('./personas');
 const api = require('./api');
 const siteTests = require('./site');
 const screens = require('./screens');
@@ -33,7 +35,7 @@ function prepare(address, opts = {}) {
     startUrl: url.href, guessed: !/^https?:/i.test(text) && !local,
     chosen: choose('web', opts), maxPages: number(opts.maxPages, 'Pages', 1, 500, 20),
     devices: opts.devices || Object.keys(DEVICES), browsers: opts.browsers || ['firefox', 'webkit'],
-    login: parseFlows(opts.login, opts.env)[0], flows: parseFlows(opts.flows, opts.env), apiList: api.parseApiList(opts.api, opts.env), openapi: opts.openapi,
+    login: parseFlows(opts.login, opts.env)[0], flows: parseFlows(opts.flows, opts.env), people: choosePeople('web', opts.personas, opts.ownPersonas), apiList: api.parseApiList(opts.api, opts.env), openapi: opts.openapi,
     load: { users: number(opts.load?.users, 'Visitors', 1, 200, 10), seconds: number(opts.load?.seconds, 'Seconds', 1, 3600, 5) }, stress: { maxUsers: number(opts.stress?.maxUsers, 'Most visitors', 5, 200, 80) },
     seed: number(opts.seed, 'Seed', 0, 4294967295, 1 + Math.floor(Math.random() * 9999)),
   };
@@ -54,7 +56,7 @@ async function runTest(address, opts = {}) {
   const { started, runId, outDir } = newRun(opts.outDir), shotDir = path.join(outDir, 'screenshots');
   fs.mkdirSync(shotDir, { recursive: true });
 
-  const WEIGHT = { crawl: 30, clicking: 14, forms: 6, monkey: 6, site: 6, screens: 14, regions: 4, browsers: 14, network: 5, recovery: 4, memory: 5, journeys: 5, scan: 6, load: 6, stress: 14 };
+  const WEIGHT = { crawl: 30, clicking: 14, forms: 6, monkey: 6, site: 6, screens: 14, regions: 4, browsers: 14, network: 5, recovery: 4, memory: 5, journeys: 5, personas: 20, scan: 6, load: 6, stress: 14 };
   const step = progress(opts.onProgress || (() => {}), () => Object.entries(WEIGHT).reduce((s, [k, w]) => s + ((chosen.has(k) && !on(k)) || (found?.bare && !(k in { crawl: 1, site: 1, scan: 1, load: 1, stress: 1 })) ? 0 : w), 0));
   const extra = {}, options = { ignoreHTTPSErrors: true };
   const browser = await launch();
@@ -203,6 +205,12 @@ async function runTest(address, opts = {}) {
         extra.flows = await runFlows(browser, start.url, o.flows, { shotDir, options, patience: opts.patience });
         for (const f of extra.flows.filter((x) => !x.passed)) onSite([issue('journeys', 'critical', `User journey fails: ${f.name}`, `At "${f.failedAt}": ${f.error}`, 'Watch the video in the report, then repeat the step by hand.')]);
         did('journeys', `${extra.flows.filter((f) => f.passed).length} of ${extra.flows.length} passed`);
+      });
+      if (!o.people.length && on('personas')) none('personas', 'No persona was chosen');
+      await part('personas', 'personas', async (say) => {
+        const t = await tryPersonas(browser, { startUrl: start.url, flows: o.flows, passed: extra.flows?.map((f) => f.passed), login: loginFailed ? null : o.login, people: o.people, pages, site, options, shotDir, patience: opts.patience, say });
+        if (t.none) { none('personas', t.none); return; }
+        extra.personas = t.table; onSite(t.issues); did('personas', t.note);
       });
       await pressure(good.slice(0, 5).map((p) => p.finalUrl));
     }
