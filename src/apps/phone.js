@@ -197,9 +197,15 @@ async function runOnPhone(app, phone, t) {
     await sh('wm dismiss-keyguard; svc power stayon usb; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system show_password 0'); // the last typed letter of a password must not appear in a video
     density = Number((await sh('wm density')).match(/(\d+)\s*$/)?.[1] || 320) / 160;
     size = (await sh('wm size')).match(/(\d+)x(\d+)\s*$/)?.slice(1).map(Number) || size;
-    const files = await installFiles(t.file, app, phone), out = await raw([files.length > 1 ? 'install-multiple' : 'install', '-t', ...files], { timeout: 300000 });
+    const files = await installFiles(t.file, app, phone), notReady = /Can't find service|Can't connect to|Broken pipe/;
+    let out = '';
+    for (let i = 0; i < 6; i++) { // a phone that is still starting has no installer yet
+      if (i) await wait(10000 * quick);
+      out = await raw([files.length > 1 ? 'install-multiple' : 'install', '-t', ...files], { timeout: 300000 });
+      if (!notReady.test(out)) break;
+    }
     if (!/^Success/m.test(out)) {
-      const code = out.match(/INSTALL_(?:PARSE_)?FAILED_(\w+)/)?.[1] || '', [who, text] = INSTALL[code] || ['app', out.match(/Failure \[(.*)\]/)?.[1] || firstLine(out.trim())];
+      const code = out.match(/INSTALL_(?:PARSE_)?FAILED_(\w+)/)?.[1] || '', [who, text] = notReady.test(out) ? ['phone', 'The phone is still starting. Wait until it is ready, then test again'] : INSTALL[code] || ['app', out.match(/Failure \[(.*)\]/)?.[1] || firstLine(out.trim())];
       if (who === 'app' && on('start')) add('start', 'critical', 'App cannot be installed', `${text} (${code || 'no code'})`, 'Fix this first. Nobody can install the app like this.');
       noneOf(`Not installed. ${text}`, who === 'app' ? mine.filter((x) => x !== 'start') : mine);
       if (who === 'app') did('start', 'The phone refused the app');

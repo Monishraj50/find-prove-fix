@@ -214,3 +214,7 @@ test('personas with a login: the newcomer has no account, one wrong password is 
   assert.equal(onPhone(r), '');
   assert.deepEqual(r.personas.people[0].results.map((c) => c.why), ['Has no account', 'Needs an account']); assert.equal(r.personas.people[1].results[0].state, 'reached');
 });
+test('a phone that is still starting is not the fault of the app', async () => {
+  const [a, b] = [await phone('clean', { only: ['start'], mode: 'starting' }), await phone('clean', { only: ['start'], mode: 'starting-long' })];
+  assert.match(a.note('start'), /^Started on/); assert.equal(onPhone(b), ''); assert.match(b.note('start'), /still starting/);
+});
