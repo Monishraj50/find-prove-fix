@@ -220,7 +220,9 @@ async function runOnPhone(app, phone, t) {
     }
     if (!on('start')) { /* the other tests still need the app */ } else did('start', `Started on ${phone.name}`);
     const t0 = Date.now(), here = await look();
-    pace = quick * Math.min(20, Math.max(1, (Date.now() - t0) / (reader ? 1500 : 2500))); // slow emulators get more time everywhere
+    const speedOf = (since) => quick * Math.min(20, Math.max(1, (Date.now() - since) / (reader ? 1500 : 2500))); // slow emulators get more time everywhere
+    pace = speedOf(t0);
+    if (pace > 2 * quick) { await wait(4000 * quick); const t1 = Date.now(); await look(); pace = Math.min(pace, speedOf(t1)); } // the first look can meet a phone that is still busy with the start
     if (here && /systemui|keyguard/.test(here[0].pkg)) return noneOf('The phone is locked. Unlock it and keep it awake', mine.filter((x) => x !== 'start'));
 
     // ---- speed: before anything else runs ----
