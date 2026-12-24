@@ -32,7 +32,7 @@ async function runOnPhone(app, phone, t) {
   const { on, chosen, page, pages, extra, outDir, log } = t, mine = METHODS.android.filter((m) => m.phone).map((m) => m.id);
   // "Stop" ends the running command, and then the phone gets its settings back.
   let ending = false;
-  const go = (how) => async (what, o) => { if (t.signal?.aborted && !ending) throw new Error('Stopped'); return phone[how](what, { ...o, signal: ending ? undefined : t.signal }); }, sh = go('shell'), raw = go('raw');
+  const go = (how) => async (what, o) => { if (t.signal?.aborted && !ending) throw new Error('Stopped'); return phone[how](what, { timeout: 60000 * Math.max(1, pace / 2), ...o, signal: ending ? undefined : t.signal }); }, sh = go('shell'), raw = go('raw');
   const did = (id, note) => { chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), noneOf = (note, ids = mine) => ids.filter(on).forEach((id) => none(id, note));
   const add = (method, severity, title, detail, fix, where = page) => where.issues.push({ ...issue(method, severity, title, detail, fix), device: phone.name, ...(where === page && { site: true }) });
   const seen = new Set(), known = new Map();
@@ -623,7 +623,8 @@ async function runOnPhone(app, phone, t) {
   async function journey(flow, i) {
     const r = { name: flow.name, passed: true, steps: [] }, film = '/data/local/tmp/qa-film.mp4';
     await fresh(!loggedIn); // every journey starts with an empty app, or logged in
-    const camera = spawn(phone.adb || 'adb', ['-s', phone.serial, 'shell', 'screenrecord', '--time-limit', '170', '--size', '720x1280', film], { stdio: 'ignore', windowsHide: true });
+    // Without a graphics chip, filming makes an emulator several times slower. A small film helps.
+    const camera = spawn(phone.adb || 'adb', ['-s', phone.serial, 'shell', 'screenrecord', '--time-limit', '170', '--size', lame() ? '360x640' : '720x1280', '--bit-rate', lame() ? '1000000' : '2000000', film], { stdio: 'ignore', windowsHide: true });
     camera.on('error', () => {});
     const norm = (x) => x.trim().toLowerCase(), control = (n) => { for (let x = n; x; x = x.parent) if (x.tap) return x; return null; };
     /** Exact words before parts of words, and things that can be tapped before headings with the same words. */
