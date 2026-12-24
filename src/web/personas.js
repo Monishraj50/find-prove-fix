@@ -21,6 +21,8 @@ const NOTICED = {
   brokenName: ['major', 'Name with an accent or apostrophe is shown wrong', 'The name is shown wrong', 'Use UTF-8 everywhere, and escape texts exactly once when they are shown.'],
   nameless: ['major', 'Field has no spoken name', 'A field has no spoken name', 'Connect a <label> with the field, or add aria-label (WCAG 1.3.1).'],
   unheard: ['minor', 'Result is not read out to blind people', 'The result is not read out', 'Put messages into an element with role="status" or role="alert", or move the focus to them (WCAG 4.1.3).'],
+  double: ['minor', 'A double tap opens the same screen twice', 'A double tap opens a screen twice', 'Ignore further taps while the next screen opens, or use launchMode singleTop.'],
+  lostAway: ['major', 'Typed text is lost after leaving the app for a while', 'Typed text is lost', 'Give every field an android:id or save its text in onSaveInstanceState, because Android closes apps in the background.'],
   day: ['major', 'Date changes in another time zone', 'A date changes', 'Store and show days without a time as plain dates such as 2026-12-24, never as a moment in UTC.'],
   cut: ['minor', 'Button text is cut off when the page is translated', 'Button text is cut off', 'Let buttons grow with their text. Many languages need a third more room.'],
   script: ['major', 'Script error when the browser translates the page', 'Script error', HABITS.translated.fix],
@@ -132,4 +134,4 @@ async function tryPersonas(browser, { startUrl, flows, passed, login, people, pa
   return { issues, table: { goals: goals.map((g) => g.name), auto, people: table }, note: `${reached} of ${tried} tries reached the goal${auto ? '. No journeys were written, so they looked for pages of the menu' : ''}${left > 0 ? `. ${left} more ${left === 1 ? 'journey was' : 'journeys were'} not tried` : ''}` };
 }
 
-module.exports = { tryPersonas };
+module.exports = { tryPersonas, NOTICED };

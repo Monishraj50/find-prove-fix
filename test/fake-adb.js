@@ -14,7 +14,7 @@ s.history.push(user.join(' '));
 const stamp = () => { s.t += 1; return `12-23 10:${String(10 + Math.floor(s.t / 60)).padStart(2, '0')}:${String(s.t % 60).padStart(2, '0')}.000`; };
 const crash = (error, message, place) => { const t = stamp(), p = `${t}  4321  4321 E AndroidRuntime: `; s.log.push(`${p}FATAL EXCEPTION: main`, `${p}Process: ${PKG}, PID: 4321`, `${p}java.lang.RuntimeException: Unable to do it`, `${p}\tat android.app.ActivityThread.main(ActivityThread.java:8000)`, `${p}Caused by: ${error}: ${message}`, `${p}\tat android.os.Looper.loop(Looper.java:1)`, `${p}\tat ${PKG}.${place}`); s.running = false; s.app = null; };
 const open = (screen) => { s.scroll = 0; s.stack = [...(s.stack || []), screen]; };
-const start = () => { if (!s.running) { s.running = true; s.stack = ['Main']; s.fields = {}; if (!bad && !old) { s.keyboard = true; s.focus = 'email'; } } s.app = PKG; }; // the keyboard opens by itself, as in many apps
+const start = () => { if (!s.running) { s.running = true; s.fault = false; s.stack = ['Main']; s.fields = {}; if (s.saved) { Object.assign(s, s.saved); s.saved = null; s.app = PKG; return; } if (!bad && !old) { s.keyboard = true; s.focus = 'email'; } } s.app = PKG; }; // the keyboard opens by itself, as in many apps
 const wide = () => s.set['system user_rotation'] === '1';
 
 // ---- the app: [type, id, text, description, box in dp, more] ----
@@ -24,8 +24,8 @@ function screen() {
   if (mode === 'game') return [['SurfaceView', '', '', '', [0, 0, 360, 720]]]; // draws everything itself
   if (s.loading > 0) return [['ProgressBar', '', '', '', [160, 340, 200, 380]]];
   if (s.ask) return [['TextView', 'permission_message', 'Allow Shop to take pictures?', '', [20, 200, 340, 260]], ['Button', 'permission_allow_foreground_only_button', 'While using the app', '', [20, 300, 340, 350], { tap: 1 }], ['Button', 'permission_deny_button', "Don't allow", '', [20, 360, 340, 410], { tap: 1 }]];
-  if (top === 'Main' && mode === 'login' && !s.session) return [title('Hello'), ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1, hint: 'Email' }], ['EditText', 'password', '•'.repeat((f.password || '').length) || 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1, hint: 'Password' }], ['Button', 'login', 'Log in', '', [16, 200, 344, 250], { tap: 1 }]];
-  if (top === 'Main') return [title('Shop'),
+  if (top === 'Main' && mode === 'login' && !s.session) return [title('Hello'), ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1, hint: 'Email' }], ['EditText', 'password', '•'.repeat((f.password || '').length) || 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1, hint: 'Password' }], ['Button', 'login', 'Log in', '', [16, 200, 344, 250], { tap: 1 }], ...(s.wrong && !bad ? [['TextView', 'fault', 'Wrong password', '', [16, 260, 344, 290]]] : [])];
+  if (top === 'Main') return [title('Shop'), 
     ['EditText', 'email', f.email || 'Email', '', [16, 80, 344, 130], { tap: 1, hint: 'Email' }], ['EditText', 'password', f.password ? '•'.repeat(f.password.length) : bad ? '' : 'Password', '', [16, 140, 344, 190], { tap: 1, password: 1, ...(!bad && { hint: 'Password' }) }],
     ['Button', 'login', 'Log in', '', [16, 200, 344, 250], { tap: 1 }], ['Button', 'products', 'Products', '', [16, 260, 344, 310], { tap: 1 }], ['Button', 'buy', 'Buy now', '', [16, 320, 344, 370], { tap: 1 }],
     ['ImageButton', 'menu', '', bad ? '' : 'Menu', bad ? [310, 30, 334, 54] : [296, 20, 344, 70], { tap: 1 }], ['Button', 'photo', 'Take photo', '', [16, 380, 344, 430], { tap: 1 }],
@@ -63,7 +63,7 @@ function tap(x, y) {
   if (id === 'email' || id === 'password') s.keyboard = true;
   if (id === 'permission_deny_button') { s.ask = false; if (bad) crash('java.lang.SecurityException', 'camera not allowed', 'Camera.open(Camera.java:9)'); } else if (/^permission_allow/.test(id)) { s.ask = false; s.allowed = true; }
   else if (id === 'email' || id === 'password') s.focus = id;
-  else if (id === 'login') { if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password && (mode !== 'login' || s.fields.password === 'abc')) { s.session = true; open('Home'); } else open('Menu'); }
+  else if (id === 'login') { if (bad && (s.fields.email || '').length > 200) return crash('java.lang.IndexOutOfBoundsException', 'length 200', 'Login.check(Login.java:31)'); if (bad && s.fields.password) s.log.push(`${stamp()}  4321  4321 D Shop: login with ${s.fields.email} ${s.fields.password}`); if (s.fields.email && s.fields.password && mode !== 'login' && !bad && !/^(abc|Qa7391geheim)$/.test(s.fields.password)) s.toast = true; s.fault = !!s.fields.email && !s.fields.email.includes('@'); if (s.fault) { if (bad) s.fields = {}; else s.toast = true; return; } if (s.fields.email && s.fields.password && (s.wrong = (mode === 'login' || !bad) && !['abc', ...(mode === 'login' ? [] : ['Qa7391geheim'])].includes(s.fields.password)) === false) { s.session = true; open('Home'); } else if (!s.wrong) open('Menu'); else if (!bad) s.toast = true; }
   else if (id === 'products') open('Products');
   else if (id === 'menu') { if (bad) crash('java.lang.NullPointerException', 'Attempt to read from null', 'Menu.show(Menu.java:42)'); else open('Menu'); }
   else if (id === 'photo') { if (!s.allowed) s.ask = true; else open('Menu'); }
@@ -75,18 +75,19 @@ function shell(cmd) {
   let m;
   if (/^\[ -n "\$p" \] && dumpsys meminfo \$\{p%% \*\}$/.test(c)) { if (!s.running) return undefined; const open = s.leaked + (s.closed || 0); s.closed = 0; return line(`        TOTAL PSS:    ${80000 + s.leaked * 4000}            TOTAL RSS:   150000\n\n Objects\n               Views:       47         ViewRootImpl:        1\n         AppContexts:        5           Activities: ${String(open).padStart(8)}`); } // closed screens are still counted once, as on the real Android 16
   if (mode === 'no-taps' && /^input/.test(c)) return line('java.lang.SecurityException: Injecting input events requires the caller (or the source of the instrumentation, if any) to have the INJECT_EVENTS permission.');
-  if (/^getprop/.test(c)) return line({ 'ro.build.version.release': old ? '8.0.0' : '16', 'ro.build.version.sdk': old ? '26' : '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a' }[w[1]] || '');
+  if (/^getprop/.test(c)) return line({ 'ro.build.version.release': old ? '8.0.0' : '16', 'ro.build.version.sdk': old ? '26' : '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a', 'persist.sys.timezone': s.zone || 'Europe/Berlin' }[w[1]] || '');
   if (/^pm path/.test(c)) return s.installed ? line(`package:/data/app/${PKG}/base.apk`) : undefined;
-  if (/^pm clear/.test(c)) { Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false, session: false }); return line('Success'); }
+  if (/^pm clear/.test(c)) { s.saved = null; Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false, session: false }); return line('Success'); }
   if ((m = c.match(/^settings get (\w+ \w+)/))) return line(s.set[m[1]] ?? 'null');
   if ((m = c.match(/^settings put (\w+ \w+) (\S+)/))) { const was = wide(); s.set[m[1]] = m[2]; if (was !== wide() && s.app) { if (bad) { s.leaked++; s.fields = {}; } else s.closed = (s.closed || 0) + 1; } return undefined; }
   if ((m = c.match(/^settings delete (\w+ \w+)/))) { delete s.set[m[1]]; return undefined; }
   if (/^cmd uimode night/.test(c)) { if (w[3]) s.night = w[3]; return line(`Night mode: ${s.night}`); }
+  if (/^cmd alarm set-timezone/.test(c)) { if (mode !== 'no-zone') s.zone = w[3]; return undefined; }
   if (/^wm density/.test(c)) return line('Physical density: 480');
   if (/^wm size/.test(c)) return line('Physical size: 1080x2160');
   if (/^am start/.test(c)) { if (mode === 'crash-at-start') { crash('java.lang.IllegalStateException', 'no config', 'Main.onCreate(Main.java:7)'); return line('Status: ok\nTotalTime: 300\nWaitTime: 310\nComplete'); } const cold = !s.running; start(); if (bad && s.saver) crash('java.lang.IllegalStateException', 'sync not allowed', 'Sync.start(Sync.java:12)'); if (old && cold) { s.window = true; s.mute = 1; s.loading = 3; return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: timeout\nActivity: ${PKG}/.Main\nWaitTime: 12388\nComplete`); } return line(`Starting: Intent { cmp=${PKG}/.Main }\nStatus: ok\nLaunchState: ${cold ? 'COLD' : 'HOT'}\nActivity: ${PKG}/.Main\nTotalTime: ${cold ? (bad ? 6200 : 640) : 90}\nWaitTime: ${cold ? 6210 : 95}\nComplete`); }
-  if (/^am force-stop/.test(c)) { s.running = false; s.app = null; s.ask = false; return undefined; }
-  if (/^am kill/.test(c)) { if (!s.app) { s.running = false; } return undefined; }
+  if (/^am force-stop/.test(c)) { s.saved = null; s.running = false; s.app = null; s.ask = false; return undefined; }
+  if (/^am kill/.test(c)) { if (!s.app && s.running) { s.running = false; if (!bad) s.saved = { stack: s.stack, fields: s.fields }; } return undefined; }
   if (/^pidof/.test(c)) return s.running ? line('4321') : undefined;
   if (/^dumpsys activity/.test(c)) return s.app ? line(`    topResumedActivity=ActivityRecord{5a1 u0 ${PKG}/.${s.stack.findLast((x) => x !== 'Menu')} t12}`) : line('    topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t1}');
   if (/^dumpsys gfxinfo/.test(c)) return /reset/.test(c) ? undefined : line(`Total frames rendered: 900\nJanky frames: ${bad ? '540 (60.00%)' : '9 (1.00%)'}\nJanky frames (legacy): ${bad ? '540 (60.00%)' : '9 (1.00%)'}\n50th percentile: 8ms`);
@@ -103,6 +104,7 @@ function shell(cmd) {
   if ((m = c.match(/^logcat -d -v brief \| grep -F (\S+)$/))) return line(s.log.filter((l) => l.includes(m[1])).map((l) => l.replace(/^\S+ \S+\s+(\d+)\s+\d+ (\w) (\S+?)\s*: /, '$2/$3( $1): ')).join('\n'));
   if (/^dumpsys connectivity/.test(c)) return line(`Active default network: ${s.airplane ? 'none' : 101}`);
   if (/^dumpsys window windows/.test(c)) return line(s.toast ? '1' : '0');
+  if ((m = c.match(/^input tap (\d+) (\d+) & input tap/))) { const was = s.stack?.length; tap(Number(m[1]), Number(m[2])); if (bad && s.stack?.length > was) s.stack.push(s.stack.at(-1)); return undefined; } // two taps at once open a screen twice
   if ((m = c.match(/^input tap (\d+) (\d+)/))) return tap(Number(m[1]), Number(m[2]));
   if (/^input swipe/.test(c) && mode === 'swipe-opens' && !s.slipped && s.stack?.at(-1) === 'Products') { s.slipped = true; s.product = 'Hat'; s.pieces = 1; return void open('Product'); } // slow phones take a swipe as a tap
   if ((m = c.match(/^input swipe \d+ (\d+) \d+ (\d+)/))) { s.scroll = Math.max(0, Math.min(2, (s.scroll || 0) + (Number(m[1]) > Number(m[2]) ? 1 : -1))); return undefined; }

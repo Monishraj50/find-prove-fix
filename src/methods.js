@@ -54,6 +54,7 @@ const METHODS = {
     { id: 'memory', group: 'fast', phone: true, name: 'Memory and long use', about: 'Memory does not keep growing while the app is used' },
     { id: 'size', group: 'fast', quick: true, name: 'App size', about: 'Download size, double files, large pictures and debug information' },
     { id: 'accessibility', group: 'everyone', quick: true, name: 'Accessibility', about: 'Names for buttons and fields, size of buttons and text. More is checked on a phone' },
+    { id: 'personas', group: 'everyone', phone: true, name: 'Personas', about: 'Different people try to reach the same goals: a newcomer, an impatient, an older, a blind and a careless person, and one from abroad' },
     { id: 'textsize', group: 'everyone', phone: true, name: 'Large text and dark theme', about: 'The app survives the largest text size and the dark theme' },
     { id: 'languages', group: 'everyone', quick: true, name: 'Languages', about: 'Missing translations, wrong placeholders, fixed texts and right-to-left' },
     { id: 'screens', group: 'looks', quick: true, name: 'Screen sizes', about: 'Tablets, foldables, turning, sharp pictures and dark theme' },

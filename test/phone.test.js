@@ -14,7 +14,7 @@ async function phone(app, { mode = '', installed, ...opts } = {}) {
   const memory = `${tmp()}/phone.json`;
   if (installed) fs.writeFileSync(memory, JSON.stringify({ log: [], set: {}, installed: true, t: 0, history: [], leaked: 1 }));
   Object.assign(process.env, { ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: memory, FAKE_APP: app, FAKE_MODE: mode, QA_PHONE_PACE: '0.04' });
-  const { report } = await runAppTest(path.join(__dirname, 'apps/shop.apk'), { phone: true, seed: 7, outDir: tmp(), ...opts });
+  const { report } = await runAppTest(path.join(__dirname, 'apps/shop.apk'), { phone: true, seed: 7, outDir: tmp(), ...(!opts.only && !opts.everything && { skip: ['personas'] }), ...opts });
   return { ...report, phone: JSON.parse(fs.readFileSync(memory, 'utf8')), note: (id) => report.methods.find((m) => m.id === id).note };
 }
 const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !== 'info'));
@@ -31,7 +31,7 @@ test('a buggy app: everything planted is found, risky buttons stay untouched, se
   assert.ok(r.pages[1].screenshots.phone);
 });
 test('a clean app: a journey passes and nothing is reported', async () => {
-  const r = await phone('clean', { flows: JOURNEY });
+  const r = await phone('clean', { flows: JOURNEY, everything: true, personas: ['careless'] });
   assert.equal(onPhone(r), '');
   assert.deepEqual(r.pages[1].actions.filter((a) => /Coupon|Like/.test(a.label)).map((a) => a.result), ['works', 'works'], 'a short message or a changed picture is an answer too');
   assert.equal(r.pages[1].actions.find((a) => a.label === 'Behind the panel').result, 'hidden behind something else', 'nobody can press what nobody can see');
@@ -187,4 +187,30 @@ test('answers of the real Android 8, 11 and 16 are read correctly', () => {
   assert.deepEqual(readScreen(real('android-8-menu.xml')).filter((n) => n.tap).map(called), ['Create new list', 'Share', 'Delete list', 'About', 'Settings'], 'rows of a menu can be tapped, although Android does not say so');
   assert.equal(readScreen(real('android-8-quotation-marks.xml')).find((n) => n.id === 'email').text, 'say "hi" & <b>');
   assert.ok(readScreen(real('android-8-other-program-frozen.xml')).some((n) => n.id === 'aerr_wait'));
+});
+
+const PEOPLE = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ntest: Look at a hat\nclick Products\nclick Hat\nexpect text 20 euros';
+const only = { only: ['personas'] }, ends = (r) => Object.fromEntries(r.personas.people.map((p) => [p.id, p.results.map((c) => c.state)]));
+test('personas in a clean app: everybody arrives, nothing is reported, and the phone gets everything back', async () => {
+  const r = await phone('clean', { ...only, mode: 'emulator', flows: PEOPLE });
+  assert.equal(onPhone(r), ''); assert.deepEqual(ends(r), { newcomer: ['reached', 'reached'], impatient: ['reached', 'reached'], older: ['reached', 'reached'], blind: ['reached', 'reached'], careless: ['reached', 'skipped'], abroad: ['reached', 'reached'] }, JSON.stringify(r.personas));
+  const { phone: p } = r;
+  assert.deepEqual([p.set['system font_scale'], p.zone, p.net, p.installed], ['1.0', 'Europe/Berlin', 'full', false]);
+});
+test('personas in a buggy app: double screens, lost text, silence after a mistake, buttons without a name', async () => {
+  const r = await phone('buggy', { ...only, flows: `${PEOPLE}\ntest: Menu\nclick login\nclick stock` });
+  has(r, /personas: A double tap opens the same screen twice Impatient person, "Look at a hat", At "click Products"/, /Typed text is lost after leaving the app for a while Older person, "Log in", Empty again: Email, Password/, /Login works with a wrong password Careless person/, /spoken names alone Blind person, "Log in", at "fill Password/);
+  has(await phone('buggy', { ...only, mode: 'login', personas: ['careless'], flows: PEOPLE.split('\ntest')[0] }), /A mistake gets no message Careless person, "Log in", After a wrong password/);
+  assert.match(r.personas.people[1].results[1].notes.join(), /only on an emulator/);
+});
+test('personas without journeys look for screens, and a phone that keeps its time zone is explained', async () => {
+  const r = await phone('clean', { only: ['clicking', 'personas'], mode: 'no-zone', personas: ['abroad', 'blind'] });
+  assert.ok(r.personas?.auto, r.note('personas')); assert.ok(r.personas.goals.includes('Find "Products"'), r.personas.goals.join());
+  assert.deepEqual(new Set(ends(r).blind), new Set(['reached'])); assert.match(r.personas.people.find((p) => p.id === 'abroad').results[0].why, /does not allow another time zone/);
+  assert.equal(onPhone(r), '');
+});
+test('personas with a login: the newcomer has no account, one wrong password is refused', async () => {
+  const r = await phone('clean', { ...only, mode: 'login', login: 'fill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome', flows: 'test: Hat\npress back\nclick Products\nclick Hat\nexpect text 20 euros', personas: ['newcomer', 'careless', 'older'] });
+  assert.equal(onPhone(r), '');
+  assert.deepEqual(r.personas.people[0].results.map((c) => c.why), ['Has no account', 'Needs an account']); assert.equal(r.personas.people[1].results[0].state, 'reached');
 });

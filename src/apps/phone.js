@@ -12,6 +12,8 @@ const { METHODS } = require('../methods');
 const { RISKY_LABEL } = require('../web/safety');
 const { launcher } = require('./android');
 const { readZip } = require('./open');
+const { tryOnPhone } = require('./personas');
+const { ERROR_WORDS, TECHNICAL } = require('../web/walk');
 const { pickPhone, readCrashes, readScreen, spoken, called, aim, tapArea, quote } = require('./adb');
 
 const SECRET = 'Qa7391geheim'; // typed into password fields, then looked for in the phone's log
@@ -123,8 +125,10 @@ async function runOnPhone(app, phone, t) {
 
   // ---- settings: remembered now, put back at the end ----
   const kept = {};
-  for (const [space, name] of [['system', 'accelerometer_rotation'], ['system', 'user_rotation'], ['system', 'font_scale'], ['system', 'show_password'], ['global', 'window_animation_scale'], ['global', 'transition_animation_scale'], ['global', 'animator_duration_scale'], ['global', 'stay_on_while_plugged_in']]) kept[`${space} ${name}`] = (await sh(`settings get ${space} ${name}`)).trim();
+  for (const [space, name] of [['system', 'accelerometer_rotation'], ['system', 'user_rotation'], ['system', 'font_scale'], ['system', 'show_password'], ['global', 'window_animation_scale'], ['global', 'transition_animation_scale'], ['global', 'animator_duration_scale'], ['global', 'stay_on_while_plugged_in'], ['global', 'auto_time_zone']]) kept[`${space} ${name}`] = (await sh(`settings get ${space} ${name}`)).trim();
   const night = (await sh('cmd uimode night')).match(/Night mode: (\w+)/)?.[1];
+  const homeZone = (await sh('getprop persist.sys.timezone')).trim(), setZone = async (z) => { await sh(`settings put global auto_time_zone 0; cmd alarm set-timezone ${quote(z)}`); moved = z !== homeZone; return (await sh('getprop persist.sys.timezone')).trim() === z; };
+  let moved = false;
   const connect = (yes) => sh(phone.sdk >= 30 ? `cmd connectivity airplane-mode ${yes ? 'disable' : 'enable'}` : `svc wifi ${yes ? 'enable' : 'disable'}; svc data ${yes ? 'enable' : 'disable'}`);
   const saver = async (yes) => { await sh(yes ? 'dumpsys battery unplug; cmd power set-mode 1' : 'cmd power set-mode 0; dumpsys battery reset'); saving = yes; }; // there is no battery saver while a phone is charging
   let offline = false, weak = false, saving = false, installed = false, oddScreens = 0;
@@ -132,6 +136,7 @@ async function runOnPhone(app, phone, t) {
   const putBack = async () => {
     ending = true;
     for (const [k, v] of Object.entries(kept)) await sh(v === 'null' || v === '' ? `settings delete ${k}` : `settings put ${k} ${quote(v)}`).catch(() => {});
+    if (moved) await sh(`cmd alarm set-timezone ${quote(homeZone)}`).catch(() => {});
     if (night) await sh(`cmd uimode night ${night}`).catch(() => {});
     if (offline) await connect(true).catch(() => {});
     if (weak) await slow(false).catch(() => {});
@@ -271,6 +276,9 @@ async function runOnPhone(app, phone, t) {
         did('journeys', `${extra.flows.filter((f) => f.passed).length} of ${extra.flows.length} passed on ${phone.name}`);
       }
     }
+    if (on('personas')) {
+      await personas();
+    }
     if (on('interruptions')) { log('Turning the phone, leaving and coming back', 0.64); await interruptions(); }
     if (on('textsize')) { log('Largest text and dark theme', 0.72); await textSize(); }
     if (on('offline')) { log('Switching off the connection', 0.79); await noConnection(); }
@@ -337,7 +345,7 @@ async function runOnPhone(app, phone, t) {
       stay = null;
       const came = from;
       from = null;
-      if (came) (came.s.leads[came.kind] ||= []).push(s ? s.sign : sign);
+      if (came) { (came.s.leads[came.kind] ||= []).push(s ? s.sign : sign); if ((s ? s.sign : sign) !== came.s.sign) (came.s.ways ||= []).push({ label: came.next.label, to: s ? s.sign : sign }); }
       if (!s) {
         if (known.size >= most.screens) { stuck++; await key(4); await settle(); continue; }
         s = Object.assign(await remember(ui, name, sign), { sign, name, via: came, visits: 0, blank });
@@ -619,17 +627,46 @@ async function runOnPhone(app, phone, t) {
     did('monkey', `${first.done} random actions, seed ${seed}${broke?.some((c) => c.known) ? '. Some met a crash that is already on the list' : ''}`);
   }
 
-  /** Runs written steps with the same words as for websites, and films the screen. */
-  async function journey(flow, i) {
-    const r = { name: flow.name, passed: true, steps: [] }, film = '/data/local/tmp/qa-film.mp4';
-    await fresh(!loggedIn); // every journey starts with an empty app, or logged in
+  /** Different people try the same goals. */
+  async function personas() {
+    if (!t.people?.length) return none('personas', 'No persona was chosen');
+    const first = [...known.values()][0], goals = (first?.ways || []).map(({ label, to }) => ({ label, title: known.get(to)?.page.title || '' })).filter((w, i, all) => w.label && !/ \(/.test(w.label) && w.title.length > 2 && !/^Menu: |\d/.test(w.title) && w.title !== first.page.title && all.findIndex((x) => x.title === w.title) === i)
+      .map(({ label, title }) => ({ name: `Find "${title}"`, auto: true, steps: [{ action: 'click', target: label, value: '', line: `click ${label}` }, { action: 'text', target: title, value: '', line: `expect text ${title}` }] }));
+    const zoneWorks = homeZone && (await setZone('America/Los_Angeles')); // tried once, because not every phone allows it
+    if (homeZone) await setZone(homeZone);
+    const can = (h) => (h === 'slow' && !phone.emulator ? 'Slow connection only on an emulator' : h === 'zone' && !zoneWorks ? 'This phone does not allow another time zone' : '');
+    const relogin = async () => { loggedIn = false; const r = await journey({ ...t.login, name: 'Login steps' }, 'login-again', { habits: [], clear: true }); loggedIn = r.passed; };
+    const r = await tryOnPhone({ flows: loggedIn || !t.login ? t.flows || [] : [], login: loggedIn ? t.login : null, goals, people: t.people, minutes: t.minutes || 20 * Math.min(Math.max(pace, 1), 3) }, { journey, can, relogin, log: (m, part) => log(m, 0.6 + 0.04 * part), add: (...a) => add('personas', ...a) });
+    for (const f of fs.readdirSync(path.join(outDir, 'screenshots')).filter((x) => /^(try-\d+|login-again)\./.test(x))) fs.rmSync(path.join(outDir, 'screenshots', f));
+    if (r.none) return none('personas', r.none);
+    extra.personas = r.table;
+    return did('personas', r.note);
+  }
+
+  /** Runs written steps with the same words as for websites, and films the screen.
+      who: a persona with habits, see ../personas.js. normal: how a normal user went the same way. */
+  async function journey(flow, i, who) {
+    const has = (h) => !!who?.habits.includes(h), r = { name: flow.name, passed: true, steps: [], ...(who && { actions: 0, moved: [], problems: [], erred: false }) }, film = '/data/local/tmp/qa-film.mp4', file = who ? i : `journey-${i}`, filming = !who || who.film, begin = Date.now();
+    const luck = String(Math.floor(1e5 + Math.random() * 9e5)), fill = (x) => (typeof x === 'string' ? x.replaceAll('$RANDOM', luck) : x), steps = flow.steps.map((s) => ({ ...s, target: fill(s.target), value: fill(s.value) }));
+    if (has('large')) await sh(`settings put system font_scale ${phone.sdk >= 34 ? 2 : 1.3}`); // the largest size that people can choose
+    if (has('dark')) await sh('cmd uimode night yes');
+    if (has('slow')) await slow(true);
+    if (has('zone')) await setZone('America/Los_Angeles');
+    try { return await walk(); } finally {
+      if (has('large')) await sh(kept['system font_scale'] === 'null' ? 'settings delete system font_scale' : `settings put system font_scale ${quote(kept['system font_scale'])}`);
+      if (has('dark') && night) await sh(`cmd uimode night ${night}`);
+      if (has('slow')) await slow(false);
+      if (has('zone')) await setZone(homeZone);
+    }
+    async function walk() {
+    await fresh(who ? who.clear : !loggedIn); // every journey starts with an empty app, or logged in
     // Without a graphics chip, filming makes an emulator several times slower. A small film helps.
-    const camera = spawn(phone.adb || 'adb', ['-s', phone.serial, 'shell', 'screenrecord', '--time-limit', '170', '--size', lame() ? '360x640' : '720x1280', '--bit-rate', lame() ? '1000000' : '2000000', film], { stdio: 'ignore', windowsHide: true });
-    camera.on('error', () => {});
+    const camera = filming && spawn(phone.adb || 'adb', ['-s', phone.serial, 'shell', 'screenrecord', '--time-limit', '170', '--size', lame() ? '360x640' : '720x1280', '--bit-rate', lame() ? '1000000' : '2000000', film], { stdio: 'ignore', windowsHide: true });
+    if (camera) camera.on('error', () => {});
     const norm = (x) => x.trim().toLowerCase(), control = (n) => { for (let x = n; x; x = x.parent) if (x.tap) return x; return null; };
-    /** Exact words before parts of words, and things that can be tapped before headings with the same words. */
-    const hit = (ui, words) => { const same = ui.filter((n) => [n.text, n.desc, n.hint, n.id].some((v) => norm(v) === norm(words))), part = ui.filter((n) => [n.text, n.desc, n.hint].some((v) => norm(v).includes(norm(words)))); return same.find(control) || part.find(control) || same[0] || part[0]; };
-    const until = async (test, error) => { const end = Date.now() + 9000 * Math.max(pace, 0.15); for (;;) { const ui = await look(), x = ui && test(ui); if (x) return x; if (Date.now() > end) throw new Error(error); await settle(400); } };
+    /** Exact words before parts of words, and things that can be tapped before headings with the same words. Who only hears the names does not know the ids. */
+    const hit = (ui, words) => { const same = ui.filter((n) => [n.text, n.desc, n.hint, ...(has('keys') ? [] : [n.id])].some((v) => norm(v) === norm(words))), part = ui.filter((n) => [n.text, n.desc, n.hint].some((v) => norm(v).includes(norm(words)))); return same.find(control) || part.find(control) || same[0] || part[0]; };
+    const until = async (test, error) => { const end = Date.now() + (has('slow') ? 15000 : 9000) * Math.max(pace, 0.15); for (;;) { const ui = await look(), x = ui && test(ui); if (x) return x; if (Date.now() > end) throw new Error(error); await settle(400); } };
     /** Like a person: looks at the screen first, then scrolls down to the end, and then once more from the top. */
     const search = async (test, error) => {
       let ui = await look(), before = '', found = ui && test(ui);
@@ -652,11 +689,83 @@ async function runOnPhone(app, phone, t) {
     /** A field is found by its own words, or by the label directly before it. */
     const field = (ui, words) => { const n = hit(ui, words); if (!n) return null; if (n.field) return n; const at = ui.indexOf(n); return ui.slice(at).find((x) => x.field) || null; };
     const missing = (w) => `"${w}" was not found on the screen`, shows = (ui, words) => ui.some((n) => norm(`${n.text} ${n.desc}`).includes(norm(words))); // many buttons show their text in capitals
-    for (const s of flow.steps) {
+    // ---- what only personas do ----
+    const typed = [], sender = (s) => /^(click|press)$/.test(s.action), problem = (id, detail) => { if (!r.problems.some((p) => p.id === id && p.detail === detail)) r.problems.push({ id, detail }); };
+    const lastSend = steps.findLastIndex((s, n) => sender(s) && steps.slice(0, n).some((x) => x.action === 'fill')), restAt = lastSend >= 0 ? lastSend : steps.findLastIndex(sender);
+    const where = async () => { const ui = await look(); return ui ? signature(await activity(), ui.filter((n) => n.pkg === app.pkg)) : ''; };
+    const enter = async (s, value) => { const n = await search((ui) => field(ui, s.target), missing(s.target)); await tap(n); await settle(300); if (n.text && n.text !== n.hint) await clear(n); if (value) await type(value); await hideKeyboard(); return n; };
+    const tapOn = async (s, times) => { const n = await search((ui) => hit(ui, s.target), missing(s.target)), c = control(n) || n; await (times ? sh(((x) => `${x} & ${x}; wait`)(`input tap ${(aim(c, edges) || [(c.box[0] + c.box[2]) / 2, (c.box[1] + c.box[3]) / 2]).map(Math.round).join(' ')}`)) : tap(c)); return n; };
+    const thereNow = (s, ui) => !!ui && (s.action === 'text' ? shows(ui, s.target) : s.action === 'fill' ? !!field(ui, s.target) : !!hit(ui, s.target));
+    const lost = async () => { const ui = await look(); return typed.filter((x) => { const n = ui && field(ui, x.s.target); return n && (x.password ? !n.text || n.text === n.hint : !n.text.includes(x.value)); }); };
+    /** Android closes apps that wait in the background. Coming back must look as if nothing had happened. */
+    const leave = async () => {
+      await key('KEYCODE_HOME'); await settle(1500); await sh(`am kill ${quote(app.pkg)}`); await settle(800); await start(); await settle(2000);
+      const gone = await lost();
+      if (gone.length) problem('lostAway', `Empty again: ${gone.map((x) => x.s.target).join(', ')}`);
+      for (const x of gone) { await enter(x.s, x.value); r.actions++; }
+    };
+    /** Sends one mistake first. Returns true when it was accepted, so that the way goes on from there. */
+    const errFirst = async (s, n) => {
+      const next = steps.slice(n + 1).find((x) => !/^(wait|noText|press|open)$/.test(x.action));
+      if (!next || (next.action === 'text' && ERROR_WORDS.test(next.target))) return false;
+      const pass = typed.length <= 3 && typed.find((x) => x.password), mail = typed.find((x) => !x.password && /^\S+@\S+$/.test(x.value)), [plan, wrong, kind] = pass && who.typos.left > 0 ? [pass, `${pass.value}x`, 'password'] : mail ? [mail, mail.value.replace('@', '.'), 'mail'] : [];
+      if (!plan) return false;
+      if (kind === 'password') who.typos.left--;
+      r.erred = true; r.actions += 2;
+      const old = await look(), after = kind === 'mail' && next.target.includes(plan.value) ? { ...next, target: next.target.replace(plan.value, wrong) } : next;
+      if (thereNow(after, old)) return false; // the answer could not be recognised
+      await enter(plan.s, wrong); await tapOn(s); await settle(700);
+      let toast = /[1-9]/.test(await sh("dumpsys window windows | grep -cE ' (Toast|PopupWindow:[0-9a-f]+)}'")), ui = await look(), words = [];
+      for (let k = 0; k < 5; k++) {
+        if (thereNow(after, ui)) {
+          if (kind === 'mail') problem('accepted', `The e-mail address without "@" in "${plan.s.target}"`); else if (next.action === 'text') problem('anyPassword', `At "${s.line}"`);
+          if (kind === 'mail') for (const x of steps) if (x.action === 'text') x.target = x.target.replace(plan.value, wrong);
+          return true;
+        }
+        words = (ui || []).filter((x) => !x.field && (x.text || x.desc) && !(old || []).some((y) => y.text === x.text && y.desc === x.desc)).map((x) => x.text || x.desc);
+        if (toast || words.length) break;
+        await settle(700); ui = await look();
+      }
+      if (!ui || !field(ui, plan.s.target)) { const ok = ui?.find((x) => x.tap && /^(ok|okay|close|got it)$/i.test(spoken(x))); if (ok) await tap(ok); else await key(4); await settle(); } // a message in a window of its own
+      else if (!toast && !words.length) problem('silent', kind === 'mail' ? `After an e-mail address without "@" in "${plan.s.target}"` : 'After a wrong password');
+      const told = words.find((w) => TECHNICAL.test(w));
+      if (told) problem('technical', `"${told.slice(0, 120)}"`);
+      const gone = (await lost()).filter((x) => x !== plan);
+      if (gone.some((x) => !x.password)) problem('lostMistake', `Empty again: ${gone.filter((x) => !x.password).map((x) => x.s.target).join(', ')}`);
+      for (const x of [...gone, plan]) await enter(x.s, x.value);
+      return false;
+    };
+    let went = false;
+    const personClick = async (s, n) => {
+      const moves = who.normal?.moved.includes(n), was = who.normal ? '' : await where();
+      if (has('mistakes') && typed.length && moves && !r.erred && (await errFirst(s, n))) { typed.length = 0; return; }
+      r.actions++;
+      await tapOn(s, has('taps') && moves);
+      if (!who.normal) { await settle(700); if ((await where()) !== was) r.moved.push(n); return; }
+      if (!moves) return;
+      const free = !typed.length;
+      typed.length = 0;
+      if (has('taps') && free) { // after "back", the screen before must be there and not the same one again
+        await settle(1200);
+        const now = await where(), name = await activity();
+        await hideKeyboard(); await key(4); await settle(900);
+        if (!(await inFront())) { await start(); await settle(1200); } else if ((await where()) === now && (await activity()) === name) { problem('double', `At "${s.line}"`); return; }
+        if (thereNow(s, await look())) await tapOn(s);
+      } else if (has('back') && free && !went) {
+        went = true; r.actions += 2;
+        await settle(1200); await hideKeyboard(); await key(4); await settle(900);
+        if (!(await inFront())) { await start(); await settle(1200); }
+        await tapOn(s);
+      }
+    };
+    for (const [n, s] of steps.entries()) {
       const began = Date.now();
       if (!/^(text|noText|wait)$/.test(s.action)) doing = `the journey "${flow.name}", step "${s.line}"`; // the last step that did something
       try {
+        if (has('pause') && n === restAt) await leave();
         if (s.action === 'open') { if (/^https?:|^\w+:\/\//.test(s.target)) await sh(`am start -W -a android.intent.action.VIEW -d ${quote(s.target)} ${quote(app.pkg)}`); else await start(); }
+        else if (who && s.action === 'fill') { r.actions++; const f = await enter(s, s.value); if (has('keys') && !f.hint && !f.desc && !(f.text && f.maybeHint)) problem('nameless', `The field "${s.target}" has no spoken name`); typed.push({ s, value: s.value, password: f.password || s.secret }); }
+        else if (who && s.action === 'click') await personClick(s, n);
         else if (s.action === 'fill') { const n = await search((ui) => field(ui, s.target), missing(s.target)); await tap(n); await settle(300); if (n.text && n.text !== n.hint) await clear(n); await type(s.value); await hideKeyboard(); }
         else if (s.action === 'choose') { for (const words of [s.value, s.target]) { const n = await search((ui) => hit(ui, words), missing(words)); await tap(control(n) || n); await settle(); } }
         else if (s.action === 'click') { const n = await search((ui) => hit(ui, s.target), missing(s.target)); await tap(control(n) || n); }
@@ -667,7 +776,8 @@ async function runOnPhone(app, phone, t) {
         else if (s.action === 'noText') await until((ui) => !shows(ui, s.target), `The text "${s.target}" is still there`);
         else throw new Error('This step works only for websites');
         await settle(500);
-        const broke = await crashes('journeys');
+        const broke = await crashes(who ? 'personas' : 'journeys');
+        if (who && broke) r.crashed = true;
         if (broke?.some((c) => c.process)) throw new Error(broke.some((c) => c.kind !== 'freeze') ? 'The app crashed' : 'The app froze');
         r.steps.push({ step: s.line, ms: Date.now() - began, ok: true });
       } catch (e) {
@@ -677,17 +787,20 @@ async function runOnPhone(app, phone, t) {
         break;
       }
     }
-    if (r.passed) { await look(); if ((await crashes('journeys'))?.some((c) => c.process)) Object.assign(r, { passed: false, failedAt: flow.steps.at(-1).line, error: 'The app crashed after the last step' }); }
-    const file = await shot(`journey-${i}`);
-    if (file) r.screenshot = file;
+    if (r.passed) { await look(); if ((await crashes(who ? 'personas' : 'journeys'))?.some((c) => c.process)) Object.assign(r, { passed: false, failedAt: steps.at(-1).line, error: 'The app crashed after the last step' }); }
+    const still = await shot(file);
+    if (still) r.screenshot = still;
+    r.ms = Date.now() - begin;
+    if (!camera) return r;
     await sh('pkill -2 screenrecord');
     await settle(1500);
     camera.kill();
-    const video = path.join(outDir, 'screenshots', `journey-${i}.mp4`);
+    const video = path.join(outDir, 'screenshots', `${file}.mp4`);
     await raw(['pull', film, video], { timeout: 90000 }).catch(() => {});
     await sh(`rm -f ${film}`);
-    if (fs.existsSync(video) && fs.statSync(video).size > 1000) r.video = `screenshots/journey-${i}.mp4`; else fs.rmSync(video, { force: true });
+    if (fs.existsSync(video) && fs.statSync(video).size > 1000) r.video = `screenshots/${file}.mp4`; else fs.rmSync(video, { force: true });
     return r;
+    }
   }
 }
 

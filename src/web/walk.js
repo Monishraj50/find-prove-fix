@@ -306,6 +306,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     if (!plan) return false;
     if (kind === 'password') typos.left--;
     r.erred = true;
+    if (kind === 'mail') aliases.unshift([plan.value, wrong]);
     const known = await ready(next), old = await view(), field = async () => shown(either(look(plan.s)));
     const attempt = async (value) => {
       await fillIn(await find(plan.s), value, plan.s);
@@ -328,9 +329,9 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     const label = `"${plan.s.target}"`;
     if (a.accepted) {
       if (kind === 'password') { if (/^(text|url|title)$/.test(next.action)) problem('anyPassword', `At "${flow.steps[i].line}"`); } else problem('accepted', kind === 'mail' ? `The e-mail address without "@" in ${label}` : `The required field ${label} was empty`);
-      if (kind === 'mail') aliases.push([plan.value, wrong]);
       return true;
     }
+    if (kind === 'mail') aliases.shift();
     if (a.there && !a.message) problem('silent', kind === 'mail' ? `After an e-mail address without "@" in ${label}` : kind === 'password' ? 'After a wrong password' : `After ${label} was left empty`);
     const told = [...(a.lines || []), ...dialogs].find((l) => TECHNICAL.test(l));
     if (told) problem('technical', `"${told.slice(0, 120)}"`);
@@ -479,4 +480,4 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   return r;
 }
 
-module.exports = { walk, HIDE };
+module.exports = { walk, HIDE, ERROR_WORDS, TECHNICAL };
