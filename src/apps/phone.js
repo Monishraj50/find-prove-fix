@@ -250,7 +250,7 @@ async function runOnPhone(app, phone, t) {
         if (on('accessibility')) add('accessibility', 'major', 'Screen readers find nothing in this app', 'Android knows no text and no button on its screens.', 'Describe texts and buttons for TalkBack. Apps that draw everything themselves, such as games, need extra code for this.');
         if (on('clicking')) none('clicking', 'The app draws its screens itself, as games do, and does not tell Android about its buttons. Only random use can try it');
       } else if (on('clicking')) { if (known.size) did('clicking', `${known.size} ${known.size === 1 ? 'screen' : 'screens'}, ${taps} controls tapped on ${phone.name}${walk.rest}`); else none('clicking', 'The screens could not be read, because something on them never stops moving'); }
-      if (on('forms')) { if (oddScreens) did('forms', `Empty fields, signs, too large numbers and very long text on ${oddScreens} ${oddScreens === 1 ? 'screen' : 'screens'}`); else none('forms', 'No screen with a field was found'); }
+      if (on('forms')) { if (oddScreens) did('forms', `Empty fields, signs, too large numbers and very long text on ${oddScreens} ${oddScreens === 1 ? 'screen' : 'screens'}`); else none('forms', walk.fields ? 'The time was over before the fields could be tried' : 'No screen with a field was found'); }
       const worst = moves.sort((a, b) => b.slow - a.slow)[0];
       if (worst) {
         extra.frames = { total: worst.total, slow: worst.slow };
@@ -344,6 +344,9 @@ async function runOnPhone(app, phone, t) {
         ui = (await look()) || ui;
         if (await crashes(blame, s.page)) { s.breaks = true; await fresh(); continue; }
       }
+      const field = ui.some((n) => n.field && n.enabled);
+      if (field) s.fields = true;
+      if (on('forms') && field && !oddScreens && Date.now() - begin > long * 0.7) { s.odd = true; oddScreens++; await oddInput(s); continue; } // before the time is over
       s.todo = left(s);
       const next = s.todo.shift(), target = next && ui.find((n) => id(n) === next.id);
       const down = async () => { await sh(`input swipe ${size[0] / 2 | 0} ${size[1] * 0.75 | 0} ${size[0] / 2 | 0} ${size[1] * 0.3 | 0} 300`); await settle(); };
@@ -362,7 +365,7 @@ async function runOnPhone(app, phone, t) {
           if (more && more[0].pkg === app.pkg) { ready = more; stay = s; }
           continue;
         }
-        if (on('forms') && !s.odd && oddScreens < 6 && ui.some((n) => n.field && n.enabled)) { s.odd = true; oddScreens++; await oddInput(s); continue; }
+        if (on('forms') && !s.odd && oddScreens < 6 && field) { s.odd = true; oddScreens++; await oddInput(s); continue; }
         // A crash leads back to the first screen. Screens that are not finished are opened again, the same way as the first time.
         const way = (x) => { const l = []; for (; x.via && !l.includes(x); x = x.via.s) l.push(x); return l; }, step = [...known.values()].filter((x) => x !== s && x.visits < 6 && left(x).length).map((x) => [x, way(x).find((y) => y.via.s === s)]).find(([, y]) => y);
         if (step) {
@@ -430,9 +433,14 @@ async function runOnPhone(app, phone, t) {
       s.page.actions.push({ label: next.label, result: same() ? (secret ? 'unclear without pictures' : 'no reaction') : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
       if (button && same() && !secret) add('clicking', 'minor', 'Button shows no reaction', `"${next.label}" was tapped twice, and nothing changed on the screen`, 'Connect it to an action, or show that something happened.', s.page);
     }
+    const typing = [...known.values()].find((s) => s.fields);
+    if (on('forms') && typing && !oddScreens) { // the time was over first
+      await fresh();
+      if ((await look())?.some((n) => n.field && n.enabled && n.pkg === app.pkg)) { oddScreens++; await oddInput(typing); }
+    }
     for (const s of known.values()) for (const [n, label] of s.hidden) if (![...known.values()].some((x) => x.done.has(n) || x.todo.some((y) => y.id === n))) s.page.actions.push({ label, result: 'hidden behind something else' });
     const over = Date.now() - begin >= long, rest = [...known.values()].reduce((n, s) => n + left(s).length, 0);
-    return { blank: known.size > 0 && [...known.values()].every((s) => s.blank), rest: `${over ? `. The ${Math.round(long / 60000)} minutes were over before everything was tried` : rest ? `. ${rest} more could not be reached again` : ''}${secret ? '. The app forbids pictures of its screens, so they are empty in this report' : ''}` };
+    return { fields: !!typing, blank: known.size > 0 && [...known.values()].every((s) => s.blank), rest: `${over ? `. The ${Math.round(long / 60000)} minutes were over before everything was tried` : rest ? `. ${rest} more could not be reached again` : ''}${secret ? '. The app forbids pictures of its screens, so they are empty in this report' : ''}` };
   }
 
   /** Scrolls quickly down and up again. Android counts the pictures that came too late. */

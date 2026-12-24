@@ -50,6 +50,12 @@ test('unusual input: every kind is really typed, and a weak connection is tried 
   assert.deepEqual([r.phone.net, r.phone.airplane, r.phone.installed], ['full', false, false]);
   has(await phone('buggy', { mode: 'emulator', only: ['offline'] }), /Empty screen on a weak connection/);
 });
+test('a short time is enough for unusual input too', async () => {
+  const { now } = Date, begin = now();
+  Date.now = () => begin + (now() - begin) * 12; // the shortest time is a minute. Here it lasts five seconds
+  const r = await phone('clean', { only: ['clicking', 'forms'], minutes: 1 }).finally(() => { Date.now = now; });
+  assert.match(r.note('clicking'), /minutes were over before everything was tried/); assert.match(r.note('forms'), /very long text on 1 screen$/); assert.equal(onPhone(r), '');
+});
 test('a slow phone with an old Android is no reason for false alarms', async () => {
   // Such a phone gives no hints of fields, takes Escape as "back" when no keyboard is open, gives up waiting for the start,
   // and says that other programs do not respond. All of this was seen on the real Android 8.
