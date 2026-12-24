@@ -15,7 +15,7 @@ function parseFlows(text, env = {}) {
   String(text || '').split('\n').forEach((raw, i) => {
     const line = raw.trim();
     if (!line || line.startsWith('#')) return;
-    const name = line.match(/^test:\s*(.+)$/i);
+    const name = line.match(/^(?:test|login|account):\s*(.+)$/i);
     if (name) { flows.push({ name: name[1], steps: [] }); return; }
     if (!flows.length) flows.push({ name: 'Journey 1', steps: [] });
     const [pattern, action] = STEPS.find(([re]) => re.test(line)) || [];

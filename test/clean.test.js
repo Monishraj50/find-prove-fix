@@ -17,7 +17,7 @@ test('a site without faults gives no problems, with every method switched on', {
     assert.equal(problems(r), '');
     assert.equal(r.grade, 'A');
     const notRun = r.methods.filter((m) => !m.ran).map((m) => m.id);
-    assert.deepEqual(notRun.filter((id) => !['regression', 'browsers'].includes(id)), [], 'every method must have run');
+    assert.deepEqual(notRun.filter((id) => !['regression', 'browsers', 'access'].includes(id)), [], 'every method must have run');
     assert.equal(site.hits.filter((h) => !/^(GET|HEAD|OPTIONS|TRACE)/.test(h) && !/graphql/.test(h)).join(), '', 'nothing may be written');
     assert.equal(show(find(r, /could not finish|stopped early/)), '');
   } finally { await site.close(); }

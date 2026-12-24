@@ -33,6 +33,7 @@ const METHODS = {
     { id: 'regression', group: 'looks', quick: true, name: 'Changes since the last run', about: 'New and fixed problems, and pages that look different' },
     { id: 'security', group: 'safe', quick: true, name: 'Security settings', about: 'Certificate, security headers, cookies, leaked keys and libraries with known holes' },
     { id: 'scan', group: 'safe', permission: true, name: 'Security scan', about: 'Private files, unusual input, unsafe redirects and cross-site access' },
+    { id: 'access', group: 'safe', name: 'Access between accounts', about: 'With two or more logins: no account can open the data or pages of another one, and nobody can without a login' },
     { id: 'privacy', group: 'safe', quick: true, name: 'Privacy', about: 'Trackers and cookies before the visitor agrees or after a "no", sudden questions for location or camera, and a privacy policy' },
     { id: 'seo', group: 'found', quick: true, name: 'Search engines', about: 'Titles, descriptions, sitemap, robots file, structured data and sharing previews' },
     { id: 'pwa', group: 'found', name: 'Installable web app', about: 'App manifest, icons and offline start, if the site offers them' },
