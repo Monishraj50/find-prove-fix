@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { GROUPS, METHODS } = require('../src/methods');
+const { builtIn } = require('../src/personas');
 const DEVICES = require('../src/devices');
 const { launch } = require('../src/web/browser');
 const { CSS } = require('../src/report');
@@ -38,7 +39,8 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
       if (picture) p.screenshots[screen] = picture; else delete p.screenshots[screen];
     }
     for (const v of r.comparison?.visual || []) { v.now = await small(dir, v.now, WIDTH[v.screen] || 300); v.diff = await small(dir, v.diff, v.screen === 'desktop' ? 560 : 240); }
-    for (const f of [...(r.flows || []), r.login].filter(Boolean)) {
+    for (const f of [...(r.flows || []), r.login, ...(r.personas?.people || []).flatMap((p) => p.results)].filter(Boolean)) {
+      if (f.state && f.state !== 'stuck') { delete f.screenshot; delete f.video; continue; } // the report shows only where people were stuck
       if (f.screenshot) f.screenshot = await small(dir, f.screenshot, 640);
       if (f.video) f.video = newest && fs.existsSync(path.join(dir, f.video)) ? `data:video/${path.extname(f.video).slice(1)};base64,${fs.readFileSync(path.join(dir, f.video)).toString('base64')}` : null;
     }
@@ -49,7 +51,7 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
   await browser.close();
 
   const inside = (js) => js.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-  const sample = { info: { groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }] }, runs };
+  const sample = { info: { groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') } }, runs };
   const module = (name) => `Object.assign(window.QA_SAMPLE, (function () { const module = { exports: {} };\n${read('src', name)}return module.exports; }()));`; // the real rules, unchanged
   const day = new Date(runs.at(-1).report.startedAt).toLocaleDateString('en-GB', { dateStyle: 'long' });
   const note = `<p class="note">This is a prototype. The pages are those of the real tool, and the results were recorded from real test runs on ${day}: a sample shop, a small app with and without planted mistakes, two public practice apps and a sample project. The small app was used on Google's Android emulator. A test that really takes minutes is shown in a few seconds.</p>`;

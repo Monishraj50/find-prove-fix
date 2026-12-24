@@ -1,12 +1,12 @@
-test: Log in
-open /account
-fill User with mia
-fill Password with green-leaf
-click Log in
-expect text Hello mia
-
 test: Buy a cactus
 open /plants
 click Golden cactus
 click Put in cart
 expect text In your cart
+
+test: Book a visit
+open /visit
+fill Your name with Mia Green
+fill Your email with mia@example.com
+click Book a visit
+expect text See you soon, Mia Green

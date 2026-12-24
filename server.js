@@ -7,6 +7,7 @@ const AdmZip = require('adm-zip');
 const { fork } = require('child_process');
 const { pipeline } = require('stream/promises');
 const { GROUPS, METHODS } = require('./src/methods');
+const { builtIn } = require('./src/personas');
 const DEVICES = require('./src/devices');
 const { TESTS, APP_FILE, withHome, reportsFolder } = require('./src/run');
 const { listPhones } = require('./src/apps/adb');
@@ -41,7 +42,7 @@ app.use('/reports', express.static(REPORTS, { redirect: false }));
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, express.json({ limit: '1mb' }));
 
 // ---- What can be tested ----
-app.get('/api/methods', (req, res) => res.json({ groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }] }));
+app.get('/api/methods', (req, res) => res.json({ groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') } }));
 app.get('/api/phones', async (req, res) => { try { res.json({ phones: await listPhones() }); } catch (e) { res.json({ phones: [], why: firstLine(e) }); } });
 
 // ---- Tests: one at a time, because speed and memory are only measured correctly on a quiet computer ----
@@ -74,7 +75,7 @@ function next() {
 }
 
 /** Takes over only known settings of the right type. The tests check their values. */
-const SETTINGS = { quick: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', minutes: 'number', seed: 'number', login: 'string', flows: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', load: 'object', stress: 'object' };
+const SETTINGS = { quick: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', minutes: 'number', seed: 'number', login: 'string', flows: 'string', ownPersonas: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', personas: 'list', load: 'object', stress: 'object' };
 function settings(body) {
   const opts = {};
   for (const [name, type] of Object.entries(SETTINGS)) {

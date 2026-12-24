@@ -9,7 +9,7 @@ const { issue, pool, some } = require('../util');
 const MOST_GOALS = 5;
 // What a persona notices although the goal is reached. Titles stay the same between runs.
 const NOTICED = {
-  twice: ['major', 'A double tap sends the same request twice', 'Can mean two orders or two messages', HABITS.taps.fix],
+  twice: ['major', 'A double tap sends the same request twice', 'A double tap sends it twice, which can mean two orders', HABITS.taps.fix],
   anyPassword: ['critical', 'Login works with a wrong password', 'A wrong password is accepted', 'Check the password on the server and refuse every other one.'],
   accepted: ['minor', 'A mistake is accepted without a word', 'A mistake is accepted', 'Check required fields and e-mail addresses in the page and again on the server.'],
   silent: ['major', 'A mistake gets no message', 'Nothing says what is wrong', 'Say next to the field what is wrong and how to correct it (WCAG 3.3.1).'],

@@ -100,3 +100,8 @@ test('own personas are understood, and wrong ones are explained', () => {
   assert.throws(() => choosePeople('web', ['nobody']), /Unknown persona: nobody/);
   assert.throws(() => choosePeople('android', [], 'Rosa: phone'), /Possible/);
 });
+test('an ordinary form that loads a new page is sent twice, unless its button is switched off', { timeout: 60000 }, async () => {
+  const site = (off) => ({ '/': good(`<form action="/book" method="post"${off ? ' onsubmit="b.disabled=true"' : ''}><p><label>Name <input name="n"></label></p><button id="b">Book</button></form>`), '/book': { ...good('<p>Thank you</p>', { title: 'Booked' }), delay: 600 } }), flow = 'fill Name with Anna\nclick Book\nexpect text Thank you';
+  const [a, b] = await Promise.all([run(site(false), 'impatient', flow), run(site(true), 'impatient', flow)]);
+  has(a, /sends the same request twice .*POST \/book/); assert.equal(problems(b), '');
+});

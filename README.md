@@ -26,9 +26,9 @@ It was developed and tested on Linux. Windows and Mac should work the same way, 
 |---|---|---|---|
 | **Does it work?** | Pages and scripts, links, text, every control, forms, your own user journeys, API, error handling, random use | App file, rules of new Android versions, web links into the app. *On a phone:* install and start, every screen, unusual input, user journeys, random use, interruptions | App file |
 | **Is it fast and strong?** | Speed, slow phone and connection, load, stress and spikes, memory, recovery from failures | App size. *On a phone:* speed, weak or no connection, memory | App size |
-| **Can everyone use it?** | Accessibility (WCAG 2.2 A and AA), keyboard, zoom, languages and regions | Accessibility, languages. *On a phone:* large text and dark theme | Languages |
+| **Can everyone use it?** | Accessibility (WCAG 2.2 A and AA), keyboard, zoom, languages and regions, personas | Accessibility, languages. *On a phone:* large text and dark theme, personas | Languages |
 | **Does it look right?** | Phones and tablets, Firefox and the engine of Safari, changes since the last run | Screen sizes, changes since the last run | Screen sizes, changes since the last run |
-| **Is it safe and private?** | Security settings, security scan, privacy | Security, secrets, privacy, outside libraries | Security, secrets, privacy, outside libraries |
+| **Is it safe and private?** | Security settings, security scan, access between accounts, privacy | Security, secrets, privacy, outside libraries | Security, secrets, privacy, outside libraries |
 | **Can it be found?** | Search engines, installable web app | Google Play rules | App Store rules |
 
 For a folder with **source code** it looks for broken files, libraries with known security holes (npm, Yarn, pnpm),
@@ -41,6 +41,7 @@ understand the page, is in the report as a checklist.
 
 ```bash
 node cli.js https://example.com --quick
+node cli.js https://example.com --login login.txt --journeys journeys.txt --personas older,blind
 node cli.js https://example.com --authorized --journeys journeys.txt --api api.txt --pdf
 node cli.js my-app.apk --phone
 node cli.js ./my-project
@@ -65,8 +66,23 @@ expect text Hello mia
 `$SHOP_PASSWORD` is taken from an environment variable, so that the password is not written down. Other steps: `choose Blue in Color`, `check Terms`, `uncheck Terms`, `press Enter`, `wait 2`, `expect no text Error`,
 `expect url /home`, `expect title Shop`. On a phone also `press back`.
 
+**Personas** try the same journeys after a normal user has done them: a first-time visitor without an account, an impatient person
+(slow connection, taps twice, goes back), an older person (large text, breaks), a blind person (keyboard and spoken names only), a
+careless person (typing mistakes) and a person abroad (other time zone, accents in the name, translated page). The report shows who
+reached the goal and where the others got stuck, with a film. A failure is tried a second time, and each habit is tried alone to find
+the reason. These are fixed rules, not AI, so the result is the same every time. Your own persona is one line, such as
+`Rosa: phone, large text, slow connection` (`--own-personas file`).
+
+Every persona really does the steps, about ten times altogether. **Use a test copy of your product.** `$RANDOM` in a step becomes
+a new number each time, for example for a new user name. Without journeys, the personas look for the main pages.
+
+Not everything can be imitated: a break of 5 minutes moves the clock of the page, not that of the server. Personas do not replace
+real people, who also tell you what they do not understand.
+
 **A login** is written the same way, in a file of its own: `--login login.txt`. These steps run first, so that everything
 behind the login is tested too. This works for websites and for apps on a phone.
+For a website, write the logins of two customers and an admin under `login: Anna`, `login: Bert` and `login: Admin` in this file. Then the
+tool also tries whether one customer can open the data of another, or the pages of the admin. It only reads. See `demo-site/login.txt`.
 
 **API tests** are one line per request: `GET /api/products -> 200 has price`. A line `header Authorization: Bearer $TOKEN`
 applies to all lines after it. An OpenAPI description is found by itself or given with `--openapi`.
@@ -83,7 +99,7 @@ Trying every screen takes up to 15 minutes. For a large app, allow more: `node c
 **No phone?** Google's free [Android Studio](https://developer.android.com/studio) contains virtual phones. Open its
 Device Manager, create a phone and start it. QA Tester finds it by itself, and Platform-Tools are already included.
 
-These ten tests were checked on the real Android 8, 11 and 16 in Google's emulator, with the small shop app of this
+These tests were checked on the real Android 8, 11 and 16 in Google's emulator, with the small shop app of this
 project, once with planted mistakes and once without, and with free apps from F-Droid. They have not met a phone in the
 hand yet, so phones from Samsung, Xiaomi and others may still bring surprises.
 

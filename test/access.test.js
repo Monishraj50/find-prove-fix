@@ -37,3 +37,9 @@ test('one login is not enough, and a login that fails is explained', { timeout: 
   assert.match(a.methods.find((m) => m.id === 'access').note, /two or more accounts/);
   has(b, /Login steps of an account failed Tom, at "expect text Hello"/);
 });
+test('a link that is shown only right after the login counts, and a visit to the login page ends nothing', { timeout: 60000 }, async () => {
+  const who = (q) => /id=(\w+)/.exec(q.headers.cookie || '')?.[1];
+  const site = { '/': (q) => ({ ...good('<a href="/hi">Start</a><form action="/hi"><label>User <input name="u"></label><button>Log in</button></form>'), headers: { 'set-cookie': 'id=; Path=/' } }), '/hi': (q) => { const u = new URL(q.url, 'http://x').searchParams.get('u'); return { ...good(u ? `<p>Hello ${u}</p><a href="/orders/${u}">My order</a>` : '<p>Hi</p>', { title: 'Hi' }), headers: u ? { 'set-cookie': `id=${u}; Path=/` } : {} }; }, ...Object.fromEntries(['anna', 'bert'].map((n) => [`/orders/${n}`, (q) => (who(q) ? good(`<p>A cup for ${n}</p>`, { title: 'Order' }) : { status: 403, body: 'No' })])) };
+  const r = await check(site, { only: ['access'], patience: 4000, login: ['anna', 'bert'].map((n) => `login: ${n}\nfill User with ${n}\nclick Log in\nexpect text Hello ${n}`).join('\n') });
+  has(r, /One account can see the data of another \/orders\/anna shows data of anna to bert/);
+});

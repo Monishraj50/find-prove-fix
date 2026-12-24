@@ -19,8 +19,14 @@ What to test
   --authorized            I may test this target. Adds load, stress and the security scan for a
                           website, and the project's own tests for source code
 Website, or app on a phone
-  --login file            steps to log in first
+  --login file            steps to log in first. For a website, several logins such as
+                          "login: Anna" and "login: Bert" also show whether one account can
+                          open the data of another
   --journeys file         your own user journeys, in plain English
+  --personas a,b          who tries the journeys: newcomer, impatient, older, blind, careless,
+                          abroad. Without this, all of them. Use a test copy of your product,
+                          because every person really does the steps
+  --own-personas file     your own personas, such as: Rosa: phone, large text, slow connection
 Website
   --pages 20              at most this many pages
   --screens a,b           desktop, tablet, mobile, small, sideways
@@ -41,7 +47,7 @@ Result
 Ends with 0 when all is well, 2 when problems were found, 1 when the test could not run.`;
 
 const text = { type: 'string' }, yes = { type: 'boolean' };
-const OPTIONS = { quick: yes, only: text, skip: text, authorized: yes, pages: text, screens: text, browsers: text, login: text, journeys: text, api: text, openapi: text, users: text, seconds: text, 'max-users': text, phone: text, minutes: text, replace: yes, out: text, pdf: yes, 'fail-on': text, seed: text, list: yes, help: { ...yes, short: 'h' } };
+const OPTIONS = { quick: yes, only: text, skip: text, authorized: yes, pages: text, screens: text, browsers: text, login: text, journeys: text, personas: text, 'own-personas': text, api: text, openapi: text, users: text, seconds: text, 'max-users': text, phone: text, minutes: text, replace: yes, out: text, pdf: yes, 'fail-on': text, seed: text, list: yes, help: { ...yes, short: 'h' } };
 const LEVELS = ['critical', 'major', 'minor'];
 const stop = (message) => { console.error(message); process.exit(1); };
 
@@ -59,7 +65,7 @@ const stop = (message) => { console.error(message); process.exit(1); };
   const [target] = positionals, kind = kindOf(target), where = kind === 'web' ? target : withHome(target), stopping = new AbortController();
   const opts = {
     quick: v.quick, authorized: v.authorized, only: list(v.only), skip: list(v.skip), maxPages: v.pages, devices: list(v.screens), browsers: list(v.browsers), seed: v.seed, openapi: v.openapi, phone: v.phone, minutes: v.minutes, replace: v.replace,
-    login: read(v.login, 'login'), flows: read(v.journeys, 'journeys'), api: read(v.api, 'api'), load: { users: v.users, seconds: v.seconds }, stress: { maxUsers: v['max-users'] }, env: process.env, outDir: v.out && path.resolve(withHome(v.out)), signal: stopping.signal,
+    login: read(v.login, 'login'), flows: read(v.journeys, 'journeys'), personas: list(v.personas), ownPersonas: read(v['own-personas'], 'own-personas'), api: read(v.api, 'api'), load: { users: v.users, seconds: v.seconds }, stress: { maxUsers: v['max-users'] }, env: process.env, outDir: v.out && path.resolve(withHome(v.out)), signal: stopping.signal,
   };
   await TESTS[kind].check(where, opts);
 

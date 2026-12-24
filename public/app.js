@@ -34,6 +34,7 @@
 
   // ---- the form ----
   let known, kind = 'web', phones = null, unwatch = null;
+  const without = new Set(); // personas that are switched off
   const picked = {}; // for each kind of target the tests that are switched on
   const depth = () => document.querySelector('[name=depth]:checked').value;
   const list = () => (kind === 'app' ? (/\.ipa$/i.test($('sample')?.value || $('file')?.files[0]?.name || '') ? 'ios' : 'android') : kind);
@@ -44,12 +45,13 @@
   const TIME = { web: ['about 2 to 5 minutes', 'about 1 minute'], android: ['a few seconds', 'a few seconds'], ios: ['a few seconds', 'a few seconds'], code: ['under a minute', 'a few seconds'] };
 
   function refresh() {
-    const l = list(), every = known.methods[l], possible = every.filter((m) => !blocked(m)), quick = possible.filter((m) => m.quick || m.phone), own = depth() === 'own', now = [kind, phone() && 'phone'];
+    const l = list(), every = known.methods[l], possible = every.filter((m) => !blocked(m)), quick = possible.filter((m) => m.quick || (m.phone && !m.long)), own = depth() === 'own', now = [kind, phone() && 'phone'];
     all('[data-for]').forEach((e) => { e.hidden = !e.dataset.for.split(' ').some((k) => now.includes(k)); });
     all('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === kind));
     $('login').placeholder = `${kind === 'web' ? 'open /login\n' : ''}fill Email with me@example.com\nfill Password with my-password\nclick Log in`;
     $('flows').placeholder = kind === 'web' ? 'test: Buy something\nopen /shop\nclick Put in cart\nexpect text In your cart' : 'test: Log in\nclick Sign in\nfill Email with me@example.com\nexpect text Welcome';
-    const long = phone() ? ['about 10 minutes', 'about 8 minutes'] : TIME[l];
+    drawPeople();
+    const long = phone() ? ['about 15 minutes', 'about 8 minutes'] : TIME[l];
     $('full-info').textContent = `${many(possible.length, 'test')}, ${long[0]}`;
     $('quick-info').textContent = `${many(quick.length, 'test')}, ${long[1]}`;
     picked[l] ||= new Set(every.map((m) => m.id));
@@ -65,6 +67,13 @@
       const run = depth() === 'quick' ? quick : possible;
       $('covers').innerHTML = `<div><h2 style="margin-bottom:20px">${run.length} of ${every.length} tests will run</h2>${columns((m, no) => { const yes = run.includes(m); return `<p class="${yes ? '' : 'soft'}">${yes ? mark('ok') : '<span></span>'}<span>${esc(m.name)}<small>${esc(no || (yes ? m.about : 'Only in the full test'))}</small></span></p>`; })}</div>`;
     }
+  }
+  /** The personas for this kind of product. What was switched off stays off. */
+  function drawPeople() {
+    const people = known.personas[kind === 'app' ? 'android' : 'web'], box = $('personas');
+    if (box.dataset.kind === kind) return;
+    box.dataset.kind = kind;
+    box.innerHTML = people.map((p) => `<label title="${esc(p.about)}"><input type="checkbox" value="${esc(p.id)}"${without.has(p.id) ? '' : ' checked'}>${esc(p.name)}</label>`).join('');
   }
   async function lookForPhones() {
     $('phone-box').innerHTML = '<p class="soft">Looking for a connected phone …</p>';
@@ -82,6 +91,7 @@
 
   all('[data-kind]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.kind)));
   for (const id of ['depth', 'allowed', 'trusted', 'file']) $(id).addEventListener('change', () => { complain(''); refresh(); });
+  $('personas').addEventListener('change', (e) => without[e.target.checked ? 'delete' : 'add'](e.target.value));
   $('choose').addEventListener('change', (e) => { picked[list()][e.target.checked ? 'add' : 'delete'](e.target.dataset.test); refresh(); });
   $('all').addEventListener('click', () => { picked[list()] = new Set(known.methods[list()].map((m) => m.id)); refresh(); });
   $('nothing').addEventListener('click', () => { picked[list()] = new Set(); refresh(); });
@@ -91,6 +101,7 @@
     complain('');
     const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), l = list();
     const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', authorized: allowed(), seed: number('seed'), login: $('login').value, flows: $('flows').value };
+    if (kind !== 'code') Object.assign(s, { personas: ticks('personas'), ownPersonas: $('own-personas').value });
     if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
     if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), minutes: number('minutes'), replace: $('replace').checked });
     if (depth() === 'own') { s.only = known.methods[l].filter((m) => picked[l].has(m.id) && !blocked(m)).map((m) => m.id); if (!s.only.length) return complain('Select at least one test'); }

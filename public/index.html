@@ -44,6 +44,9 @@
       <div class="field" data-for="web" role="group" aria-label="Browsers besides Chrome"><span>Browsers besides Chrome</span><div class="checks" id="browsers"></div></div>
       <label data-for="web phone"><span>Login steps</span><textarea id="login" rows="4" spellcheck="false" autocapitalize="off" placeholder="open /login&#10;fill Email with me@example.com&#10;fill Password with my-password&#10;click Log in"></textarea></label>
       <label data-for="web phone"><span>User journeys</span><textarea id="flows" rows="4" spellcheck="false" autocapitalize="off" placeholder="test: Buy something&#10;open /shop&#10;click Put in cart&#10;expect text In your cart"></textarea></label>
+      <div class="field" data-for="web phone" role="group" aria-label="Personas"><span>Personas who try the journeys</span><div class="checks" id="personas"></div></div>
+      <label data-for="web phone"><span>Your own personas</span><textarea id="own-personas" rows="2" spellcheck="false" placeholder="Rosa: phone, large text, slow connection"></textarea></label>
+      <p class="small soft" data-for="web phone">Every person really does the steps of your journeys, about ten times altogether. Use a test copy of your product. $RANDOM in a step becomes a new number each time.</p>
       <label data-for="web"><span>Your own API tests</span><textarea id="api" rows="4" spellcheck="false" autocapitalize="off" placeholder="GET /api/products -> 200 has price&#10;GET /api/orders -> 401"></textarea></label>
       <label data-for="web"><span>API description (OpenAPI), if it is not found by itself</span><input id="openapi" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="/openapi.json"></label>
       <label data-for="web"><span>Load test: visitors at the same time</span><input id="users" type="number" min="1" max="200" value="10"></label>
@@ -52,7 +55,7 @@
       <label data-for="phone"><span>At most this many minutes for trying every screen</span><input id="minutes" type="number" min="1" max="240" value="15"></label>
       <label data-for="web phone"><span>Number of an earlier random test, to repeat it</span><input id="seed" type="number" min="0"></label>
       <label data-for="phone" class="tick"><input id="replace" type="checkbox"><span>If the app is already on the phone, remove it and its data first</span></label>
-      <details class="small steps-help" data-for="web phone"><summary>Steps you can write</summary><p>One step per line. "test: Name" starts a new journey. Passwords do not appear in the report.</p><ul class="chips"><li>open /page</li><li>fill Email with a@b.com</li><li>choose Blue in Color</li><li>check Terms</li><li>click Log in</li><li>press Enter</li><li>wait 2</li><li>expect text Welcome</li><li>expect no text Error</li><li>expect url /home</li><li>expect title Shop</li></ul></details>
+      <details class="small steps-help" data-for="web phone"><summary>Steps you can write</summary><p>One step per line. "test: Name" starts a new journey. For a website, write the login steps of several people under "login: Anna", "login: Bert" and "login: Admin". Then it is also tested whether one can open the data of another. Passwords do not appear in the report.</p><ul class="chips"><li>open /page</li><li>fill Email with a@b.com</li><li>choose Blue in Color</li><li>check Terms</li><li>click Log in</li><li>press Enter</li><li>wait 2</li><li>expect text Welcome</li><li>expect no text Error</li><li>expect url /home</li><li>expect title Shop</li></ul></details>
     </div></details>
   </form></section>
   <section class="band" id="earlier" aria-label="Earlier tests" hidden></section>

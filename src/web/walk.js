@@ -78,7 +78,7 @@ const aboutField = (e) => {
 const sendsForm = (e) => {
   const b = e.closest('button,input,[role=button],a') || e, form = b.form || b.closest('form,dialog,[role=dialog]');
   if (form?.matches('[role=search]') || form?.querySelector('[type=search]')) return false;
-  return (!!b.form && /^(submit|image)$/.test(b.type)) || (b.matches('button,[role=button],input') && /send|save|submit|log ?in|sign|regist|next|continue|buy|order|book|subscribe|join|create|add|pay|confirm/i.test(b.innerText || b.value || b.getAttribute('aria-label') || ''));
+  return (!!b.form && /^(submit|image)$/.test(b.type)) || ((b.matches('button,[role=button],input') || (form && !b.matches('label,a') && getComputedStyle(b).cursor === 'pointer')) && /send|save|submit|log ?in|sign|regist|next|continue|buy|order|book|subscribe|join|create|add|pay|confirm/i.test(b.innerText || b.value || b.getAttribute('aria-label') || ''));
 };
 /** Where the keyboard is, seen from the wanted control. */
 const keyboardAt = (e) => {
@@ -275,7 +275,15 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     const before = writes.length, o = { timeout: odd ? Math.min(time, 5000) : time, noWaitAfter: has('taps') };
     if (has('taps')) { await el.scrollIntoViewIfNeeded().catch(() => {}); const b = await el.boundingBox().catch(() => null); h = await el.elementHandle().catch(() => null); if (b) spot = [b.x + b.width / 2, b.y + b.height / 2]; }
     for (let i = 0; ; i++) {
-      try { await (touch ? el.tap(o) : el.click(o)); break; } catch (e) {
+      try {
+        if (!spot) await (touch ? el.tap(o) : el.click(o));
+        else { // Playwright waits for the next page after a tap. An impatient person does not
+          await (touch ? el.tap({ ...o, trial: true }) : el.click({ ...o, trial: true }));
+          const b = await el.boundingBox(); if (b) spot = [b.x + b.width / 2, b.y + b.height / 2];
+          await (touch ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
+        }
+        break;
+      } catch (e) {
         const closed = !i && /intercepts pointer events/.test(e.message) ? await clearOverlays(page) : [];
         if (!closed.length) return missed(e, s);
         r.popups += closed.length; r.actions += closed.length;
@@ -285,7 +293,8 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     if (spot && h) {
       for (let i = 0; i < 12 && writes.length === before; i++) await page.waitForTimeout(20);
       const first = writes[before];
-      if (first && !first.done && (await h.evaluate((e, [x, y]) => e.isConnected && !e.disabled && e.getAttribute('aria-disabled') !== 'true' && e.contains(document.elementFromPoint(x, y)), spot).catch(() => false))) {
+      // While a form is being sent, the page cannot be asked. It is still there, with the same button.
+      if (first && !first.done && (first.request.isNavigationRequest() || await h.evaluate((e, [x, y]) => e.isConnected && !e.disabled && e.getAttribute('aria-disabled') !== 'true' && e.contains(document.elementFromPoint(x, y)), spot).catch(() => false))) {
         await (touch ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
         await page.waitForTimeout(250);
         const again = writes.slice(before + 1).find((w) => w.where === first.where);

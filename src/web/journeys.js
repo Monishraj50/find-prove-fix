@@ -34,8 +34,8 @@ function parseFlows(text, env = {}) {
 async function runFlows(browser, startUrl, flows, { shotDir, options, prefix = 'flow', keepSession, patience }) {
   const results = [];
   for (const [i, flow] of flows.entries()) {
-    const { name, passed, steps, failedAt, error, screenshot, video, session } = await walk(browser, startUrl, flow, { shotDir, options, patience, keepSession, name: `${prefix}${i}`, film: true });
-    results.push({ name, passed, steps, ...(!passed && { failedAt, error }), screenshot, video, ...(session && { session }) });
+    const { name, passed, steps, failedAt, error, screenshot, video, session, url: landed } = await walk(browser, startUrl, flow, { shotDir, options, patience, keepSession, name: `${prefix}${i}`, film: true });
+    results.push({ name, passed, steps, ...(!passed && { failedAt, error }), screenshot, video, ...(session && { session, landed }) });
   }
   return results;
 }

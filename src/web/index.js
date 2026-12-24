@@ -75,12 +75,12 @@ async function runTest(address, opts = {}) {
   try {
     const log = step('crawl', WEIGHT.crawl);
     if (o.guessed && !(await answers(browser, o.startUrl))) { const plain = o.startUrl.replace(/^https:/, 'http:'); if (await answers(browser, plain)) o.startUrl = plain; }
-    let loginFailed = null;
+    let loginFailed = null, landed;
     if (o.login) {
       log('Logging in');
       const [r] = await runFlows(browser, o.startUrl, [o.login], { shotDir, options, prefix: 'login', keepSession: true, patience: opts.patience });
-      if (r.passed) options.storageState = r.session; else loginFailed = r;
-      delete r.session;
+      if (r.passed) { options.storageState = r.session; landed = r.landed; } else loginFailed = r;
+      delete r.session; delete r.landed; // the address can hold what was typed
       extra.login = r;
     }
     const ctx = await browser.newContext({ ...DEVICES.desktop.options, ...options, serviceWorkers: 'block' });
@@ -210,7 +210,7 @@ async function runTest(address, opts = {}) {
       });
       if (on('access') && (o.accounts.length < 2 || loginFailed)) none('access', loginFailed ? 'The login failed' : 'Needs the login steps of two or more accounts');
       await part('access', 'access', async (say) => {
-        const t = await access(browser, { startUrl: start.url, accounts: o.accounts, first: options.storageState, pages, site, options, shotDir, patience: opts.patience, say });
+        const t = await access(browser, { startUrl: start.url, accounts: o.accounts, first: { session: options.storageState, landed }, pages, site, options, shotDir, patience: opts.patience, say });
         onSite(t.out);
         if (t.none) none('access', t.none); else did('access', t.note);
       });

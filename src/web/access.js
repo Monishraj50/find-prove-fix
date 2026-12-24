@@ -12,10 +12,10 @@ const plain = (u) => u.split('#')[0];
 const wordsOf = (body) => new Set(body.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<input[^>]*type=["']?hidden[^>]*>/gi, ' ').replace(/<[^>]+>/g, ' ').toLowerCase().match(/[\p{L}\d@._-]{2,}/gu) || []);
 const alike = (a, b) => { const [x, y] = [wordsOf(a), wordsOf(b)], both = [...x].filter((w) => y.has(w)).length; return Math.max(x.size, y.size) === 0 ? a === b : both / Math.max(x.size, y.size) > 0.92; };
 
-/** What the site offers to one visitor: links and background calls. seeds: addresses that are known already. */
-async function collect(browser, options, startUrl, site, seeds = []) {
+/** What the site offers to one visitor: links and background calls. seeds: addresses that are known already. landed: where the login ended. */
+async function collect(browser, options, startUrl, site, seeds = [], landed) {
   const { ctx } = await guardedContext(browser, { ...options, viewport: { width: 1280, height: 800 } });
-  const offered = new Set(), calls = new Map(), keys = {}, todo = [...new Set([plain(startUrl), ...seeds])], seen = new Set(todo);
+  const offered = new Set(), calls = new Map(), keys = {}, todo = [...new Set([plain(startUrl), ...seeds, ...(landed ? [plain(landed)] : [])])], seen = new Set(todo);
   ctx.on('request', (q) => { if (/^(xhr|fetch)$/.test(q.resourceType()) && site.has(q.url())) for (const [k, v] of Object.entries(q.headers())) if (KEYS.test(k)) (keys[new URL(q.url()).origin] ||= {})[k] = v; });
   ctx.on('response', (r) => { const q = r.request(); if (/^(xhr|fetch)$/.test(q.resourceType()) && q.method() === 'GET' && r.status() < 400 && site.has(r.url()) && /json|text|xml|pdf|csv/.test(r.headers()['content-type'] || '')) { offered.add(plain(r.url())); calls.set(plain(r.url()), true); } });
   let visited = 0;
@@ -24,7 +24,7 @@ async function collect(browser, options, startUrl, site, seeds = []) {
     const page = await ctx.newPage();
     try {
       await page.goto(url, { waitUntil: 'load', timeout: 20000 }); await page.waitForTimeout(500);
-      offered.add(plain(page.url()));
+      if (url !== landed || !new URL(url).search) offered.add(plain(page.url())); // after a login, the address may hold the password
       for (const { href, text } of await page.evaluate(() => [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, text: a.innerText })))) {
         const u = plain(href);
         if (!/^https?:/.test(u) || !site.has(u) || isRiskyAddress(u) || LEAVES.test(text)) continue;
@@ -41,22 +41,24 @@ async function access(browser, { startUrl, accounts, first, pages, site, options
   const out = [], { storageState, ...asGuest } = options, people = [];
   const add = (level, title, detail, fix) => { if (!out.some((i) => i.title === title && i.detail === detail)) out.push(issue('access', level, title, detail, fix)); };
   for (const [i, a] of accounts.entries()) {
-    const typed = a.steps.filter((s) => s.action === 'fill' && !s.secret && s.value.length > 3).map((s) => s.value);
-    let session = i ? null : first;
+    const typed = a.steps.filter((s) => s.action === 'fill' && !s.secret && s.value.length > 2).map((s) => s.value);
+    let session = i ? null : first.session, { landed } = first;
     if (!session) {
       say(`Logging in: ${a.name}`);
       const [r] = await runFlows(browser, startUrl, [a], { shotDir, options: asGuest, prefix: `account${i}-`, keepSession: true, patience });
       if (!r.passed) { add('major', 'Login steps of an account failed', `${a.name}, at "${r.failedAt}": ${r.error}`, 'Correct the login steps of this account and run the test again.'); continue; }
-      session = r.session;
+      ({ session, landed } = r);
     }
-    people.push({ name: a.name, typed, staff: STAFF.test(a.name), options: { ...asGuest, storageState: session } });
+    people.push({ name: a.name, typed, landed, staff: STAFF.test(a.name), options: { ...asGuest, storageState: session } });
   }
   if (people.length < 2) return { none: 'Only one account could log in', out };
   const mine = (p) => p.typed.filter((v) => people.every((o) => o === p || !o.typed.includes(v)));
   if (people.some((p, i) => people.some((o, j) => j > i && p.typed.join() && p.typed.join() === o.typed.join()))) return { none: 'The accounts have the same user name. Two different ones are needed', out };
 
   const known = pages.filter((p) => p.dom).map((p) => plain(p.finalUrl)).slice(0, 8), nobody = { name: 'nobody', options: asGuest };
-  await pool([nobody, ...people], 3, async (p) => { say(`Looking around: ${p === nobody ? 'without a login' : p.name}`); Object.assign(p, await collect(browser, p.options, startUrl, site, p === people[0] ? known : [])); });
+  await pool([nobody, ...people], 3, async (p) => { say(`Looking around: ${p === nobody ? 'without a login' : p.name}`); Object.assign(p, await collect(browser, p.options, startUrl, site, p === people[0] ? known : [], p.landed)); });
+  // Reads with the session as it was right after the login: a visit to the login page can end it.
+  for (const p of [nobody, ...people]) { await p.ctx.close(); p.ctx = await browser.newContext(p.options); }
   try {
     const read = async (p, url) => { try { const r = await p.ctx.request.get(url, { headers: p.keys[new URL(url).origin] || {}, timeout: 15000, maxRedirects: 5 }); return { ok: r.status() < 400 && new URL(r.url()).pathname === new URL(url).pathname, body: (await r.text()).slice(0, 400000) }; } catch { return { ok: false, body: '' }; } };
     let tried = 0;
@@ -69,7 +71,7 @@ async function access(browser, { startUrl, accounts, first, pages, site, options
         const own = await read(owner, url), short = url.replace(site.origin, '') || '/';
         if (!own.ok) return;
         tried++;
-        const open = await read(nobody, url), names = mine(owner), personal = (b) => names.some((n) => b.includes(n));
+        const open = await read(nobody, url), names = mine(owner), personal = (b) => names.some((n) => new RegExp(`(^|[^\\p{L}\\d])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\d])`, 'iu').test(b));
         if (open.ok && alike(open.body, own.body)) {
           if (personal(open.body) && !nobody.offered.has(url)) add('critical', 'Private data can be opened without a login', `${short}, belongs to ${owner.name}`, 'Check the login on the server for every page and every API address.');
           else if (!nobody.offered.has(url) && people.every((o) => o === owner || !o.offered.has(url))) add('major', 'Address of one account opens without a login', `${short} is offered only to ${owner.name}`, 'Check the login on the server, not only by hiding the link. If everybody may see this, nothing needs to be done.');

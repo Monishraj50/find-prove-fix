@@ -1,0 +1,13 @@
+login: Mia
+open /account
+fill User with mia
+fill Password with green-leaf
+click Log in
+expect text Hello mia
+
+login: Tom
+open /account
+fill User with tom
+fill Password with blue-river
+click Log in
+expect text Hello tom
