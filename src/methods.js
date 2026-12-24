@@ -41,7 +41,7 @@ const METHODS = {
     { id: 'package', group: 'works', quick: true, name: 'App file', about: 'Complete, signed, and every declared part exists, so it installs and starts' },
     { id: 'compatibility', group: 'works', quick: true, name: 'New Android versions', about: 'Rules of Android 9 to 16 that make older code crash or stop working' },
     { id: 'start', group: 'works', phone: true, name: 'Install and start', about: 'Installs, starts and stays open without a crash or a freeze' },
-    { id: 'clicking', group: 'works', phone: true, name: 'Every screen', about: 'Opens each screen it can find and taps every safe control. Finds crashes, freezes and dead buttons' },
+    { id: 'clicking', group: 'works', phone: true, name: 'Every screen', about: 'Opens each screen it can find, taps every safe control and takes counters below zero. Finds crashes, freezes and dead buttons' },
     { id: 'forms', group: 'works', phone: true, name: 'Unusual input', about: 'Fields survive empty, very long, too large and odd input without a crash' },
     { id: 'journeys', group: 'works', phone: true, name: 'User journeys', about: 'Your own steps from start to end, such as log in and check out' },
     { id: 'monkey', group: 'works', phone: true, name: 'Random use', about: 'Hundreds of random taps, swipes and keys do not crash the app' },

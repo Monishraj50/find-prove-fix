@@ -7,7 +7,7 @@ const { find, show, has, tmp } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { PNG } = require('pngjs');
 const { readCrashes, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
-const { checkScreen, underBars, tooLarge, signature, risky, visible } = require('../src/apps/phone');
+const { checkScreen, underBars, tooLarge, signature, risky, visible, belowZero } = require('../src/apps/phone');
 
 const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella\npress back\nclick Umbrella\nexpect text umbrella\npress back\nclick Red shoes';
 async function phone(app, { mode = '', installed, ...opts } = {}) {
@@ -21,7 +21,7 @@ const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !=
 
 test('a buggy app: everything planted is found, risky buttons stay untouched, settings are put back', async () => {
   const r = await phone('buggy', { flows: 'test: Wrong\nclick Products\nexpect text Unicorn' });
-  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /Button shows no reaction "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
+  has(r, /App crashes: NullPointerException While tapping "menu" on Main\. Attempt to read from null at com\.demo\.shop\.Menu\.show\(Menu\.java:42\)/, /App crashes: SecurityException While refusing a permission/, /App crashes: IllegalStateException While using the battery saver\. sync not allowed/, /App crashes: ArithmeticException While random use \(seed 7\).*happened again/, /App crashes: ArithmeticException While tapping "Fewer" on Product until the number is below zero/, /Button shows no reaction "Offers"/, /User journey fails: Wrong .*"Unicorn" did not appear/,
     /App crashes: IndexOutOfBoundsException While typing a very long text into the fields on Main and tapping "Log in"\. length 200/, /Password is written to the phone log/, /Typed text is lost when the phone is turned/, /Texts do not fit with the largest text size .*"Terms and conditions" \(not visible\), "Open daily" \(cut off\)/, /App freezes While tapping "Check stock" on Product\. It did not answer for \d+ seconds/, /Empty screen without a connection/, /Closed screens stay in memory/, /App starts too slowly 6\.2 seconds/, /Movement is not smooth 60% of 900 pictures came too late while scrolling on Products/, /fields without a label password/, /Buttons without a name menu/, /too small to tap safely menu \(24 x 24 dp\)/);
   const { phone: p } = r;
   assert.ok(!p.history.some((h) => /input tap 540 1035/.test(h)), '"Buy now" must never be tapped');
@@ -129,6 +129,15 @@ test('a control counts only if there is something to see at its place', () => {
   assert.equal(at(() => white, box), false, 'nothing');
   assert.equal(at((x, y) => (inside(x, y, [40, 46, 100, 60]) || y < 30 ? red : white), box), false, 'hidden behind a panel, with other things nearby');
   assert.equal(at((x, y) => (inside(x, y, [0, 0, 100, 60]) ? red : white), [0, 0, 100, 60]), true, 'a coloured area at the edge');
+});
+test('a counter is taken down to zero and one further', () => {
+  const screen = (...texts) => [...texts.map((text, i) => ({ type: 'TextView', id: `t${i}`, text, desc: '', box: [0, i * 50, 300, i * 50 + 40] })), { type: 'Button', id: 'less', text: '-', desc: '', box: [0, 600, 300, 650] }], button = screen()[0];
+  const left = (before, after) => belowZero(screen(...before), after && screen(...after), button);
+  assert.equal(left(['Pieces: 7'], ['Pieces: 6']), 7); assert.equal(left(['Hat', '10'], ['Hat', '5']), 2, 'steps of five');
+  assert.equal(left(['Pieces: 1'], ['Pieces: 2']), 0, 'going up'); assert.equal(left(['Pieces: 1'], ['Pieces: 1']), 0, 'the end is reached');
+  assert.equal(left(['Pieces: 900'], ['Pieces: 899']), 0, 'too far'); assert.equal(left(['0:12 left'], ['0:11 left']), 0, 'a clock');
+  assert.equal(left(['3 new', '4 old'], ['2 new', '3 old']), 0, 'unclear which one counts'); assert.equal(left(['3 new'], ['Nothing new']), 0, 'another text');
+  assert.equal(belowZero(screen('3'), screen('2').slice(0, 1), button), 0, 'the button is gone');
 });
 test('a larger invisible area over a small picture takes its taps', () => {
   const node = (type, id, [a, b, c, d], layer, tap, inside = '') => `<node class="android.${type}" resource-id="com.demo:id/${id}" package="com.demo" bounds="[${a},${b}][${c},${d}]" drawing-order="${layer}" enabled="true" clickable="${tap}">${inside}</node>`;

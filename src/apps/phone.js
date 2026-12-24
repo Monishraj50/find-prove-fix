@@ -104,7 +104,7 @@ async function runOnPhone(app, phone, t) {
   const front = async () => (await sh("dumpsys activity activities | grep -m 1 -E 'ResumedActivity'")).match(/ u\d+ ([\w.]+)\/([\w.$]+)/) || [];
   const activity = async () => (await front())[2]?.split('.').pop() || 'Screen', inFront = async () => (await front())[1] === app.pkg;
   let edges = []; // the bars of the phone, as last seen
-  const free = (n) => !!aim(n, edges), tap = (n) => { const [a, b, c, d] = n.box, [x, y] = aim(n, edges) || [(a + c) / 2, (b + d) / 2]; return sh(`input tap ${Math.round(x)} ${Math.round(y)}`); };
+  const free = (n) => !!aim(n, edges), tap = (n, times = 1) => { const [a, b, c, d] = n.box, [x, y] = aim(n, edges) || [(a + c) / 2, (b + d) / 2]; return sh(Array(times).fill(`input tap ${Math.round(x)} ${Math.round(y)}`).join('; ')); };
   /** Android types "%s" as a space, so the two signs themselves are sent one after the other. Letters that wait for more than ten seconds get lost, so long texts are sent in pieces. */
   const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); for (const part of text.split(/(?<=%)(?=s)/).flatMap((x) => x.match(/.{1,90}/g))) await sh(`input text ${quote(part.replace(/ /g, '%s'))}`); };
   const clear = (n) => sh(`input keyevent 123${' 67'.repeat(Math.min(80, Math.max(20, n.text.length + 1)))}`); // to the end, then delete
@@ -417,6 +417,14 @@ async function runOnPhone(app, phone, t) {
           after = await look();
         }
       }
+      const more = button && after ? belowZero(ui, after, target) : 0;
+      if (more) { // a counter, for example the number of pieces: at zero there is often a mistake
+        doing = `tapping "${next.label}" on ${s.page.url} until the number is below zero`;
+        await tap(target, more);
+        await settle();
+        if (await broken()) continue;
+        after = await look();
+      }
       ready = after;
       s.page.actions = s.page.actions.filter((a) => a.label !== next.label || a.result !== 'asks for a permission'); // it was tapped again to allow what was refused before
       s.page.actions.push({ label: next.label, result: same() ? (secret ? 'unclear without pictures' : 'no reaction') : !after || after[0].pkg === app.pkg ? 'works' : PERMISSION.test(after[0].pkg) ? 'asks for a permission' : 'opened another app' });
@@ -708,6 +716,13 @@ function different(a, b) {
   for (let i = Math.round(x.height * 0.06) * x.width; i < p.length; i++) if (p[i] !== q[i]) n++;
   return n > p.length * 0.0005;
 }
+/** How often a button must still be tapped until the number that it lowers is below zero. 0: it lowers no number, or a large one. */
+function belowZero(before, after, button) {
+  const same = (n) => after.find((x) => x.type === n.type && x.id === n.id && x.box[0] === n.box[0] && x.box[1] === n.box[1]), numbers = (n) => `${n?.text} ${n?.desc}`.match(/-?\d+/g) || [], words = (n) => `${n?.text} ${n?.desc}`.replace(/-?\d+/g, '#');
+  if (!same(button)) return 0;
+  const steps = before.filter((n) => !n.field && numbers(n).length === 1 && words(same(n)) === words(n)).map((n) => [Number(numbers(n)[0]), Number(numbers(same(n))[0])]).filter(([a, b]) => a > b && b >= 0 && b <= 20);
+  return steps.length === 1 ? Math.floor(steps[0][1] / (steps[0][0] - steps[0][1])) + 1 : 0;
+}
 /** What makes a screen this screen and not another one. Apps made with Flutter, Compose or web pages do not name their parts, so there the first words count. */
 function signature(name, ui) {
   const parts = [...new Set(ui.map((n) => `${n.type}#${n.id}`))].sort(), named = new Set(ui.map((n) => n.id).filter((x) => x && !/^(content|decor_content_parent|action_bar\w*|\w*stub|\w+BarBackground)$/.test(x)));
@@ -767,4 +782,4 @@ function checkScreen(ui, density, [width, height]) {
   return out;
 }
 
-module.exports = { runOnPhone, pickPhone, checkScreen, underBars, tooLarge, different, visible, signature, risky };
+module.exports = { runOnPhone, pickPhone, checkScreen, underBars, tooLarge, different, visible, signature, risky, belowZero };

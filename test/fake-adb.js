@@ -35,7 +35,8 @@ function screen() {
     ['Button', 'coupon', 'Coupon', '', [16, 500, 170, 550], { tap: 1 }], ['ImageButton', 'like', '', 'Like', [180, 500, 344, 550], { tap: 1 }]];
   if (top === 'Home') return [title(`Welcome ${f.email}`), ['CheckBox', 'news', 'Newsletter', '', [16, 100, 344, 150], { tap: 1, check: 1, checked: s.news }]];
   if (top === 'Products') return [title('Products'), ['ListView', 'list', '', '', [0, 90, 360, 340], { scroll: 1 }], ...['Red shoes', 'Blue shoes', 'Hat', 'Scarf', 'Gloves', 'Belt', 'Coat', 'Socks', 'Shirt', 'Bag', 'Tie', 'Umbrella'].slice((s.scroll || 0) * 4).slice(0, 4).map((t, i) => ['LinearLayout', 'row', '', '', [0, 100 + i * 60, 360, 155 + i * 60], { tap: 1, inner: t }])];
-  if (top === 'Product') return [title(s.product), ['TextView', 'price', '20 euros', '', [16, 100, 344, 130]], ...(bad ? [['Button', 'stock', 'Check stock', '', [16, 200, 344, 250], { tap: 1 }]] : [])];
+  if (top === 'Product') return [title(s.product), ['TextView', 'price', '20 euros', '', [16, 100, 344, 130]], ...(bad ? [['Button', 'stock', 'Check stock', '', [16, 200, 344, 250], { tap: 1 }]] : []),
+    ['TextView', 'pieces', `Pieces: ${s.pieces}`, '', [16, 140, 344, 170]], ['Button', 'more', 'More', '', [16, 260, 344, 310], { tap: 1 }], ['Button', 'fewer', 'Fewer', '', [16, 440, 344, 490], { tap: 1 }]];
   // A menu closes after every choice, and its rows do not say that they can be tapped.
   if (top === 'Menu') return [['ListView', 'items', '', '', [160, 90, 356, 290], { rows: ['About us', 'Opening hours', 'Delete account', 'Help'] }]];
   return [title(top), ['TextView', 'text', `Everything about ${top}`, '', [16, 100, 344, 130]]];
@@ -66,7 +67,8 @@ function tap(x, y) {
   else if (id === 'products') open('Products');
   else if (id === 'menu') { if (bad) crash('java.lang.NullPointerException', 'Attempt to read from null', 'Menu.show(Menu.java:42)'); else open('Menu'); }
   else if (id === 'photo') { if (!s.allowed) s.ask = true; else open('Menu'); }
-  else if (id === 'row') { s.product = hit[5].inner; open('Product'); } else if (id === 'news') s.news = !s.news;
+  else if (id === 'row') { s.product = hit[5].inner; s.pieces = 1; open('Product'); } else if (id === 'more') s.pieces++;
+  else if (id === 'fewer') { if (bad && s.pieces === 1) crash('java.lang.ArithmeticException', 'divide by zero', 'Product.price(Product.java:28)'); else s.pieces = Math.max(1, s.pieces - 1); } else if (id === 'news') s.news = !s.news;
 }
 function shell(cmd) {
   const w = cmd.trim().replace(/'/g, '').split(/\s+/), c = w.join(' ');
