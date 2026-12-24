@@ -90,7 +90,7 @@ app.post('/api/tests', async (req, res) => {
   const { kind = 'web', target } = req.body || {};
   try {
     if (!TESTS[kind]) throw new Error('Choose a website, an app or source code');
-    if (typeof target !== 'string' || !target.trim()) throw new Error({ web: 'Enter the address of the website', app: 'Choose an app file', code: 'Enter the folder of the project' }[kind]);
+    if (typeof target !== 'string' || !target.trim()) throw new Error({ web: 'Enter the address of the website or API', app: 'Choose an app file', code: 'Enter the folder of the project' }[kind]);
     const opts = settings(req.body);
     let where = target.trim(), name = where;
     if (kind === 'app') { const f = files.get(where); if (!f) throw new Error('The file is no longer here. Choose it again'); where = f.path; opts.name = name = f.name; }
@@ -147,7 +147,7 @@ function summaries() {
   return fs.readdirSync(REPORTS).map((id) => {
     try {
       const file = path.join(REPORTS, id, 'report.json'), time = fs.statSync(file).mtimeMs;
-      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick } }); }
+      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick } }); }
       return known.get(id).summary; // reports of the first version have no groups and can only be opened as files
     } catch { return null; }
   }).filter(Boolean).sort((a, b) => b.startedAt.localeCompare(a.startedAt));

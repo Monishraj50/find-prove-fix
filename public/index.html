@@ -16,13 +16,13 @@
   <section class="band"><form id="form" class="start" novalidate>
     <h1 tabindex="-1">What should be tested?</h1>
     <div class="kinds" role="group" aria-label="What should be tested?">
-      <button type="button" data-kind="web" aria-pressed="true">Website</button>
+      <button type="button" data-kind="web" aria-pressed="true">Website or API</button>
       <button type="button" data-kind="app" aria-pressed="false">Android or iPhone app</button>
       <button type="button" data-kind="code" aria-pressed="false">Source code</button>
     </div>
     <div>
       <div class="go">
-        <input data-for="web" id="address" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" aria-label="Address of the website" placeholder="https://example.com">
+        <input data-for="web" id="address" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" aria-label="Address of the website or API" placeholder="https://example.com">
         <input data-for="app" id="file" type="file" accept=".apk,.aab,.apks,.xapk,.ipa" aria-label="App file: APK, AAB, APKS, XAPK or IPA" hidden>
         <input data-for="code" id="folder" type="text" autocapitalize="off" spellcheck="false" aria-label="Folder of the project on this computer" placeholder="~/projects/my-shop" hidden>
         <button class="main" id="go">Start test</button>

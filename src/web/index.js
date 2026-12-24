@@ -40,11 +40,11 @@ function prepare(address, opts = {}) {
 }
 
 /** Shows how far the whole run is, even when several tests run side by side. */
-function progress(tell, total) {
+function progress(tell, total) { // total() can become smaller when a test turns out not to fit
   const parts = new Map();
   return (name, weight) => (message, done = 0, count = 1) => {
     parts.set(name, Math.max(parts.get(name) || 0, weight * Math.min(1, done / (count || 1))));
-    tell({ phase: name, message, percent: Math.min(99, Math.round((100 * [...parts.values()].reduce((a, b) => a + b, 0)) / total)) });
+    tell({ phase: name, message, percent: Math.min(99, Math.round((100 * [...parts.values()].reduce((a, b) => a + b, 0)) / total())) });
   };
 }
 
@@ -55,7 +55,7 @@ async function runTest(address, opts = {}) {
   fs.mkdirSync(shotDir, { recursive: true });
 
   const WEIGHT = { crawl: 30, clicking: 14, forms: 6, monkey: 6, site: 6, screens: 14, regions: 4, browsers: 14, network: 5, recovery: 4, memory: 5, journeys: 5, scan: 6, load: 6, stress: 14 };
-  const step = progress(opts.onProgress || (() => {}), Object.entries(WEIGHT).reduce((s, [k, w]) => s + (chosen.has(k) && !on(k) ? 0 : w), 0));
+  const step = progress(opts.onProgress || (() => {}), () => Object.entries(WEIGHT).reduce((s, [k, w]) => s + ((chosen.has(k) && !on(k)) || (found?.bare && !(k in { crawl: 1, site: 1, scan: 1, load: 1, stress: 1 })) ? 0 : w), 0));
   const extra = {}, options = { ignoreHTTPSErrors: true };
   const browser = await launch();
   let pages = [], found;
@@ -81,12 +81,49 @@ async function runTest(address, opts = {}) {
     }
     const ctx = await browser.newContext({ ...DEVICES.desktop.options, ...options, serviceWorkers: 'block' });
     await ctx.addInitScript(recordMetrics);
-    found = await crawl(ctx, o.startUrl, { maxPages: o.maxPages, shotDir, on, log });
+    const isApi = async (site, body) => !!(o.apiList.length || o.openapi || (await api.readDescription(ctx.request, site.origin, undefined, { url: site.url, body }).catch(() => null)));
+    found = await crawl(ctx, o.startUrl, { maxPages: o.maxPages, shotDir, on, log, isApi });
     pages = found.pages;
     log('Pages found', 1, 1);
     const { site } = found, start = pages[0];
+    const testApi = async (say) => {
+      const calls = pages.flatMap((p) => { p.issues.push(...api.gradeCalls(p.api).map((i) => ({ ...i, site: !!found.bare }))); return p.api; }), notes = [], keys = o.apiList.headers;
+      if (calls.length && !found.bare) notes.push(plural(calls.length, 'background call'));
+      if (o.apiList.length) { say('Running your API tests'); const r = await api.runApiList(ctx.request, site.origin, o.apiList); onSite(r.issues); notes.push(`${r.passed} of ${r.total} own tests passed`); }
+      say('Reading the description of the API');
+      const doc = await api.readDescription(ctx.request, site.origin, o.openapi, found.bare ? { url: site.url, body: start.body } : undefined);
+      const r = doc && (await api.testDescription(ctx.request, site.origin, doc, { loggedIn: !!options.storageState, keys }));
+      if (r) { onSite(r.issues); notes.push(`${plural(r.tested, 'request')} from ${doc.from}${r.skipped ? `, ${r.skipped} skipped because an example value is missing` : ''}${r.writes ? `. ${plural(r.writes, 'operation')} that can change data ${r.writes === 1 ? 'was' : 'were'} left out` : ''}`); }
+      if (notes.length) did('api', notes.join('; ')); else if (!found.bare) none('api', 'The pages made no background calls, and no API description was found');
+      return r?.fine || [];
+    };
+    /** The tests that need the permission of the owner, one after the other. */
+    const pressure = async (urls) => {
+      await part('scan', 'scan', async (say) => { const r = await scan(ctx, site, found, say); onSite(r.out); did('scan', r.note); });
+      await ctx.close();
+      if (!urls.length) for (const id of ['load', 'stress']) if (on(id)) none(id, 'No address answers without an error');
+      await part('load', 'load', async (say) => { say(`Load test with ${o.load.users} visitors`); const r = await loadTest(urls, o.load); extra.load = r.stats; onSite(r.issues); did('load', `${o.load.users} visitors for ${o.load.seconds} seconds`); });
+      await part('stress', 'stress', async (say) => { const r = await stressTest(urls, o.stress, say); extra.stress = r.stats; onSite(r.issues); did('stress', r.stats.broke ? `Limit found at ${r.stats.steps.at(-1).users} visitors` : `Up to ${r.stats.limit} visitors without trouble`); });
+    };
     if (found.dead) for (const m of METHODS.web) { if (m.id !== 'functional') none(m.id, 'The site could not be opened'); }
-    else {
+    else if (found.bare) {
+      extra.onlyApi = true;
+      for (const m of METHODS.web) if (on(m.id) && !['api', 'errors', 'security', 'scan', 'load', 'stress', 'regression'].includes(m.id)) none(m.id, 'There is no web page at this address, only an API');
+      if (loginFailed) onSite([issue('api', 'major', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}`, 'Login steps are for web pages. For an API, write the key into your API tests, such as: header Authorization: Bearer $KEY')]);
+      let fine = [];
+      await part('api', 'api', async (say) => {
+        fine = await testApi(say);
+        if (chosen.get('api').note) return;
+        did('api', 'Only this one address was called');
+        onSite([issue('api', 'info', 'Only one address of the API was tested', 'No description (OpenAPI or Swagger) was found at the usual places', 'Give the address of the description, or write your own API tests, such as: GET /orders -> 200 has total')]);
+      });
+      await part(['errors', 'security'], 'site', async (say) => {
+        say('Checking wrong addresses and the certificate');
+        if (on('errors')) await attempt('errors', start.issues, async () => { onSite(await siteTests.errorPages(ctx, site, { onlyApi: true })); did('errors', '4 wrong addresses tried'); });
+        if (on('security')) await attempt('security', start.issues, async () => { onSite(await siteTests.security(browser, ctx, site, start, found.scripts)); });
+      });
+      await pressure([...new Set([...(start.status < 400 ? [start.finalUrl] : []), ...fine])].slice(0, 5));
+    } else {
       did('functional', plural(pages.length, 'page') + (found.untested ? `, ${found.untested} more found but not tested` : ''));
       if (loginFailed) onSite([issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}. Pages behind the login were not tested`, 'Correct the login steps and run the test again.')]);
       if (found.refused.length) onSite([issue('functional', 'info', 'Some pages need a login or refuse test programs', some(found.refused), 'Add login steps to test these pages too.')]);
@@ -94,14 +131,7 @@ async function runTest(address, opts = {}) {
       const safe = await guardedContext(browser, { ...DEVICES.desktop.options, ...options });
       await safe.ctx.addInitScript(recordMetrics);
 
-      if (on('api')) await part('api', 'api', async (say) => {
-        const calls = pages.flatMap((p) => { p.issues.push(...api.gradeCalls(p.api)); return p.api; }), notes = [];
-        if (calls.length) notes.push(plural(calls.length, 'background call'));
-        if (o.apiList.length) { say('Running your API tests'); const r = await api.runApiList(ctx.request, site.origin, o.apiList); onSite(r.issues); notes.push(`${r.passed} of ${r.total} own tests passed`); }
-        const doc = await api.readDescription(ctx.request, site.origin, o.openapi);
-        if (doc) { const r = await api.testDescription(ctx.request, site.origin, doc, { loggedIn: !!options.storageState }); onSite(r.issues); notes.push(`${plural(r.tested, 'request')} from ${doc.from}${r.skipped ? `, ${r.skipped} skipped because an example value is missing` : ''}`); }
-        if (notes.length) did('api', notes.join('; ')); else none('api', 'The pages made no background calls, and no API description was found');
-      });
+      await part('api', 'api', testApi);
 
       // Requests without a browser run beside the clicking. Both only wait for the server.
       await Promise.all([
@@ -174,17 +204,13 @@ async function runTest(address, opts = {}) {
         for (const f of extra.flows.filter((x) => !x.passed)) onSite([issue('journeys', 'critical', `User journey fails: ${f.name}`, `At "${f.failedAt}": ${f.error}`, 'Watch the video in the report, then repeat the step by hand.')]);
         did('journeys', `${extra.flows.filter((f) => f.passed).length} of ${extra.flows.length} passed`);
       });
-      await part('scan', 'scan', async (say) => { const r = await scan(ctx, site, found, say); onSite(r.out); did('scan', r.note); });
-      await ctx.close();
-      const urls = good.slice(0, 5).map((p) => p.finalUrl);
-      await part('load', 'load', async (say) => { say(`Load test with ${o.load.users} visitors`); const r = await loadTest(urls, o.load); extra.load = r.stats; onSite(r.issues); did('load', `${o.load.users} visitors for ${o.load.seconds} seconds`); });
-      await part('stress', 'stress', async (say) => { const r = await stressTest(urls, o.stress, say); extra.stress = r.stats; onSite(r.issues); did('stress', r.stats.broke ? `Limit found at ${r.stats.steps.at(-1).users} visitors` : `Up to ${r.stats.limit} visitors without trouble`); });
+      await pressure(good.slice(0, 5).map((p) => p.finalUrl));
     }
   } finally { await browser.close(); }
 
   const report = {
     kind: 'web', target: address, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, finalUrl: found.site?.url,
-    devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, ...extra, manual: found.dead ? [] : manualChecks('web', pages),
+    devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, ...extra, manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),
     pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions }) => ({ url, title, status, issues, screenshots, metrics, actions })),
   };
   return finish(report, chosen, outDir, { opened: !found.dead });

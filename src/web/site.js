@@ -15,7 +15,7 @@ const TECHNICAL = [
 const DEFAULT_PAGE = /<center>(?:nginx|openresty)|<address>Apache|Cannot GET \/|<h1>Not Found<\/h1>\s*<p>The requested URL|IIS \d|Error 404--Not Found/i;
 
 /** Wrong addresses: a real 404, a way back, and nothing technical. */
-async function errorPages(ctx, site) {
+async function errorPages(ctx, site, { onlyApi } = {}) {
   const out = [], add = (sev, title, detail, fix) => out.push(issue('errors', sev, title, detail, fix));
   const odd = [['An address that does not exist', '/qa-page-that-does-not-exist'], ['An incomplete % code', '/%'], ['An unusual parameter', '/?id[]=1&id[]=2'], ['A very long address', `/${'a'.repeat(4000)}`]];
   await pool(odd, 4, async ([name, address]) => {
@@ -26,6 +26,7 @@ async function errorPages(ctx, site) {
     const leak = TECHNICAL.map((re) => body.match(re)).find(Boolean);
     if (leak) add('major', 'Error page reveals technical details', `${name}: ${leak[0].slice(0, 120)}`, 'Switch off debug mode on the live server.');
     if (name !== odd[0][0]) return;
+    if (onlyApi) { if (r.status() < 300) add('minor', 'Unknown addresses do not answer with 404', `${address} answers with HTTP ${r.status()}`, 'Send the status 404, so that programs notice a wrong address.'); return; }
     if (r.status() < 300) add('minor', 'Missing pages do not answer with 404', `${address} answers with HTTP ${r.status()}`, 'Send the status 404, otherwise search engines keep dead pages.');
     else if (r.status() === 404 && !leak && DEFAULT_PAGE.test(body)) add('minor', 'Error page is the plain page of the server', body.match(DEFAULT_PAGE)[0].replace(/<[^>]+>/g, ''), 'Make an own error page with a link to the start page.');
     else if (r.status() === 404 && !leak) {

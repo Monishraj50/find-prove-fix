@@ -20,8 +20,18 @@ const APP = [
   ['Penetration test', 'If the app handles money, health or other private data, let a security expert try to break in, also through its server.'],
   ['Notifications and links', 'Tap a push message and a web link while the app is open, in the background and closed.'],
 ];
+const API = [
+  ['Right results', 'Call the main functions with data that you know. Compare amounts, dates and texts with what they should be.'],
+  ['Data of other users', 'Log in as one user and change the number in the address to ask for the data of another. The answer must be 403 or 404.'],
+  ['Writing', 'Create, change and delete a record on a test server. Send the same request twice: there must be only one record.'],
+  ['Too many requests', 'Send 100 requests in a few seconds with one key. The API should answer with 429, and stay fast for everybody else.'],
+  ['Older programs', 'Use the oldest app or program that people still have with the new version of the API.'],
+  ['Backup', 'Restore the last backup on a test server and check that the API works there.'],
+  ['Penetration test', 'If the API handles money, health or other private data, let a security expert try to break in.'],
+];
 
 function manualChecks(kind, pages = []) {
+  if (kind === 'api') return API.map(([name, how]) => ({ name, how }));
   if (kind !== 'web') return APP.map(([name, how]) => ({ name, how }));
   const text = pages.flatMap((p) => p.dom?.texts || []).join(' '), forms = pages.flatMap((p) => p.dom?.forms || []), list = [...WEB];
   if (forms.some((f) => f.fields.some((x) => x.type === 'password'))) list.splice(3, 0, ['Login and access', 'Try a wrong password ten times: it should be slowed down. Reset a password. Log in as one user and change the number in the address to open the page of another user.']);

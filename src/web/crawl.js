@@ -12,6 +12,7 @@ const PARALLEL = 4; // pages tested at the same time
 const FILE = /\.(pdf|zip|gz|tar|7z|rar|png|jpe?g|gif|svg|webp|avif|ico|mp[34]|webm|mov|wav|docx?|xlsx?|pptx?|csv|exe|dmg|pkg|apk|aab|ipa|iso|css|m?js|json|xml|rss|atom|txt|woff2?)$/i;
 const TRACKING = /^(utm_\w+|gclid|gbraid|wbraid|fbclid|msclkid|mc_[ce]id|igshid|ref_src|_ga|_gl|yclid|dclid)$/i;
 const NEEDS_ACCESS = new Set([401, 403, 407, 429, 451, 999]); // "log in first" or "not for robots", not broken
+const DATA = /json|xml|yaml|text\/plain|graphql/; // what an API sends. Pictures, styles and the like are files
 
 /** One spelling per page: no tracking codes and no #part, except where # is the page itself (#/cart). */
 function clean(address) {
@@ -94,16 +95,28 @@ async function testPage(ctx, url, env) {
       rec.issues.push(issue('functional', 'critical', 'Page does not open', explain(opened), 'Open the address yourself, and check the server log for this page.'));
       return rec;
     }
-    if (opened === 'file' || !raw.main) { rec.status = 200; return first ? stop('This address is a file, not a page', url, 'Enter the address of a web page.') : skip('file'); }
+    if (opened === 'file' || !raw.main) { rec.status = 200; return first ? stop('This address is a file, not a page', url, 'Enter the address of a web page or an API.') : skip('file'); }
     await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
     rec.status = raw.main.status(); raw.headers = await raw.main.allHeaders().catch(() => raw.main.headers());
     rec.finalUrl = clean(page.url()) || url;
     if (first) {
+      const type = raw.headers['content-type'] || 'html', site = siteOf(rec.finalUrl);
+      // An API often has nothing at its start address, or asks for a key there. It is an API when somebody described it.
+      if (!/html/.test(type) || rec.status >= 400) {
+        const body = await raw.main.text().catch(() => ''), data = DATA.test(type) && rec.status < 400;
+        if (data || (await env.isApi(site, body))) {
+          Object.assign(env, { site, bare: true });
+          const call = { method: 'GET', url: rec.finalUrl, status: rec.status, ms: Math.round(raw.main.request().timing().responseEnd) };
+          if (on('security')) rec.issues.push(...checks.security({ ...raw, html: body }, null, rec.finalUrl, site.has));
+          return Object.assign(rec, { title: 'API', body, api: NEEDS_ACCESS.has(rec.status) || rec.status === 404 ? [] : [call] });
+        }
+        if (rec.status < 400) return stop('This address is a file, not a page', `${rec.finalUrl} (${type.split(';')[0]})`, 'Enter the address of a web page or an API.');
+      }
       if (NEEDS_ACCESS.has(rec.status)) return stop('Site refuses the test browser', `HTTP ${rec.status}. The site needs a login, or it blocks automatic visitors`, 'Add login steps, or allow this computer in the firewall or bot protection of your site.');
-      if (rec.status >= 400) return stop('Start page gives an error', `HTTP ${rec.status}`, 'Check the address and the server log.');
+      if (rec.status >= 400) return stop('Start page gives an error', `HTTP ${rec.status}`, 'Check the address and the server log. If this is an API, also give the address of its description (OpenAPI).');
       const other = siteOf(url).has(rec.finalUrl) || new URL(url).hostname.split('.').slice(-2).join() === new URL(rec.finalUrl).hostname.split('.').slice(-2).join();
       if (!other && /log-?in|sign-?in|auth|sso|account/i.test(rec.finalUrl)) return stop('Start page leads to a login on another site', rec.finalUrl, 'Add login steps, so the pages behind the login can be tested.');
-      env.site = siteOf(rec.finalUrl);
+      env.site = site;
     } else if (!env.site.has(rec.finalUrl)) return skip('other site');
     if (rec.finalUrl !== url && env.taken.has(rec.finalUrl)) return skip('same page');
     env.taken.add(rec.finalUrl).add(url);
@@ -148,8 +161,8 @@ async function testPage(ctx, url, env) {
 }
 
 /** Visits pages until the limit, choosing different kinds of pages first. */
-async function crawl(ctx, startUrl, { maxPages, shotDir, on, log }) {
-  const env = { on, shotDir, site: null, dead: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
+async function crawl(ctx, startUrl, { maxPages, shotDir, on, log, isApi = async () => false }) {
+  const env = { on, shotDir, isApi, site: null, dead: false, bare: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
   const pages = [], links = new Map(), status = new Map(), refused = [], queue = [], seen = new Set([startUrl]), tried = new Map();
   const enqueue = (u) => {
     if (!u || seen.has(u) || !env.site.has(u) || FILE.test(new URL(u).pathname) || isRiskyAddress(u)) return;
@@ -178,7 +191,7 @@ async function crawl(ctx, startUrl, { maxPages, shotDir, on, log }) {
   };
 
   await visit(startUrl);
-  if (!env.dead) for (const u of await sitemap(ctx, env.site)) enqueue(clean(u));
+  if (!env.dead && !env.bare) for (const u of await sitemap(ctx, env.site)) enqueue(clean(u));
   const active = new Set();
   let visits = 1;
   while (!env.dead) {
@@ -194,7 +207,7 @@ async function crawl(ctx, startUrl, { maxPages, shotDir, on, log }) {
   }
   if (on('speed')) await timeAgain(ctx, pages);
   if (on('security')) await checkScripts(env, pages);
-  return { pages, links, status, refused, site: env.site, dead: env.dead, copies: env.copies, scripts: env.scripts, untested: queue.filter((q) => !env.taken.has(q.u)).length };
+  return { pages, links, status, refused, site: env.site, dead: env.dead, bare: env.bare, copies: env.copies, scripts: env.scripts, untested: queue.filter((q) => !env.taken.has(q.u)).length };
 }
 
 /** Pages listed in the sitemap, so pages without a link are found too. */

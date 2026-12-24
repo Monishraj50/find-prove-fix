@@ -195,18 +195,21 @@ function forms(dom) {
 }
 
 const isLocal = (host) => /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])|\.(local|test|internal|localhost)$/.test(host);
+/** Without a dom it is the answer of an API. Then the rules for web pages do not count. */
 function security(raw, dom, url, sameSite) {
   const out = [];
   const add = (sev, title, detail, fix) => out.push(issue('security', sev, title, detail, fix));
   const h = raw.headers, csp = h['content-security-policy'] || '', u = new URL(url), https = u.protocol === 'https:';
   if (!https && !isLocal(u.hostname)) add('critical', 'Page is not encrypted (HTTP)', url, 'Serve the whole site over HTTPS.');
-  if (!csp) add('minor', 'No Content-Security-Policy header', '', 'Add a policy that lists where scripts may come from. It limits the damage of injected code.');
+  if (!dom) { /* scripts and frames only exist on web pages */ }
+  else if (!csp) add('minor', 'No Content-Security-Policy header', '', 'Add a policy that lists where scripts may come from. It limits the damage of injected code.');
   else if (/unsafe-inline/.test((csp.match(/script-src[^;]*/) || csp.match(/default-src[^;]*/) || [''])[0]) && !/nonce-|sha\d{3}-|strict-dynamic/.test(csp)) add('info', 'Security policy still allows inline scripts', "'unsafe-inline'", 'Use nonces or hashes instead.');
-  if (!h['x-frame-options'] && !/frame-ancestors/.test(csp)) add('minor', 'Page can be placed inside another site', 'No frame-ancestors or X-Frame-Options', "Add frame-ancestors 'self' to the Content-Security-Policy. It prevents clickjacking.");
+  if (dom && !h['x-frame-options'] && !/frame-ancestors/.test(csp)) add('minor', 'Page can be placed inside another site', 'No frame-ancestors or X-Frame-Options', "Add frame-ancestors 'self' to the Content-Security-Policy. It prevents clickjacking.");
   if (!/nosniff/i.test(h['x-content-type-options'] || '')) add('minor', 'No X-Content-Type-Options header', '', 'Send X-Content-Type-Options: nosniff.');
   if (https && !h['strict-transport-security']) add('minor', 'Browsers are not told to always use HTTPS', 'No Strict-Transport-Security header', 'Send Strict-Transport-Security: max-age=31536000.');
-  if (!h['referrer-policy']) add('info', 'No Referrer-Policy header', 'Browsers use a safe default', 'Set it explicitly if addresses contain private data.');
+  if (dom && !h['referrer-policy']) add('info', 'No Referrer-Policy header', 'Browsers use a safe default', 'Set it explicitly if addresses contain private data.');
   if (h['x-powered-by'] || /\d/.test(h.server || '')) add('info', 'Server reveals its software', [h['x-powered-by'], h.server].filter(Boolean).join(', '), 'Remove the version from these headers.');
+  if (!dom) return [...out, ...findSecrets('security', raw.html, 'the answer of the API')];
   if (https) for (const x of uniq([...dom.insecure, ...raw.mixed])) add('major', 'Insecure content on a secure page', x, 'Load it over https.');
   for (const f of dom.forms.filter((x) => x.fields.some((y) => y.type === 'password'))) {
     const target = new URL(f.action || url);

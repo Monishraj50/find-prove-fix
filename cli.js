@@ -7,7 +7,7 @@ const { GROUPS, METHODS } = require('./src/methods');
 const { TESTS, kindOf, withHome } = require('./src/run');
 const { firstLine } = require('./src/util');
 
-const HELP = `Usage: node cli.js <website, app file or project folder> [settings]
+const HELP = `Usage: node cli.js <website, API, app file or project folder> [settings]
 
   node cli.js https://example.com
   node cli.js my-app.apk --phone
@@ -26,7 +26,8 @@ Website
   --screens a,b           desktop, tablet, mobile, small, sideways
   --browsers a,b          firefox, webkit (the engine of Safari)
   --api file              your own API tests, such as: GET /api/products -> 200 has price
-  --openapi address       the description of the API, if it is not found by itself
+  --openapi address       the description of the API, if it is not found by itself. An address
+                          without web pages is tested as an API
   --users 10 --seconds 5  size of the load test     --max-users 80  end of the stress test
 App
   --phone[=serial]        also test on the connected Android phone or emulator
