@@ -11,7 +11,7 @@ window.QA_API = (function () {
   function only(recorded, settings) {
     const r = copy(recorded), chosen = choose(r.kind, settings), on = (id) => !!chosen.get(id)?.on && recorded.methods.find((m) => m.id === id).ran;
     r.methods = r.methods.map((m) => ({ ...m, ran: on(m.id), note: chosen.get(m.id).on ? m.note : chosen.get(m.id).note }));
-    if (r.kind === 'android' && !settings.phone) { r.pages = r.pages.slice(0, 1); r.pages[0].screenshots = {}; r.devices = []; for (const part of ['startTime', 'frames', 'memory', 'seed']) delete r[part]; }
+    if (r.kind === 'android' && !settings.phone) { r.pages = r.pages.slice(0, 1); r.pages[0].issues = r.pages[0].issues.filter((i) => !i.device); r.pages[0].screenshots = {}; r.devices = []; for (const part of ['startTime', 'frames', 'memory', 'seed']) delete r[part]; }
     r.pages.forEach((p) => { p.issues = p.issues.filter((i) => on(i.method)); if (!on('clicking')) p.actions = []; if (r.kind === 'web' && !on('phones')) p.screenshots = p.screenshots.desktop ? { desktop: p.screenshots.desktop } : {}; });
     for (const [part, id] of [['flows', 'journeys'], ['load', 'load'], ['stress', 'stress'], ['comparison', 'regression']]) if (!on(id)) delete r[part];
     if (r.comparison) for (const side of ['added', 'fixed']) r.comparison[side] = r.comparison[side].filter((i) => !i.method || on(i.method));
