@@ -50,6 +50,13 @@ test('the report shows every part, and text from a website cannot do anything in
   const links = [...body(html).matchAll(/id="([\w-]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(links).size, links.length, 'an id is used twice');
 });
+test('a long list starts with what matters, and a short one is open', () => {
+  const problem = (severity, i) => ({ method: 'links', severity, title: `Problem ${severity} ${i}`, detail: 'x', fix: 'y' }), many = (n, severity) => Array.from({ length: n }, (_, i) => problem(severity, i));
+  const open = (...issues) => { const page = { url: 'http://a.example/', title: 'Page', issues: issues.flat(), screenshots: {}, metrics: {} }; return [...renderHtml({ ...full(), pages: [page], ...summarize([page], METHODS.web.map((m) => ({ ...m, ran: true }))) }).matchAll(/<details class="level" data-level="(\w+)"( open)?>/g)].map(([, level, is]) => level + (is || '')).join(', '); };
+  assert.equal(open(many(3, 'critical'), many(9, 'major'), many(6, 'minor'), many(2, 'info')), 'critical open, major open, minor, info');
+  assert.equal(open(many(12, 'minor'), many(6, 'info')), 'minor open, info');
+  assert.equal(open(many(2, 'major'), many(4, 'minor'), many(3, 'info')), 'major open, minor open, info open');
+});
 test('what was seen only once and what is fine are shown apart, and only the dashboard has buttons for them', () => {
   const r = full(), saved = body(renderHtml(r)), live = render(r, { base: '/reports/r1/', live: true });
   sound(`<body>${live}<script>`, 'dashboard');

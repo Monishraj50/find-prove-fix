@@ -90,7 +90,8 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
 <div class="inside"><div class="what">${same && p.where[0].detail ? `<p class="wrap">${esc(p.where[0].detail)}</p>` : ''}${list.length ? `<ul class="${places}">${list.slice(0, first).map(line).join('')}</ul>${list.length > first ? `<details class="small"><summary>${many(list.length - first, 'more place')}</summary><ul class="${places}">${list.slice(first).map(line).join('')}</ul></details>` : ''}` : ''}${p.rare ? `<p class="small soft">${icon('once')}It did not happen again in the second look, but the phone recorded it, so it counts.</p>` : p.twice ? `<p class="small soft second">${icon('twice')}Looked at a second time: it was there again.</p>` : ''}</div>${p.fix ? `<div class="how"><b>${icon('wrench')}How to fix it</b><p class="wrap">${esc(p.fix)}</p></div>` : ''}${live && r.opened !== false && !p.where.every((w) => w.fine) ? `<div class="decide"><button type="button" data-fine${whole(p) ? ' data-whole' : ''} data-places="${esc(whole(p) ? '' : p.pages > 1 ? `these ${p.pages} ${unit}s` : `this ${unit}`)}">${icon('fine')}This is fine</button></div>` : ''}</div></details>`;
     };
     const all = r.problems.length, used = groups.map((x) => ({ ...x, list: x.list.filter((m) => r.problems.some((p) => p.method === m.id)) })).filter((x) => x.list.length), numberOf = (id) => r.problems.filter((p) => p.method === id).length;
-    const levels = SEV.map((s) => { const list = r.problems.filter((p) => p.severity === s); return list.length ? `<section class="level" data-level="${s}"><div class="name"><h3>${mark(s)}${NAME[s]}<b>${list.length}</b></h3><p class="soft">${MEANS[s]}</p></div>${list.map(row).join('')}</section>` : ''; }).join('');
+    const gravest = SEV.find((s) => r.totals[s]), shut = (s) => all > 15 && s !== gravest && (s === 'minor' || s === 'info'); // a long list starts with what matters
+    const levels = SEV.map((s) => { const list = r.problems.filter((p) => p.severity === s); return list.length ? `<details class="level" data-level="${s}"${shut(s) ? '' : ' open'}><summary><h3>${mark(s)}${NAME[s]}<b>${list.length}</b></h3><span class="soft">${MEANS[s]}</span>${icon('down', 'turn')}</summary>${list.map(row).join('')}</details>` : ''; }).join('');
     const second = !r.again ? '' : r.again.failed ? 'The second look could not be finished, so everything that was found counts.' : r.again.checked ? `${many(r.again.checked, 'problem')} ${r.again.checked === 1 ? 'was' : 'were'} looked at a second time. ${r.unsure.length ? `${r.unsure.length} came up only once, so ${r.unsure.length === 1 ? 'it does' : 'they do'} not count.` : r.again.once ? '' : `${r.again.checked === 1 ? 'It was' : 'All were'} there again.`}` : '';
     const once = r.unsure.length ? `<details class="fold" id="once"><summary>${icon('once')}<span><b>Seen only once: ${r.unsure.length}</b><small>${r.unsure.length === 1 ? 'It was' : 'They were'} not there in the second look, so ${r.unsure.length === 1 ? 'it does' : 'they do'} not count. If one comes back often, look for something that is slow or changes.</small></span>${icon('down', 'turn')}</summary><div>${r.unsure.map(row).join('')}</div></details>` : '';
     const fine = r.accepted.length ? `<details class="fold" id="fine"><summary>${icon('fine')}<span><b>Marked as fine: ${r.accepted.length}</b><small>Not in the list above and without effect on the points, also in later tests.</small></span>${icon('down', 'turn')}</summary><ul class="accepted">${r.accepted.map((e) => `<li>${mark(e.severity)}<div><b>${esc(e.title)}</b><p class="small soft">${esc(method.get(e.method)?.name)}, ${!e.places ? 'everywhere' : e.places.length === 1 ? 'only in this place' : `only in these ${e.places.length} places`}, since ${esc(day(e.since))}</p>${e.why ? `<p class="wrap">${esc(e.why)}</p>` : ''}</div>${live ? `<button type="button" data-unfine="${esc(e.id)}">${icon('undo')}Count it again</button>` : ''}</li>`).join('')}</ul></details>` : '';
@@ -163,11 +164,11 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
    * keep: an object that remembers what is open and filtered when the report is drawn again.
    */
   function wire(el, r, { act, keep = {} } = {}) {
-    const $ = (q) => el.querySelector(q), all = (q) => [...el.querySelectorAll(q)], f = keep.f ||= { s: '', m: '', t: '' }, open = keep.open ||= new Set(), rows = all('#problems .problem');
+    const $ = (q) => el.querySelector(q), all = (q) => [...el.querySelectorAll(q)], f = keep.f ||= { s: '', m: '', t: '' }, open = keep.open ||= new Set(), rows = all('#problems .problem'), levels = all('#problems .level'), shut = keep.shut ||= new Set(levels.filter((s) => !s.open).map((s) => s.dataset.level));
     const apply = () => {
       let n = 0;
       for (const p of rows) { const ok = (!f.s || p.dataset.s === f.s) && (!f.m || p.dataset.m === f.m || `g:${p.dataset.g}` === f.m) && (!f.t || p.textContent.toLowerCase().includes(f.t)); p.hidden = !ok; n += ok; }
-      all('#problems .level').forEach((s) => { s.hidden = !s.querySelector('.problem:not([hidden])'); });
+      levels.forEach((s) => { s.hidden = !s.querySelector('.problem:not([hidden])'); s.open = !!(f.s || f.m || f.t) || !shut.has(s.dataset.level); }); // what was searched for is never hidden
       all('[data-f]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.f === f.s));
       const line = $('#matches');
       if (!line) return;
@@ -184,10 +185,13 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
     // The first problem is open, to show that there is more to read.
     if (!keep.seen && rows[0]) open.add(rows[0].dataset.k);
     keep.seen = true;
+    levels.forEach((s) => s.firstElementChild.addEventListener('click', () => shut[s.open ? 'add' : 'delete'](s.dataset.level)));
+    root.onbeforeprint = () => levels.forEach((s) => { s.open = true; });
+    root.onafterprint = apply;
     const more = $('#open-all'), folds = all('.problem, .fold, .page');
     const name = (d) => d.dataset.k || d.id;
     folds.forEach((d) => { if (open.has(name(d))) d.open = true; d.addEventListener('toggle', () => { open[d.open ? 'add' : 'delete'](name(d)); if (more) more.textContent = rows.some((p) => p.open && !p.hidden) && rows.filter((p) => !p.hidden).every((p) => p.open) ? 'Close all' : 'Open all'; }); });
-    more?.addEventListener('click', () => { const show = more.textContent === 'Open all'; rows.filter((p) => !p.hidden).forEach((p) => { p.open = show; }); });
+    more?.addEventListener('click', () => { const show = more.textContent === 'Open all'; if (show) { shut.clear(); levels.forEach((s) => { s.open = true; }); } rows.filter((p) => !p.hidden).forEach((p) => { p.open = show; }); });
     apply();
 
     const key = `qa-${r?.runId || el.ownerDocument?.title || ''}`;

@@ -282,7 +282,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     };
     const points = (before) => (r.score === before ? `The points stay at ${r.score}` : `The points went from ${before} to ${r.score}`);
     /** The reader goes on where the problem was: with the next one. */
-    const goOn = (i) => { const rows = all('#problems .problem:not([hidden])', box); (rows[Math.min(i, rows.length - 1)]?.querySelector('summary') || box.querySelector('#fine summary'))?.focus({ preventScroll: true }); };
+    const goOn = (i) => { const rows = all('#problems .problem:not([hidden])', box), row = rows[Math.min(i, rows.length - 1)]; if (row) row.closest('.level').open = true; (row?.querySelector('summary') || box.querySelector('#fine summary'))?.focus({ preventScroll: true }); };
     const act = {
       async fine(what) {
         const before = r, at = all('#problems .problem:not([hidden])', box).findIndex((p) => p.dataset.k === `${what.method}|${what.title}`);
@@ -291,7 +291,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
         const entry = r.accepted.find((e) => !(before.accepted || []).some((o) => o.id === e.id));
         toast(`Marked as fine. ${points(before.score)}`, entry && ['Undo', () => act.unfine(entry.id).catch((e) => toast(e.message))]);
       },
-      async unfine(entry) { const before = r.score, e = (r.accepted || []).find((x) => x.id === entry); draw(await api.unfine(id, entry)); all('#problems .problem', box).find((p) => p.dataset.k === `${e?.method}|${e?.title}`)?.querySelector('summary').focus({ preventScroll: true }); toast(`It counts again. ${points(before)}`); },
+      async unfine(entry) { const before = r.score, e = (r.accepted || []).find((x) => x.id === entry); draw(await api.unfine(id, entry)); const row = all('#problems .problem', box).find((p) => p.dataset.k === `${e?.method}|${e?.title}`); if (row) { row.closest('.level').open = true; row.querySelector('summary').focus({ preventScroll: true }); } toast(`It counts again. ${points(before)}`); },
       async look(what) {
         draw(await api.look(id, what));
         const v = r.comparison.visual.findIndex((x) => x.url === what.url && x.screen === what.screen);
