@@ -55,11 +55,11 @@ another place, unless you choose "Everywhere". What was marked is listed below t
 **A new look** of a page is shown next to the old one, and the line between them can be moved. Press "The new look is right",
 and later tests compare with the new pictures. Until then the change is reported again each time, so that it cannot be missed.
 
+What you marked as fine is kept in `reports/fine.json`. Copy this file into your project to use it on another computer or in an
+automatic build: `--fine fine.json`. `--new-look` approves all new pictures of a run.
+
 **What is new, what is fixed.** A run is compared with the newest earlier one that had the same tests. So a quick test in
 between does not hide what changed since the last full test.
-
-The list is in `reports/fine.json`. Copy it into your project to use it on another computer or in an automatic build:
-`--fine fine.json`. `--new-look` approves all new pictures of a run.
 
 ## Without the dashboard
 
@@ -73,8 +73,8 @@ node cli.js --help
 ```
 
 The program ends with code 0 when all is well, 2 when there are critical problems (`--fail-on major` is stricter) and 1
-when the test or a part of it could not run, for example because the phone was not ready. So it can stop a build. Every report folder also has `junit.xml` for GitHub, GitLab and
-Jenkins, `problems.csv` for Excel, and `report.json`.
+when the test or a part of it could not run, for example because the phone was not ready. So it can stop a build. Every
+report folder also has `junit.xml` for GitHub, GitLab and Jenkins, `problems.csv` for Excel, and `report.json`.
 
 **User journeys** are plain English, one step per line. They really send their data, so use a test account.
 
