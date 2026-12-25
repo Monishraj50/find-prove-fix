@@ -76,8 +76,9 @@ node cli.js --help
 ```
 
 The program ends with code 0 when all is well, 2 when there are critical problems (`--fail-on major` is stricter) and 1
-when the test or a part of it could not run, for example because the phone was not ready. So it can stop a build. Every
-report folder also has `junit.xml` for GitHub, GitLab and Jenkins, `problems.csv` for Excel, and `report.json`.
+when the test or a part of it could not run, for example because the phone was not ready. So it can stop a build. There, install
+it with `npm ci` and `npx playwright install --with-deps`. Every report folder also has `junit.xml` for GitHub, GitLab and Jenkins,
+`problems.csv` for Excel, and `report.json`.
 
 **User journeys** are plain English, one step per line. They really send their data, so use a test account.
 
