@@ -20,7 +20,7 @@ test('problems are filtered and marked as fine, new looks are approved, and repo
 
       await p.emulateMedia({ colorScheme: 'dark' }); await p.goto(base); await fits('the start page');
       assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)', 'the page stays light on a computer that is set to dark');
-      await p.fill('#address', site.url); await p.check('[name=depth][value=own]', { force: true }); await p.click('#nothing');
+      await p.fill('#address', site.url); await p.click('label:has([name=depth][value=own])'); await p.click('#nothing');
       for (const t of ['functional', 'links', 'content', 'seo', 'regression']) await p.check(`[data-test=${t}]`);
       assert.match(await p.textContent('#plan .total'), /^5of 29 tests will run/);
       await run(); await fits('the report');

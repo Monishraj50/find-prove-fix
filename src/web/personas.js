@@ -4,6 +4,7 @@ const { walk } = require('./walk');
 const { visit, clearOverlays, guardedContext } = require('./browser');
 const { RISKY_LABEL, isRiskyAddress } = require('./safety');
 const { HABITS, habit } = require('../personas');
+const { HIDE } = require('../settings');
 const { issue, pool, some } = require('../util');
 
 const MOST_GOALS = 5;
@@ -31,6 +32,17 @@ const NOTICED = {
   long: ['info', 'Long way to a goal', 'A long way', 'Leave out every field and step that is not really needed.'],
 };
 
+// To see one of these, only this habit is needed. Not listed: the ones for which the device is enough.
+const BY = { twice: ['slow', 'taps'], lostMistake: ['mistakes'], accepted: ['mistakes'], silent: ['mistakes'], technical: ['mistakes'], space: ['mistakes'], lostBack: ['back'], lostPause: ['pause'], brokenName: ['accents'], nameless: ['keys'], unheard: ['keys'], double: ['taps'], lostAway: ['pause'], day: ['zone'], cut: ['translated'], script: ['translated'] };
+/** Everything of a persona that has to do with a problem, and then the steps to the goal. only: the habits that are the reason. */
+const asPersona = (kind, habits, proof, only) => ({ people: true, ...proof, did: [...habits.filter((h) => !only || only.includes(h) || /^(guest|phone|small|tablet)$/.test(h)).map((h) => habit(h, kind).by), ...(proof?.did || [])] });
+/** The proof of something that a persona noticed: { id, detail, proof }. */
+const noticed = (kind, habits, x, steps) => {
+  const did = (x.proof?.did || steps).map((s) => (x.id === 'anyPassword' ? s.replace(HIDE, 'a wrong password') : s)), said = NOTICED[x.id][2];
+  return asPersona(kind, habits, { ...x.proof, did, see: /^Empty again/.test(x.detail) ? `${said}. ${x.detail}` : said }, BY[x.id] || []);
+};
+const sentences = (goal) => goal.steps.map((s) => s.line[0].toUpperCase() + s.line.slice(1));
+
 /** Without own journeys: find the most important pages of the menu. Nothing is sent or changed. */
 async function menuGoals(browser, startUrl, pages, site, options) {
   const { ctx } = await guardedContext(browser, { ...options, viewport: { width: 1280, height: 800 } });
@@ -51,7 +63,7 @@ async function menuGoals(browser, startUrl, pages, site, options) {
 }
 
 /** passed: which journeys work for a normal visitor, if that is known. Returns { none } or { table, issues, note }. */
-async function tryPersonas(browser, { startUrl, flows, passed, login, people, pages, site, options, shotDir, patience, say }) {
+async function tryPersonas(browser, { startUrl, flows, passed, login, people, pages, site, options, shotDir, patience, book, say }) {
   const auto = !flows.length && !login, own = login ? [{ ...login, name: 'Log in', login: true }, ...flows.map((f, i) => ({ ...f, known: passed?.[i] }))] : flows.map((f, i) => ({ ...f, known: passed?.[i] }));
   const goals = auto ? await menuGoals(browser, startUrl, pages, site, options) : own.slice(0, MOST_GOALS), typos = { left: 3 }; // not more, because accounts are often locked after five
   if (!goals.length) return { none: 'No journeys were written, and the start page has no menu to try' };
@@ -67,7 +79,7 @@ async function tryPersonas(browser, { startUrl, flows, passed, login, people, pa
   await pool(goals, together, async (g) => { if (g.known !== false) normal.set(g, await go(g, [])); });
 
   const table = people.map((p) => ({ id: p.id, name: p.name, habits: p.habits.map((h) => habit(h).name), results: [] })), found = [];
-  const add = (level, title, who, goal, detail, fix) => { const same = found.find((f) => f.title === title && f.goal === goal.name && f.detail === detail); if (same) same.who.push(who); else found.push({ level, title, who: [who], goal: goal.name, detail, fix }); };
+  const add = (level, title, who, goal, detail, fix, proof) => { const same = found.find((f) => f.title === title && f.goal === goal.name && f.detail === detail); if (same) same.who.push(who); else found.push({ level, title, who: [who], goal: goal.name, detail, fix, proof }); };
   const alone = new Map(); // goal and habit -> how one habit alone ended
 
   const attempt = async (p, row, goal) => {
@@ -77,13 +89,13 @@ async function tryPersonas(browser, { startUrl, flows, passed, login, people, pa
     if (goal.login && p.habits.includes('guest')) return skip('Has no account');
     const only = (r) => { // problems, also those that show only in comparison with the normal visitor
       const l = [...r.problems];
-      if (p.habits.includes('zone') && r.date && !r.date.right && r.date.other && base.date?.right) l.push({ id: 'day', detail: `${r.date.typed} was typed, ${r.date.other} is shown` });
-      if (p.habits.includes('translated')) { for (const c of r.cut) if (!base.cut.includes(c)) l.push({ id: 'cut', detail: `"${c}"` }); const e = r.errors.find((x) => !base.errors.includes(x)); if (e && /Node|removeChild|insertBefore|null|undefined/.test(e)) l.push({ id: 'script', detail: e }); }
+      if (p.habits.includes('zone') && r.date && !r.date.right && r.date.other && base.date?.right) l.push({ id: 'day', detail: `${r.date.typed} was typed, ${r.date.other} is shown`, proof: r.date.proof });
+      if (p.habits.includes('translated')) { for (const c of r.cut) if (!base.cut.includes(c)) l.push({ id: 'cut', detail: `"${c}"`, proof: r.cutAt?.[c] }); const e = r.errors.find((x) => !base.errors.includes(x)); if (e && /Node|removeChild|insertBefore|null|undefined/.test(e)) l.push({ id: 'script', detail: e }); }
       if (p.habits.includes('guest')) { if (r.popups > 1) l.push({ id: 'popups', detail: `${r.popups} pop-ups` }); if (r.far) l.push({ id: 'far', detail: `${r.far} screens down at "${r.farStep}"` }); if (r.actions > 20) l.push({ id: 'long', detail: `${r.actions} actions` }); }
       return l;
     };
     const id = `persona-${table.indexOf(row) + 1}-${goals.indexOf(goal) + 1}`, facts = (r) => Object.assign(cell, { actions: r.actions, ...(r.keys && { keys: r.keys }), ms: r.ms, screenshot: r.screenshot, ...(r.video && { video: r.video }) });
-    let r = await go(goal, p.habits, { name: id });
+    let r = await go(goal, p.habits, { name: id, book });
     facts(r);
     let problems = only(r);
     if (r.passed && p.habits.every((h) => h === 'mistakes') && !r.erred) return skip(goal.auto ? 'Nothing to type on this way' : 'No field on this way in which a mistake can be recognised');
@@ -113,9 +125,9 @@ async function tryPersonas(browser, { startUrl, flows, passed, login, people, pa
       if (why === 'pause' && !(await go(goal, guest, { clock: true })).passed) return skip('A break cannot be simulated on this site');
       Object.assign(cell, { state: 'stuck', at: r.failedAt, why: r.error, ...(why && { reason: habit(why).name }) });
       const h = why ? habit(why) : { level: 'major', stuck: 'Goal cannot be reached by one kind of visitor', fix: 'Watch the film in the report. Each habit alone causes no trouble, only all of them together.' };
-      add(why === 'back' && r.loadedAgain ? 'minor' : h.level, h.stuck, p.name, goal, `at ${say1(r)}`, h.fix);
+      add(why === 'back' && r.loadedAgain ? 'minor' : h.level, h.stuck, p.name, goal, `at ${say1(r)}`, h.fix, asPersona('web', p.habits, r.proof, why && [why]));
     }
-    for (const x of problems) { const [level, title, , fix] = NOTICED[x.id]; add(level, title, p.name, goal, x.detail, fix); }
+    for (const x of problems) { const [level, title, , fix] = NOTICED[x.id]; add(level, title, p.name, goal, x.detail, fix, noticed('web', p.habits, x, sentences(goal))); }
     cell.notes = [...new Set(problems.map((x) => NOTICED[x.id][2]))];
     if (!cell.notes.length) delete cell.notes;
     return cell;
@@ -129,9 +141,9 @@ async function tryPersonas(browser, { startUrl, flows, passed, login, people, pa
 
   const cells = table.flatMap((t) => t.results), reached = cells.filter((c) => c.state === 'reached').length, tried = cells.filter((c) => c.state !== 'skipped').length;
   if (!tried) return { none: `Nobody could try a goal. ${some([...new Set(cells.map((c) => c.why))], 1)}` };
-  const issues = found.map((f) => issue('personas', f.level, f.title, `${f.who.join(' and ')}, "${f.goal}", ${f.detail}`, f.fix));
+  const issues = found.map((f) => issue('personas', f.level, f.title, `${f.who.join(' and ')}, "${f.goal}", ${f.detail}`, f.fix, f.proof));
   const left = own.length - goals.length;
   return { issues, table: { goals: goals.map((g) => g.name), auto, people: table }, note: `${reached} of ${tried} tries reached the goal${auto ? '. No journeys were written, so they looked for pages of the menu' : ''}${left > 0 ? `. ${left} more ${left === 1 ? 'journey was' : 'journeys were'} not tried` : ''}` };
 }
 
-module.exports = { tryPersonas, NOTICED };
+module.exports = { tryPersonas, NOTICED, asPersona, noticed, sentences };

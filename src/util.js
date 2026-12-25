@@ -1,7 +1,7 @@
 // Small helpers shared by every test module.
 
-/** One finding. `title` must stay the same between runs (numbers go in `detail`), so runs can be compared. */
-const issue = (method, severity, title, detail = '', fix = '') => ({ method, severity, title, detail: String(detail ?? '').slice(0, 600), fix });
+/** One finding. `title` must stay the same between runs (numbers go in `detail`), so runs can be compared. proof: what the check knows about the place, see proof.js. */
+const issue = (method, severity, title, detail = '', fix = '', proof) => ({ method, severity, title, detail: String(detail ?? '').slice(0, 600), fix, ...(proof && { proof }) });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 

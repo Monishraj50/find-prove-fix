@@ -1,6 +1,8 @@
 // Checks every link found on the pages, without following the ones that could change something.
 const { NEEDS_ACCESS } = require('./crawl');
 const { isRiskyAddress } = require('./safety');
+const { mention } = require('./page-checks');
+const { command } = require('../proof');
 const { issue, pool } = require('../util');
 const LIMIT = 1000;
 
@@ -12,7 +14,8 @@ async function statusOf(ctx, url) {
 }
 
 /** Returns { checked, bad: Set of addresses, issues: Map(page address -> issues) }. */
-async function checkLinks(ctx, { links, status, site }, log) {
+async function checkLinks(ctx, { links, status, site, pages = [] }, log) {
+  const sources = new Map(pages.map((p) => [p.url, p.source || '']));
   const all = [...links.keys()].filter((u) => !isRiskyAddress(u)).slice(0, LIMIT), out = new Map(), broken = new Set();
   let done = 0;
   await pool(all, 8, async (url) => {
@@ -26,7 +29,9 @@ async function checkLinks(ctx, { links, status, site }, log) {
     const title = media ? 'Video or sound does not load' : bad ? 'Link address is not valid' : s === null ? 'Link does not answer' : s === 404 || s === 410 ? 'Broken link' : 'Link leads to an error';
     for (const page of from) {
       if (!out.has(page)) out.set(page, []);
-      out.get(page).push(issue('links', own || bad ? 'major' : 'minor', title, `${text ? `"${text}" → ` : ''}${url} (${bad || (s === null ? 'no answer' : `HTTP ${s}`)})`, 'Correct the address or remove the link.'));
+      out.get(page).push(issue('links', own || bad ? 'major' : 'minor', title, `${text ? `"${text}" → ` : ''}${url} (${bad || (s === null ? 'no answer' : `HTTP ${s}`)})`, 'Correct the address or remove the link.', {
+        at: [media ? { file: url } : { link: url }], code: mention(sources.get(page) || '', url), ...(!media && { did: [text ? `Click "${text}"` : `Click the link to ${url}`] }), see: bad || (s === null ? 'Nothing opens' : `The server answers with HTTP ${s}`), ...(!bad && { log: [['Request', `GET ${url}\n${s === null ? 'No answer' : `HTTP ${s}`}`], ['Command', command(url, { only: true })]] }),
+      }));
     }
   });
   return { checked: all.length, bad: broken, issues: out, skipped: links.size - all.length };

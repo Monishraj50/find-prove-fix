@@ -6,8 +6,9 @@ const { GROUPS, METHODS } = require('./methods');
 const { summarize } = require('./scoring');
 const { compareWithPrevious } = require('./compare');
 const { applyFine, fineEntry, targetOf } = require('./fine');
+const { proofs } = require('./proof');
 const { save } = require('./save');
-const { keep } = require('./settings');
+const { keep, secretsOf } = require('./settings');
 
 const reportsFolder = () => path.resolve(process.env.QA_REPORTS || path.join(__dirname, '..', 'reports'));
 
@@ -41,7 +42,7 @@ function finish(report, chosen, outDir, { opened = true, settings = {} } = {}) {
   report.methods = list.map((m) => ({ id: m.id, name: m.name, group: m.group, about: m.about, ran: chosen.get(m.id).on, note: chosen.get(m.id).note, ...(chosen.get(m.id).blocked && { blocked: true }) })); // blocked: something was in the way, so it did not run or is not complete
   let fine = [];
   try { fine = fineFor(report, settings.fine); } catch (e) { if (settings.fine) throw e; report.pages[0]?.issues.push({ method: 'regression', severity: 'info', title: 'What was marked as fine is shown again', detail: e.message, fix: '', site: true }); }
-  applyFine(report, fine);
+  applyFine(proofs(report, secretsOf(settings)), fine);
   if (chosen.get('regression').on) {
     Object.assign(report, compareWithPrevious(report, outDir));
     if (settings.newLook) for (const v of report.comparison?.visual || []) v.fine = true;

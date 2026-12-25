@@ -2,6 +2,7 @@
 const fs = require('fs');
 const Ajv = require('ajv');
 const YAML = require('yaml');
+const { answer, answered, command, excerpt } = require('../proof');
 const { issue, pool, firstLine } = require('../util');
 const { refuseGap } = require('../settings');
 
@@ -11,12 +12,12 @@ const TELL = 'Check the server log for this address.';
 function gradeCalls(calls) {
   const out = [], repeats = new Map();
   for (const c of calls) {
-    const what = `${c.method} ${c.url}`;
+    const what = `${c.method} ${c.url}`, bad = c.status >= 400, proof = { see: 'The page makes this call by itself while it opens', ...(c.headers && { code: answer(what, c.status, c.headers, { body: c.body, wrong: bad ? ['status'] : [] }) }), log: [['Command', command(c.url, { method: c.method })]] };
     repeats.set(what, (repeats.get(what) || 0) + 1);
-    if (c.status >= 500) out.push(issue('api', 'critical', 'API call causes a server error', `HTTP ${c.status}: ${what}`, TELL));
-    else if (c.status >= 400) out.push(issue('api', 'major', 'API call fails', `HTTP ${c.status}: ${what}`, 'Correct the address, or handle the case that the visitor may not see this data.'));
-    else if (c.ms > 1000) out.push(issue('api', c.ms > 3000 ? 'major' : 'minor', 'API answers slowly', `${c.ms} ms: ${what}`, 'Look for missing database indexes, or keep the result for a while (caching).'));
-    if (c.badJson) out.push(issue('api', 'major', 'API answer cannot be read', `Says it is JSON but is not: ${what}`, 'Often an error page is sent instead of data. Open the address to see it.'));
+    if (c.status >= 500) out.push(issue('api', 'critical', 'API call causes a server error', `HTTP ${c.status}: ${what}`, TELL, proof));
+    else if (c.status >= 400) out.push(issue('api', 'major', 'API call fails', `HTTP ${c.status}: ${what}`, 'Correct the address, or handle the case that the visitor may not see this data.', proof));
+    else if (c.ms > 1000) out.push(issue('api', c.ms > 3000 ? 'major' : 'minor', 'API answers slowly', `${c.ms} ms: ${what}`, 'Look for missing database indexes, or keep the result for a while (caching).', { ...proof, log: [['Measured', `${c.ms} ms until the whole answer was there`], ...proof.log] }));
+    if (c.badJson) out.push(issue('api', 'major', 'API answer cannot be read', `Says it is JSON but is not: ${what}`, 'Often an error page is sent instead of data. Open the address to see it.', { ...proof, ...(c.headers && { code: answer(what, c.status, c.headers, { body: c.body, wrong: ['content-type'] }) }) }));
   }
   for (const [what, n] of repeats) if (n > 3) out.push(issue('api', 'info', 'Same API call is repeated', `${n} times on one page: ${what}`, 'Load it once and keep the result.'));
   return out;
@@ -24,20 +25,20 @@ function gradeCalls(calls) {
 
 /** Lines such as: GET /api/products -> 200 has price   (header lines apply to all calls below them) */
 function parseApiList(text, env = {}) {
-  const headers = {}, calls = [];
+  const headers = {}, shown = {}, calls = []; // shown: the headers as they were written, so a key is never in the report
   const fill = (s, n) => s.replace(/\$([A-Z_][A-Z0-9_]*)/g, (m, name) => { if (env[name] === undefined) throw new Error(`API line ${n} uses ${m}, but this environment variable is not set`); return env[name]; });
   String(text || '').split('\n').forEach((raw, i) => {
     const line = raw.trim();
     if (!line || line.startsWith('#')) return;
     let m = line.match(/^header\s+([\w-]+):\s*(.+)$/i);
-    if (m) { refuseGap(m[2], `API line ${i + 1}`); headers[m[1]] = fill(m[2], i + 1); return; }
+    if (m) { refuseGap(m[2], `API line ${i + 1}`); headers[m[1]] = fill(m[2], i + 1); shown[m[1]] = m[2].includes('$') ? m[2] : '••••'; return; }
     m = line.match(/^(GET|HEAD|POST|PUT|PATCH|DELETE)\s+(\S+)(?:\s+([{[].*[}\]]))?\s*(?:->|=>|→)\s*(\d{3})(?:\s+has\s+(.+))?$/i);
     if (!m) throw new Error(`API line ${i + 1} is not understood: "${line}". Example: GET /api/products -> 200 has price`);
     if (m[3]) refuseGap(m[3], `API line ${i + 1}`);
     if (m[3]) try { JSON.parse(m[3]); } catch { throw new Error(`API line ${i + 1}: the data between { } is not valid JSON`); }
-    calls.push({ method: m[1].toUpperCase(), target: fill(m[2], i + 1), body: m[3] && fill(m[3], i + 1), status: Number(m[4]), has: m[5], headers: { ...headers }, line });
+    calls.push({ method: m[1].toUpperCase(), target: fill(m[2], i + 1), body: m[3] && fill(m[3], i + 1), status: Number(m[4]), has: m[5], headers: { ...headers }, shown: { ...shown }, line });
   });
-  return Object.assign(calls, { headers }); // a list may also have only headers, such as a key for the calls of the description
+  return Object.assign(calls, { headers, shown }); // a list may also have only headers, such as a key for the calls of the description
 }
 
 async function runApiList(request, base, calls) {
@@ -46,9 +47,9 @@ async function runApiList(request, base, calls) {
     const before = issues.length;
     try {
       const r = await request.fetch(new URL(c.target, base).href, { method: c.method, headers: { ...c.headers, ...(c.body && { 'content-type': 'application/json' }) }, data: c.body, timeout: 20000, maxRedirects: 5 });
-      const text = await r.text();
-      if (r.status() !== c.status) issues.push(issue('api', r.status() >= 500 ? 'critical' : 'major', 'Your API test failed', `${c.line}: the answer was HTTP ${r.status()}`, TELL));
-      else if (c.has && !text.includes(c.has)) issues.push(issue('api', 'major', 'Your API test failed', `${c.line}: the answer does not contain "${c.has}"`, 'Compare the answer with what your app expects.'));
+      const text = await r.text(), send = `${c.method} ${r.url()}`, proof = async (more) => ({ send, ...(await answered(r, { method: c.method, headers: c.shown, body: c.line.match(/[{[].*[}\]](?=\s*(?:->|=>|→))/)?.[0] }, more)) });
+      if (r.status() !== c.status) issues.push(issue('api', r.status() >= 500 ? 'critical' : 'major', 'Your API test failed', `${c.line}: the answer was HTTP ${r.status()}`, TELL, { ...(await proof({ wrong: ['status'] })), see: `HTTP ${r.status()} instead of ${c.status}` }));
+      else if (c.has && !text.includes(c.has)) issues.push(issue('api', 'major', 'Your API test failed', `${c.line}: the answer does not contain "${c.has}"`, 'Compare the answer with what your app expects.', { ...(await proof()), see: `The answer does not contain "${c.has}"` }));
     } catch (e) { issues.push(issue('api', 'critical', 'Your API test failed', `${c.line}: ${firstLine(e)}`, TELL)); }
     if (issues.length > before) failed.push(c);
   }
@@ -88,12 +89,12 @@ function toJsonSchema(node) {
 }
 
 /** Calls every reading operation of the description and compares the answer with what is promised. keys: headers with a login. */
-async function testDescription(request, origin, { doc, from }, { loggedIn, keys = {} } = {}) {
-  const withKeys = Object.keys(keys).length > 0, fine = [], issues = [], add = (sev, title, detail, fix) => issues.push(issue('api', sev, title, detail, fix));
+async function testDescription(request, origin, { doc, from }, { loggedIn, keys = {}, shown = {} } = {}) {
+  const withKeys = Object.keys(keys).length > 0, fine = [], issues = [], add = (sev, title, detail, fix, proof) => issues.push(issue('api', sev, title, detail, fix, proof));
   const follow = (x) => { for (let n = 0; x?.$ref && n < 10; n++) x = x.$ref.replace(/^#\//, '').split('/').reduce((o, k) => o?.[decodeURIComponent(k).replace(/~1/g, '/').replace(/~0/g, '~')], doc); return x; };
   const server = doc.swagger ? `${doc.schemes?.[0] || new URL(origin).protocol.slice(0, -1)}://${doc.host || new URL(origin).host}${doc.basePath || ''}` : doc.servers?.[0]?.url || '/';
   const base = new URL(server.replace(/\{[^}]*\}/g, ''), /^https?:/.test(from) ? from : origin).href.replace(/\/$/, '');
-  const ajv = new Ajv({ strict: false, validateFormats: false, allErrors: false, logger: false });
+  const ajv = new Ajv({ strict: false, validateFormats: false, allErrors: false, logger: false, verbose: true });
   ajv.addSchema(toJsonSchema({ components: doc.components, definitions: doc.definitions }), 'doc');
   const jobs = [];
   let skipped = 0, writes = 0;
@@ -119,28 +120,38 @@ async function testDescription(request, origin, { doc, from }, { loggedIn, keys 
     if (normal) jobs.push({ route, op, secured, ...normal }); else skipped++;
     if (odd) jobs.push({ route, op, secured, odd: true, ...odd });
   }
+  /** The answer in readable form with the wrong value marked, and what the description promises for it. */
+  const mismatch = async (r, body, e, schema) => {
+    const parts = e.instancePath.split('/').slice(1).map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~')), wrong = Symbol('wrong'), nice = JSON.stringify(body, null, 2);
+    // The line of the wrong value is found by writing the same data once more with a mark in this place.
+    let line = 1;
+    try { const copy = JSON.parse(nice); let o = copy; for (const k of parts.slice(0, -1)) o = o[k]; if (parts.length) { o[parts.at(-1)] = String(wrong); line = JSON.stringify(copy, null, 2).split('\n').findIndex((l) => l.includes(String(wrong))) + 1; } } catch { /* the first line is shown */ }
+    const { log } = await answered(r, { headers: shown });
+    return { send: `GET ${r.url()}`, code: excerpt(`Answer of GET ${r.url()}`, nice, line), log: [['Promised in the description', YAML.stringify(e.parentSchema || follow(schema) || {}).slice(0, 600)], ...log], see: `${e.instancePath || 'The answer'} ${e.message}` };
+  };
   await pool(jobs.slice(0, 150), 4, async (j) => {
     let ms = 0;
     const call = async (more) => { const t = Date.now(), r = await request.get(j.url, { headers: { ...j.headers, ...more }, timeout: 20000 }).catch((e) => ({ failed: firstLine(e) })); ms = Date.now() - t; return r; };
-    const what = `GET ${j.route}`, open = (status) => add('critical', 'API gives data without a login', `${what} should need a login, but answers with HTTP ${status}`, 'Check the login on the server for every call, not only in the app.');
-    if (withKeys && j.secured && !loggedIn && !j.odd) { const r = await call(); if (!r.failed && r.status() < 300) open(r.status()); }
+    const proof = async (r, more, headers = shown) => ({ send: `GET ${j.url}`, ...(await answered(r, { headers: { ...j.headers, ...headers } }, more)) });
+    const what = `GET ${j.route}`, open = async (r) => add('critical', 'API gives data without a login', `${what} should need a login, but answers with HTTP ${r.status()}`, 'Check the login on the server for every call, not only in the app.', { ...(await proof(r, { wrong: ['status'] }, {})), see: 'The data comes although no key was sent' });
+    if (withKeys && j.secured && !loggedIn && !j.odd) { const r = await call(); if (!r.failed && r.status() < 300) await open(r); }
     const r = await call(keys);
-    if (r.failed) return add('critical', 'API does not answer', `${what}: ${r.failed}`, TELL);
+    if (r.failed) return add('critical', 'API does not answer', `${what}: ${r.failed}`, TELL, { send: `GET ${j.url}`, see: 'No answer comes', log: [['Request', `GET ${j.url}\n${r.failed}`], ['Command', command(j.url, { headers: { ...j.headers, ...shown } })]] });
     const status = r.status(), answers = j.op.responses || {}, knows = loggedIn || withKeys;
-    if (j.odd) { if (status >= 500) add('major', 'API breaks on an unknown id', `${j.url} gives HTTP ${status}`, 'Answer with 404 when the record does not exist.'); return; }
-    if (status >= 500) return add('critical', 'API gives a server error', `${what}: HTTP ${status}`, TELL);
-    if (j.secured && !knows && status < 300) return open(status);
+    if (j.odd) { if (status >= 500) add('major', 'API breaks on an unknown id', `${j.url} gives HTTP ${status}`, 'Answer with 404 when the record does not exist.', await proof(r)); return; }
+    if (status >= 500) return add('critical', 'API gives a server error', `${what}: HTTP ${status}`, TELL, await proof(r));
+    if (j.secured && !knows && status < 300) return open(r);
     if (j.secured && !knows && (status === 401 || status === 403)) return;
     if (status < 300) fine.push(j.url);
-    if (ms > 1000) { const first = ms; await call(keys); ms = Math.min(first, ms); if (ms > 1000) add(ms > 3000 ? 'major' : 'minor', 'API answers slowly', `${ms} ms: ${what}`, 'Look for missing database indexes, or keep the result for a while (caching).'); } // asked twice, because one call may be slow by chance
+    if (ms > 1000) { const first = ms; await call(keys); ms = Math.min(first, ms); if (ms > 1000) add(ms > 3000 ? 'major' : 'minor', 'API answers slowly', `${ms} ms: ${what}`, 'Look for missing database indexes, or keep the result for a while (caching).', { ...(await proof(r)), see: `The answer takes ${ms} ms` }); } // asked twice, because one call may be slow by chance
     const answer = follow(answers[status] || answers[`${String(status)[0]}XX`] || answers.default);
-    if (!answer) return add('minor', 'API answer is not in its description', `${what}: HTTP ${status}`, 'Add this answer to the description, or correct the API.');
+    if (!answer) return add('minor', 'API answer is not in its description', `${what}: HTTP ${status}`, 'Add this answer to the description, or correct the API.', { ...(await proof(r, { wrong: ['status'] })), see: `HTTP ${status}, but the description names only ${Object.keys(answers).join(', ') || 'no answer'}` });
     const schema = doc.swagger ? answer.schema : Object.entries(answer.content || {}).find(([t]) => /json/.test(t))?.[1]?.schema;
     if (!schema || status >= 300) return;
     let body;
-    try { body = JSON.parse(await r.text()); } catch { return add('major', 'API answer cannot be read', `${what} promises JSON, but sends something else`, 'Send application/json.'); }
+    try { body = JSON.parse(await r.text()); } catch { return add('major', 'API answer cannot be read', `${what} promises JSON, but sends something else`, 'Send application/json.', await proof(r, { wrong: ['content-type'] })); }
     const check = ajv.compile(JSON.parse(JSON.stringify(toJsonSchema(schema)).replace(/"\$ref":"#\//g, '"$ref":"doc#/')));
-    if (!check(body)) { const e = check.errors[0]; add('major', 'API answer does not match its description', `${what}: ${e.instancePath || 'the answer'} ${e.message}`, 'Correct the API or its description. Apps that rely on it will fail.'); }
+    if (!check(body)) { const e = check.errors[0]; add('major', 'API answer does not match its description', `${what}: ${e.instancePath || 'the answer'} ${e.message}`, 'Correct the API or its description. Apps that rely on it will fail.', await mismatch(r, body, e, schema)); }
   });
   return { issues, tested: jobs.length, skipped, writes, fine, from };
 }

@@ -9,6 +9,7 @@ const { toCheck, judge } = require('../again');
 const { manualChecks } = require('../manual');
 const { issue, attempt, pool, some, number, wait, firstLine } = require('../util');
 const { launch, recordMetrics, guardedContext } = require('./browser');
+const { album, takePictures } = require('./pictures');
 const { crawl, PARALLEL } = require('./crawl');
 const { checkLinks } = require('./links');
 const { explore, tryForms, monkey } = require('./interact');
@@ -24,7 +25,7 @@ const { loadTest, stressTest } = require('./load');
 const { scan } = require('./scan');
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const FIRST = 85; // so many percent of a run are the first look, the rest is the second one
+const FIRST = 83, LAST = 96; // so many percent of a run are ready after the first and the second look. The rest is for the pictures
 const SURE = ['personas', 'load', 'stress']; // people try everything twice themselves, and the other two measure hundreds of requests
 
 /** Checks everything the user typed before a test starts. Errors are written for people. */
@@ -69,9 +70,9 @@ const FOR_API = ['crawl', 'site', 'scan', 'load', 'stress']; // what is left whe
 
 /**
  * Runs the chosen tests once. For the second look, `again` holds the first one (`first`) and what must be looked at (`todo`).
- * Then only the tests and pages are repeated in which something was found.
+ * Then only the tests and pages are repeated in which something was found. book: where the pictures of problems go (pictures.js).
  */
-async function look(browser, o, chosen, { shotDir, tell, again }) {
+async function look(browser, o, chosen, { shotDir, tell, again, book }) {
   const on = (id) => chosen.get(id).on, first = again?.first, todo = again?.todo;
   // Must this test look at the whole site (wide), or at this page (at)? In the first look always.
   const wide = (id) => on(id) && (!again || todo.site.has(id)), at = (id, url) => (!again ? on(id) : !!(url ? todo.pages.get(id)?.has(url) : todo.pages.get(id)?.size)), due = (id) => wide(id) || at(id);
@@ -126,7 +127,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
     const second = await visit(), problem = pages[0].issues[0];
     if (second.dead) problem.twice = true; else { found = second; pages = found.pages; onSite([{ ...problem, once: true }]); }
   }
-  if (onlyFirstLogin) onSite([{ ...issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${onlyFirstLogin.failedAt}": ${onlyFirstLogin.error}`, 'The second try worked. If this happens again, look for something that is slow or changes on the login page.'), once: true }]);
+  if (onlyFirstLogin) onSite([{ ...issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${onlyFirstLogin.failedAt}": ${onlyFirstLogin.error}`, 'The second try worked. If this happens again, look for something that is slow or changes on the login page.', onlyFirstLogin.proof), once: true }]);
   log.ready('Pages found');
   const { site } = found;
   [start] = pages;
@@ -139,7 +140,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
     if (own.length) { say('Running your API tests'); const r = await api.runApiList(ctx.request, site.origin, own); onSite(r.issues); failedCalls = r.failed; notes.push(`${r.passed} of ${r.total} own tests passed`); }
     say('Reading the description of the API');
     const doc = await api.readDescription(ctx.request, site.origin, o.openapi, found.bare ? { url: site.url, body: start.body } : undefined);
-    const r = doc && (await api.testDescription(ctx.request, site.origin, doc, { loggedIn: !!options.storageState, keys }));
+    const r = doc && (await api.testDescription(ctx.request, site.origin, doc, { loggedIn: !!options.storageState, keys, shown: o.apiList.shown }));
     if (r) { onSite(r.issues); notes.push(`${plural(r.tested, 'request')} from ${doc.from}${r.skipped ? `, ${r.skipped} skipped because an example value is missing` : ''}${r.writes ? `. ${plural(r.writes, 'operation')} that can change data ${r.writes === 1 ? 'was' : 'were'} left out` : ''}`); }
     if (notes.length) did('api', notes.join('; ')); else if (!found.bare) none('api', 'The pages made no background calls, and no API description was found');
     return r?.fine || [];
@@ -157,7 +158,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
   if (found.bare) {
     extra.onlyApi = true;
     for (const m of METHODS.web) if (on(m.id) && !['api', 'errors', 'security', 'scan', 'load', 'stress', 'regression'].includes(m.id)) none(m.id, 'There is no web page at this address, only an API');
-    if (loginFailed) onSite([{ ...issue('api', 'major', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}`, 'Login steps are for web pages. For an API, write the key into your API tests, such as: header Authorization: Bearer $KEY'), twice: !!loginFailed.again }]);
+    if (loginFailed) onSite([{ ...issue('api', 'major', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}`, 'Login steps are for web pages. For an API, write the key into your API tests, such as: header Authorization: Bearer $KEY', loginFailed.proof), twice: !!loginFailed.again }]);
     let fine = [];
     await part('api', 'api', async (say) => {
       fine = await testApi(say);
@@ -176,11 +177,11 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
 
   did('functional', plural(pages.length, 'page') + (found.untested ? `, ${found.untested} more found but not tested` : ''));
   for (const id of IN_CRAWL.slice(1)) if (on(id) && worked.has(id)) did(id, `${plural(pages.filter((p) => p.dom && !p.issues.some((i) => i.method === id && i.broke)).length, 'page')} checked`);
-  if (loginFailed) onSite([{ ...issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}. Pages behind the login were not tested`, 'Correct the login steps and run the test again.'), twice: !!loginFailed.again }]);
+  if (loginFailed) onSite([{ ...issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}. Pages behind the login were not tested`, 'Correct the login steps and run the test again.', loginFailed.proof), twice: !!loginFailed.again }]);
   if (found.refused.length) onSite([issue('functional', 'info', 'Some pages need a login or refuse test programs', some(found.refused), 'Add login steps to test these pages too.')]);
   // whole: everything the first look has seen of the site. Some tests need this picture, not that of a few pages.
   const good = pages.filter((p) => p.dom), whole = again ? first.pages.filter((p) => p.dom) : good, these = (id) => good.filter((p) => at(id, p.url));
-  const safe = await guardedContext(browser, { ...DEVICES.desktop.options, ...options });
+  const safe = { ...(await guardedContext(browser, { ...DEVICES.desktop.options, ...options })), book };
   await safe.ctx.addInitScript(recordMetrics);
 
   await part('api', 'api', testApi);
@@ -228,7 +229,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
       if (phones.length && worked.has('phones')) did('phones', `${phones.join(', ')}. Simulated screens, not real devices`); else if (!phones.length) none('phones', 'No phone or tablet was chosen');
     }),
     part(['languages', 'privacy', 'pwa'], 'regions', async (say) => {
-      if (at('languages')) await check('languages', async () => { await screens.inRegions(browser, these('languages').sort((a, b) => a.index - b.index), { options, log: say }); });
+      if (at('languages')) await check('languages', async () => { await screens.inRegions(browser, these('languages').sort((a, b) => a.index - b.index), { options, log: say, book }); });
       if (wide('languages')) await check('languages', async () => {
         const r = await siteTests.languages(ctx, whole);
         onSite(r.out);
@@ -239,15 +240,15 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
     }),
   ]);
   await part('browsers', 'browsers', async (say) => {
-    const r = await screens.inBrowsers(these('browsers'), o.browsers.filter((b) => !again || todo.devices.has(screens.NAMES[b])), { shotDir, options, log: say });
+    const r = await screens.inBrowsers(these('browsers'), o.browsers.filter((b) => !again || todo.devices.has(screens.NAMES[b])), { shotDir, options, log: say, book });
     extra.browsers = ['Chrome', ...r.tested];
     const missing = r.missing.length ? `${r.missing.map((b) => screens.NAMES[b]).join(' and ')} not installed (run: npx playwright install ${r.missing.join(' ')})` : '';
     if (r.tested.length) did('browsers', [r.tested.join(', '), missing].filter(Boolean).join('. ')); else if (missing) held('browsers', missing); else none('browsers', 'No other browser was chosen');
   });
 
   // Each of these measures time or memory, so it runs alone.
-  await part('network', 'network', async (say) => { say(`Slow phone: ${start.url}`); const m = await slowPhone(ctx, start); did('network', m ? `Main content after ${(m.lcp / 1000).toFixed(1)} seconds on slow 4G` : 'The page did not finish'); });
-  await part('recovery', 'recovery', async (say) => { say('Switching off API, outside services and connection'); did('recovery', `Tried: ${(await recovery(browser, { ...DEVICES.desktop.options, ...options, serviceWorkers: 'block' }, start, site)).join(', ')}`); });
+  await part('network', 'network', async (say) => { say(`Slow phone: ${start.url}`); const { options: phone } = DEVICES.small, own = await browser.newContext({ ...options, ...phone }); await own.addInitScript(recordMetrics); const m = await slowPhone(own, start, book, phone.viewport).finally(() => own.close()); did('network', m ? `Main content after ${(m.lcp / 1000).toFixed(1)} seconds on slow 4G` : 'The page did not finish'); });
+  await part('recovery', 'recovery', async (say) => { say('Switching off API, outside services and connection'); did('recovery', `Tried: ${(await recovery(browser, { ...DEVICES.desktop.options, ...options, serviceWorkers: 'block' }, start, site, book)).join(', ')}`); });
   await part('memory', 'memory', async (say) => { say('Measuring memory'); const m = await memory(safe.ctx, start); if (m.skipped) held('memory', `Not measured, ${m.skipped}`); else did('memory', `${m.from} to ${m.to} MB in ${m.rounds} rounds`); });
   await safe.ctx.close();
 
@@ -262,7 +263,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
         f.again = second.passed ? 'passed' : 'failed';
         for (const file of [second.video, second.screenshot]) if (file) fs.rmSync(path.join(shotDir, '..', file), { force: true });
       }
-      onSite([{ ...issue('journeys', 'critical', `User journey fails: ${f.name}`, `At "${f.failedAt}": ${f.error}`, 'Watch the video in the report, then repeat the step by hand.'), ...(f.again && { [f.again === 'passed' ? 'once' : 'twice']: true }) }]);
+      onSite([{ ...issue('journeys', 'critical', `User journey fails: ${f.name}`, `At "${f.failedAt}": ${f.error}`, 'Watch the video in the report, then repeat the step by hand.', f.proof), ...(f.again && { [f.again === 'passed' ? 'once' : 'twice']: true }) }]);
     }
     const late = extra.flows.filter((f) => f.again === 'passed').length;
     did('journeys', `${extra.flows.filter((f) => f.passed).length + late} of ${extra.flows.length} passed${late ? `, ${late} only in the second try` : ''}`);
@@ -275,7 +276,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
   });
   if (!o.people.length && on('personas')) none('personas', 'No persona was chosen');
   await part('personas', 'personas', async (say) => {
-    const t = await tryPersonas(browser, { startUrl: start.url, flows: o.flows, passed: extra.flows?.map((f) => f.passed || f.again === 'passed'), login: loginFailed ? null : o.login, people: o.people, pages, site, options, shotDir, patience: o.patience, say });
+    const t = await tryPersonas(browser, { startUrl: start.url, flows: o.flows, passed: extra.flows?.map((f) => f.passed || f.again === 'passed'), login: loginFailed ? null : o.login, people: o.people, pages, site, options, shotDir, patience: o.patience, book, say });
     if (t.none) { none('personas', t.none); return; }
     extra.personas = t.table; onSite(t.issues); did('personas', t.note);
   });
@@ -298,15 +299,17 @@ async function runTest(address, opts = {}) {
   const o = prepare(address, opts), { chosen } = o, { started, runId, outDir } = newRun(opts.outDir), shotDir = path.join(outDir, 'screenshots'), tell = opts.onProgress || (() => {});
   fs.mkdirSync(shotDir, { recursive: true });
   tell({ phase: 'plan', message: 'Starting the browser', percent: 0, plan: planned(chosen) });
-  const browser = await launch(), share = o.single ? 99 : FIRST;
+  const browser = await launch(), share = o.single ? LAST : FIRST, book = album(outDir);
   let first, again;
   try {
     if (o.guessed && !(await answers(browser, o.startUrl))) { const plain = o.startUrl.replace(/^https:/, 'http:'); if (await answers(browser, plain)) o.startUrl = plain; }
-    first = await look(browser, o, chosen, { shotDir, tell: (e) => tell({ ...e, percent: Math.round((e.percent * share) / 100) }) });
-    if (!o.single) again = await lookAgain(browser, o, first, (e) => e.message && tell({ ...e, phase: 'again', message: e.message === 'Done' ? 'Done' : `Second look. ${e.message}`, percent: Math.round(share + (e.percent * (99 - share)) / 100) }));
+    first = await look(browser, o, chosen, { shotDir, book, tell: (e) => tell({ ...e, percent: Math.round((e.percent * share) / 100) }) });
+    if (!o.single) again = await lookAgain(browser, o, first, (e) => e.message && tell({ ...e, phase: 'again', message: e.message === 'Done' ? 'Done' : `Second look. ${e.message}`, percent: Math.round(share + (e.percent * (LAST - share)) / 100) }));
+    await takePictures(browser, first.pages, book, { options: first.options, say: (message, done, count) => tell({ phase: 'proof', message, percent: Math.round(LAST + ((99 - LAST) * done) / count) }) });
   } finally { await browser.close(); }
 
   const { pages, found, extra } = first;
+  for (const f of [extra.login, ...(extra.flows || [])]) delete f?.proof; // it is with the finding
   // A test that broke off cannot say that all is well. What it found until then counts.
   for (const [id, m] of chosen) {
     const mine = m.on && !m.note ? pages.flatMap((p) => p.issues.filter((i) => i.method === id)) : [], broke = mine.find((i) => i.broke);
@@ -322,6 +325,7 @@ async function runTest(address, opts = {}) {
     devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, ...extra, ...(again && { again }), manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),
     pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions }) => ({ url, title, status, issues: issues.map(({ needs, broke, ...i }) => i), screenshots, metrics, actions })),
   };
+  book.tidy(report.pages);
   return finish(report, chosen, outDir, { opened: !found.dead, settings: opts });
 }
 

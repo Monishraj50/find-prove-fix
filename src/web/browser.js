@@ -9,25 +9,47 @@ async function launch(name = 'chromium') {
   if (name === 'chromium' && process.env.CHROMIUM_PATH) opts.executablePath = process.env.CHROMIUM_PATH;
   if (name === 'firefox') opts.firefoxUserPrefs = { 'media.gmp-manager.updateEnabled': false }; // otherwise it downloads a video plugin at every start
   if (process.env.QA_PROXY) opts.proxy = { server: process.env.QA_PROXY, bypass: 'localhost,127.0.0.1' };
-  try { return await playwright[name].launch(opts); } catch (e) {
+  let browser;
+  try { browser = await playwright[name].launch(opts); } catch (e) {
     throw /Executable doesn't exist/.test(e.message) ? new Error(`The browser is not installed yet. Run once: npx playwright install ${name}`) : e;
   }
+  const plain = browser.newContext.bind(browser);
+  browser.newContext = async (options) => { const ctx = await plain(options); await ctx.addInitScript(placeTool); return ctx; };
+  return browser;
 }
+
+/** Runs in every page: __place(element) says in a short way where it is, such as main > img:nth-of-type(2). It is used to find it again for the proof. */
+const placeTool = () => {
+  const only = (q) => { try { return document.querySelectorAll(q).length === 1; } catch { return false; } };
+  const place = (e) => {
+    const way = [];
+    for (let n = e?.nodeType === 1 ? e : e?.parentElement; n; n = n.parentElement) {
+      if (n.id && !/\d{3}|[:.]/.test(n.id) && only(`#${CSS.escape(n.id)}`)) { way.unshift(`#${CSS.escape(n.id)}`); break; } // long numbers in an id are often new at every visit
+      const tag = CSS.escape(n.localName), same = n.parentElement ? [...n.parentElement.children].filter((c) => c.localName === n.localName) : [];
+      way.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(n) + 1})` : tag);
+      if (only(way.join(' > '))) break;
+    }
+    return way.join(' > ');
+  };
+  Object.defineProperty(window, '__place', { value: place, configurable: true });
+};
 
 // Runs in the page before its own scripts, and records how it loads and reacts.
 function recordMetrics() {
-  const q = (window.__qa = { lcp: 0, cls: 0, tbt: 0, slowest: 0, asked: [] });
+  const q = (window.__qa = { lcp: 0, cls: 0, tbt: 0, slowest: 0, asked: [], main: null, jumps: [], busy: [] }); // the last three say what is behind the numbers
   const watch = (type, fn, extra) => {
     try { new PerformanceObserver((l) => l.getEntries().forEach(fn)).observe({ type, buffered: true, ...extra }); } catch { /* this browser does not measure it */ }
   };
   let start = 0, last = 0, sum = 0;
-  watch('largest-contentful-paint', (e) => { q.lcp = Math.round(e.startTime); });
+  watch('largest-contentful-paint', (e) => { q.lcp = Math.round(e.startTime); q.main = e.element; });
+  watch('long-animation-frame', (e) => { for (const s of e.scripts) if (s.duration >= 30) q.busy.push([Math.round(s.duration), [s.sourceURL || s.invoker, s.sourceFunctionName].filter(Boolean).join(', function ')]); });
   watch('longtask', (e) => { q.tbt += Math.max(0, Math.round(e.duration - 50)); });
   watch('event', (e) => { if (e.interactionId) q.slowest = Math.max(q.slowest, e.duration); }, { durationThreshold: 40 });
   watch('layout-shift', (e) => { // Google's rule: the worst burst of shifts counts, not the total
     if (e.hadRecentInput) return;
     if (e.startTime - last > 1000 || e.startTime - start > 5000) { start = e.startTime; sum = 0; }
     last = e.startTime; sum += e.value; q.cls = Math.max(q.cls, sum);
+    for (const s of e.sources || []) if (s.node && q.jumps.length < 8) q.jumps.push([s.node, s.previousRect.top, s.currentRect.top]);
   });
   // Questions for a permission that come before the visitor has done anything.
   const early = (owner, name, what) => {

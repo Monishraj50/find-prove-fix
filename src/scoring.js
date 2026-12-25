@@ -8,7 +8,7 @@ function groupProblems(pages, which = () => true) {
   for (const p of pages) for (const i of p.issues.filter(which)) {
     const key = `${i.method}|${i.severity}|${i.title}`;
     if (!map.has(key)) map.set(key, { method: i.method, severity: i.severity, title: i.title, fix: i.fix || '', where: [] });
-    map.get(key).where.push({ page: p.url, detail: i.detail, device: i.device, ...(i.fine && { fine: i.fine }) });
+    map.get(key).where.push({ page: p.url, detail: i.detail, device: i.device, ...(i.fine && { fine: i.fine }), ...(i.proof !== undefined && { proof: i.proof }) });
     if (i.site) map.get(key).whole = true; // concerns the whole site or app, not only the page it is listed under
     for (const mark of ['twice', 'rare']) if (i[mark]) map.get(key)[mark] = true; // it came back in the second look, or it did not but was recorded (again.js)
   }

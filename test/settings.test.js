@@ -37,12 +37,12 @@ test('"Test again" in the dashboard', { timeout: 120000 }, async () => {
     await p.goto(base);
     const login = `open /account\nfill User with mia\nfill Password with green-leaf-77\nclick Log in`, now = () => p.evaluate(() => { const v = (id) => document.getElementById(id).value, on = (q) => [...document.querySelectorAll(q)].filter((i) => i.checked).map((i) => i.value); return { address: v('address'), login: v('login'), flows: v('flows'), pages: v('most-pages'), depth: on('[name=depth]')[0], tests: [...document.querySelectorAll('[data-test]')].filter((i) => i.checked).map((i) => i.dataset.test).sort(), screens: on('#screens input'), people: on('#crowd input'), again: document.getElementById('again').checked }; });
     await p.fill('#address', site.url); await p.click('#more > summary'); await p.fill('#login', login); await p.fill('#flows', 'open /\nexpect text Account'); await p.fill('#most-pages', '3'); await p.uncheck('#screens [value=tablet]'); await p.uncheck('#crowd [value=blind]'); await p.uncheck('#again');
-    await p.check('[name=depth][value=own]', { force: true }); await p.click('#nothing'); await p.check('[data-test=seo]'); await p.check('[data-test=journeys]');
+    await p.click('label:has([name=depth][value=own])'); await p.click('#nothing'); await p.check('[data-test=seo]'); await p.check('[data-test=journeys]');
     const before = await now();
     await p.click('#go'); await p.waitForURL(/#report-/, { timeout: 60000 });
     // On the same page nothing has to be written again, also when something else was filled in since then.
     await p.waitForSelector('#test-again'); const report = p.url();
-    await p.evaluate(() => { location.hash = 'start'; }); await p.waitForSelector('#address:visible'); await p.fill('#login', 'open /other'); await p.fill('#address', 'http://localhost:1'); await p.check('[name=depth][value=quick]', { force: true });
+    await p.evaluate(() => { location.hash = 'start'; }); await p.waitForSelector('#address:visible'); await p.fill('#login', 'open /other'); await p.fill('#address', 'http://localhost:1'); await p.click('label:has([name=depth][value=quick])');
     await p.goto(report); await p.click('#test-again'); await p.waitForSelector('#address:visible');
     assert.deepEqual(await now(), before);
     // After the page was closed, only the password is missing.

@@ -1,0 +1,38 @@
+// How to see a problem with your own eyes: short steps for a person, and what they will see.
+// A check can hand over its own steps: did (after the page is open) and see. The rest is known from the kind of test.
+const DEVICES = require('./devices');
+
+const TOOLS = 'Open the developer tools (F12)', NETWORK = `${TOOLS}, tab Network, and load the page again`, SOURCE = 'Show the source of the page (Ctrl + U)', HEADERS = `${TOOLS}, tab Network, load the page again and click its first entry`;
+const SCREENS = { Tablet: 'a tablet', 'iPhone size': 'an iPhone', 'Small Android': 'a small Android phone', 'Phone sideways': 'a phone that is turned sideways' };
+const LOOK = { zoom: ['Make the window 1280 pixels wide and zoom to 400%'], spread: ['Set lines and letters further apart, as people with dyslexia do (WCAG 1.4.12 names the values)'], long: ['Make the texts longer, as a translation would'] };
+/** What to do on a page when the check did not say it itself. */
+const USUAL = {
+  functional: [`${TOOLS}, tab Console and tab Network, and load the page again`], security: [HEADERS], speed: [`${TOOLS}, tab Performance, and record while the page loads`], privacy: [`${TOOLS}, tab Network`], api: [NETWORK], accessibility: [SOURCE], seo: [SOURCE], memory: [`${TOOLS}, tab Memory`],
+};
+const SAME = 'Run the same test again', SAID = { load: SAME, stress: SAME };
+
+function web(r, page, i) {
+  const f = i.proof || {}, url = f.page || page.url, steps = [], screen = Object.values(DEVICES).find((d) => d.name === i.device), size = screen?.options.viewport;
+  if (SAID[i.method]) return { steps: [SAID[i.method]], see: f.see };
+  if (f.send) return { steps: [`Send this request, for example with the command below: ${f.send}`], see: f.see };
+  if (f.login || f.people || i.method === 'journeys') return { steps: [...(f.login ? [] : [`Open ${r.finalUrl || r.pages[0].url}`]), ...(f.did || [])], see: f.see };
+  if (r.login?.passed && !f.guest && !r.onlyApi) steps.push('Log in, as in your login steps');
+  if (f.region) steps.push(`Set the browser to the ${f.region}`);
+  if (size) steps.push(`Use ${SCREENS[i.device] || 'this kind of screen'}, or make the window ${size.width} pixels wide and ${size.height} high`);
+  steps.push(`Open ${url}${i.device && !size ? ` in ${/safari/i.test(i.device) ? 'Safari' : i.device}` : ''}`);
+  if (f.console) steps.push(`${TOOLS}, tab Console`);
+  steps.push(...(LOOK[f.scene] || []));
+  if (i.method === 'accessibility' && f.marks?.length) f.did ||= ['Click the marked place with the right mouse button and choose "Inspect"'];
+  const own = f.did || f.scene || size || f.region || f.page || (f.picture && !/^(functional|security|api|accessibility)$/.test(i.method)) ? [] : USUAL[i.method] || [];
+  return { steps: [...steps, ...own, ...(f.did || [])], see: f.see };
+}
+/** An app on a phone: install, open, and then what was done. */
+function app(r, page, i) {
+  const f = i.proof || {};
+  if (!f.did) return { steps: [], see: f.see };
+  return { steps: [`Install the app on ${f.phone || 'a phone'}${f.with ? ` and ${f.with}` : ''}`, ...f.did], see: f.see };
+}
+const code = (r, page, i) => ({ steps: i.proof?.did || [], see: i.proof?.see });
+
+const stepsOf = (r, page, i) => ({ web, android: app, ios: app, code })[r.kind]?.(r, page, i) || { steps: [] };
+module.exports = { stepsOf, NETWORK };

@@ -33,7 +33,7 @@ test('without the second look nothing is marked, and nothing is asked twice', as
   assert.ok(find(one, /Broken image/).every((i) => !i.once && !i.twice));
   assert.ok(asked(two) > asked(one), `${asked(two)} and ${asked(one)}`);
   const clean = await check({ '/': good() }, { ...TWO, only: ['functional'] });
-  assert.equal(asked(clean), asked(one), 'a page without problems is not opened again');
+  assert.equal(asked(clean), 1, 'a page without problems is not opened again, neither for a second look nor for a picture');
   assert.equal(clean.again, undefined);
 });
 

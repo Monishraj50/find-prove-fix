@@ -6,7 +6,8 @@ const { libraryIssues } = require('./libraries');
 const { findSecrets } = require('../secrets');
 const { isRiskyAddress } = require('./safety');
 const { clearOverlays, explain } = require('./browser');
-const { issue, attempt, wait, pool } = require('../util');
+const { answered } = require('../proof');
+const { issue, attempt, wait, pool, firstLine } = require('../util');
 
 const PARALLEL = 4; // pages tested at the same time
 const FILE = /\.(pdf|zip|gz|tar|7z|rar|png|jpe?g|gif|svg|webp|avif|ico|mp[34]|webm|mov|wav|docx?|xlsx?|pptx?|csv|exe|dmg|pkg|apk|aab|ipa|iso|css|m?js|json|xml|rss|atom|txt|woff2?)$/i;
@@ -38,12 +39,14 @@ function siteOf(address) {
 
 /** Writes down everything a page does while it loads. */
 function listen(page, scripts) {
-  const raw = { scriptErrors: [], consoleErrors: [], failed: [], files: [], api: [], mixed: [], scripts: [], headers: {}, html: '', bytes: 0, requests: 0, main: null, jobs: [] };
-  page.on('pageerror', (e) => raw.scriptErrors.push(String(e.message).slice(0, 300)));
+  const raw = { scriptErrors: [], consoleErrors: [], stacks: new Map(), failed: [], files: [], api: [], mixed: [], scripts: [], headers: {}, html: '', bytes: 0, requests: 0, main: null, jobs: [], open: new Set() }; // open: what is still loading
+  const error = (list, text, stack) => { list.push(text.slice(0, 300)); if (!raw.stacks.has(text.slice(0, 300))) raw.stacks.set(text.slice(0, 300), stack || ''); };
+  page.on('pageerror', (e) => error(raw.scriptErrors, String(e.message), e.stack));
   // "Failed to load resource" repeats what is already recorded below, with less detail.
-  page.on('console', (m) => m.type() === 'error' && !/^Failed to load resource|ERR_BLOCKED_BY_CLIENT/.test(m.text()) && raw.consoleErrors.push(m.text().slice(0, 300)));
-  page.on('request', (r) => { raw.requests++; if (/^http:/.test(r.url()) && /^https:/.test(page.url())) raw.mixed.push(r.url()); });
+  page.on('console', (m) => m.type() === 'error' && !/^Failed to load resource|ERR_BLOCKED_BY_CLIENT/.test(m.text()) && error(raw.consoleErrors, m.text(), m.location().url && `${m.location().url}:${m.location().lineNumber + 1}:${m.location().columnNumber + 1}`));
+  page.on('request', (r) => { raw.requests++; raw.open.add(r); if (/^http:/.test(r.url()) && /^https:/.test(page.url())) raw.mixed.push(r.url()); });
   page.on('requestfailed', (r) => {
+    raw.open.delete(r);
     const reason = r.failure()?.errorText || 'failed';
     if (!/ERR_ABORTED|ERR_BLOCKED_BY_CLIENT|NS_BINDING_ABORTED/.test(reason)) raw.failed.push({ url: r.url(), reason, type: r.resourceType() });
   });
@@ -52,7 +55,7 @@ function listen(page, scripts) {
     if (q.isNavigationRequest() && q.frame() === page.mainFrame()) raw.main = r;
     else if (r.status() >= 400 && !/^(fetch|xhr)$/.test(q.resourceType())) raw.failed.push({ url: r.url(), reason: `HTTP ${r.status()}`, type: q.resourceType() });
   });
-  page.on('requestfinished', (q) => raw.jobs.push((async () => {
+  page.on('requestfinished', (q) => raw.open.delete(q) && raw.jobs.push((async () => {
     const r = await q.response(), h = r.headers(), kind = q.resourceType(), url = r.url();
     const size = (await q.sizes()).responseBodySize;
     raw.bytes += size;
@@ -60,6 +63,7 @@ function listen(page, scripts) {
     if (/^(fetch|xhr)$/.test(kind)) {
       const call = { method: q.method(), url, status: r.status(), ms: Math.round(q.timing().responseEnd) };
       if (call.status < 400 && call.status !== 204 && /json/.test(h['content-type'] || '')) try { JSON.parse(await r.text()); } catch (e) { call.badJson = e instanceof SyntaxError; }
+      if (call.status >= 400 || call.badJson || call.ms > 1000) Object.assign(call, { headers: h, body: (await r.text().catch(() => '')).slice(0, 1500) });
       raw.api.push(call);
     }
     if (kind === 'script' && r.status() < 400) {
@@ -88,18 +92,19 @@ async function testPage(ctx, url, env) {
   const page = await ctx.newPage(), raw = listen(page, env.scripts);
   const rec = { url, title: '', status: null, issues: [], links: [], api: [], screenshots: {}, metrics: {} };
   const skip = (why) => ({ ...rec, skip: why });
-  const stop = (title, detail, fix) => { env.dead = true; rec.issues.push(issue('functional', 'critical', title, detail, fix)); return rec; };
+  const stop = (title, detail, fix, proof) => { env.dead = true; rec.issues.push(issue('functional', 'critical', title, detail, fix, proof)); return rec; }, said = (e) => ({ log: [['Browser', firstLine(e)]] });
   try {
     const opened = await open(page, url).catch((e) => e);
     if (opened instanceof Error) {
-      if (first) return stop('Site cannot be opened', explain(opened), 'Check the address and that the site is running.');
-      rec.issues.push(issue('functional', 'critical', 'Page does not open', explain(opened), 'Open the address yourself, and check the server log for this page.'));
+      if (first) return stop('Site cannot be opened', explain(opened), 'Check the address and that the site is running.', said(opened));
+      rec.issues.push(issue('functional', 'critical', 'Page does not open', explain(opened), 'Open the address yourself, and check the server log for this page.', said(opened)));
       return rec;
     }
     if (opened === 'file' || !raw.main) { rec.status = 200; return first ? stop('This address is a file, not a page', url, 'Enter the address of a web page or an API.') : skip('file'); }
     await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
     rec.status = raw.main.status(); raw.headers = await raw.main.allHeaders().catch(() => raw.main.headers());
     rec.finalUrl = clean(page.url()) || url;
+    Object.assign(raw, { url: rec.finalUrl, status: rec.status });
     if (first) {
       const type = raw.headers['content-type'] || 'html', site = siteOf(rec.finalUrl);
       // An API often has nothing at its start address, or asks for a key there. It is an API when somebody described it.
@@ -113,29 +118,30 @@ async function testPage(ctx, url, env) {
         }
         if (rec.status < 400) return stop('This address is a file, not a page', `${rec.finalUrl} (${type.split(';')[0]})`, 'Enter the address of a web page or an API.');
       }
-      if (NEEDS_ACCESS.has(rec.status)) return stop('Site refuses the test browser', `HTTP ${rec.status}. The site needs a login, or it blocks automatic visitors`, 'Add login steps, or allow this computer in the firewall or bot protection of your site.');
-      if (rec.status >= 400) return stop('Start page gives an error', `HTTP ${rec.status}`, 'Check the address and the server log. If this is an API, also give the address of its description (OpenAPI).');
+      if (NEEDS_ACCESS.has(rec.status)) return stop('Site refuses the test browser', `HTTP ${rec.status}. The site needs a login, or it blocks automatic visitors`, 'Add login steps, or allow this computer in the firewall or bot protection of your site.', await answered(raw.main));
+      if (rec.status >= 400) return stop('Start page gives an error', `HTTP ${rec.status}`, 'Check the address and the server log. If this is an API, also give the address of its description (OpenAPI).', await answered(raw.main));
       const other = siteOf(url).has(rec.finalUrl) || new URL(url).hostname.split('.').slice(-2).join() === new URL(rec.finalUrl).hostname.split('.').slice(-2).join();
       if (!other && /log-?in|sign-?in|auth|sso|account/i.test(rec.finalUrl)) return stop('Start page leads to a login on another site', rec.finalUrl, 'Add login steps, so the pages behind the login can be tested.');
       env.site = site;
     } else if (!env.site.has(rec.finalUrl)) return skip('other site');
     if (rec.finalUrl !== url && env.taken.has(rec.finalUrl) && !old) return skip('same page');
     env.taken.add(rec.finalUrl).add(url);
-    if (rec.status >= 500) { rec.issues.push(issue('functional', 'critical', 'Server error', `HTTP ${rec.status}`, 'Check the server log for this address.')); return rec; }
+    if (rec.status >= 500) { rec.issues.push(issue('functional', 'critical', 'Server error', `HTTP ${rec.status}`, 'Check the server log for this address.', { at: ['body'], did: [], see: `The server answers with HTTP ${rec.status}`, ...(await answered(raw.main)) })); return rec; }
     if (rec.status >= 400) return skip('error');
     if (raw.headers['content-type'] && !/html/.test(raw.headers['content-type'])) return skip('file');
-    if (opened === 'unfinished') rec.issues.push(issue('functional', 'major', 'Page never finishes loading', 'A file was still loading after 30 seconds', 'Find the request that never ends in the Network tab of the browser.'));
+    if (opened === 'unfinished') rec.issues.push(issue('functional', 'major', 'Page never finishes loading', 'A file was still loading after 30 seconds', 'Find the request that never ends in the Network tab of the browser.', { log: [['Still loading after 30 seconds', [...raw.open].slice(0, 6).map((r) => `${r.method()} ${r.url()}`).join('\n')]] }));
 
     raw.html = await raw.main.text().catch(() => '');
-    raw.start = url === env.startUrl;
+    Object.assign(raw, { start: url === env.startUrl, code: checks.filesOf(page.url(), raw.html, env.scripts, raw.scripts) });
     const dom = await checks.readPage(page);
     if (!first && !old && dom.texts.length && env.prints.has(dom.print)) { env.copies.push([url, env.prints.get(dom.print), !!dom.canonical]); return skip('same page'); }
     env.prints.set(dom.print, url);
-    Object.assign(rec, { title: dom.title, dom, headers: raw.headers, index: old ? old.index : env.count++, ...(old && { actions: old.actions, seed: old.seed, first: old }) });
+    Object.assign(rec, { title: dom.title, dom, headers: raw.headers, source: raw.html.slice(0, 1e6), code: raw.code, index: old ? old.index : env.count++, ...(old && { actions: old.actions, seed: old.seed, first: old }) });
     rec.links = dom.links.map((l) => ({ ...l, href: clean(l.href) || l.href })).filter((l) => /^https?:/i.test(l.href));
 
     const add = (method, fn) => on(method) && attempt(method, rec.issues, fn, env.worked);
     rec.metrics = await checks.readTimings(page);
+    rec.why = await checks.readCauses(page);
     const shot = `p${rec.index}-desktop.png`;
     await page.screenshot({ path: path.join(env.shotDir, shot) }).then(() => { rec.screenshots.desktop = `screenshots/${shot}`; env.log.picture?.(rec.screenshots.desktop, url); }).catch(() => {});
     await Promise.race([Promise.all(raw.jobs), wait(5000)]);
@@ -145,14 +151,14 @@ async function testPage(ctx, url, env) {
     rec.scripts = [...new Set(raw.scripts)];
     rec.known = [...new Set(raw.scriptErrors)];
     await add('functional', () => checks.functional(raw, dom, env.site.has));
-    await add('content', () => checks.content(dom));
+    await add('content', () => checks.content(dom, raw));
     await add('privacy', () => checks.questions(dom));
     rec.media = dom.media.flatMap((m) => m.files).filter((f) => !raw.failed.some((x) => x.url === f)); // most are not loaded before somebody presses Play
-    await add('speed', () => [...checks.speedTimings(rec.metrics), ...checks.speedWeight(raw, dom)]);
+    await add('speed', () => [...checks.speedTimings(rec.metrics, rec.why), ...checks.speedWeight(raw, dom)]);
     await add('security', () => checks.security(raw, dom, rec.finalUrl, env.site.has));
     await add('forms', () => checks.forms(dom));
     await add('seo', () => checks.seo(dom, raw, env.chosen('accessibility')));
-    await add('accessibility', () => checks.accessibility(page));
+    await add('accessibility', () => checks.accessibility(page, raw));
     if (on('keyboard') || on('zoom') || on('languages')) await clearOverlays(page);
     await add('keyboard', () => people.keyboard(page));
     await add('zoom', () => people.zoom(page));
@@ -252,9 +258,9 @@ async function timeAgain(ctx, pages) {
     try {
       await page.goto(p.url, { waitUntil: 'load', timeout: 30000 });
       await page.waitForTimeout(500);
-      const m = await checks.readTimings(page);
+      const m = await checks.readTimings(page), why = await checks.readCauses(page);
       for (const k of Object.keys(m)) p.metrics[k] = Math.min(p.metrics[k], m[k]);
-      p.issues = p.issues.filter((i) => !i.timing).concat(checks.speedTimings(p.metrics));
+      p.issues = p.issues.filter((i) => !i.timing).concat(checks.speedTimings(p.metrics, why));
     } catch { /* keep the first measurement */ }
     await page.close();
   }
@@ -265,7 +271,7 @@ async function checkScripts(env, pages) {
   const results = new Map();
   await pool([...env.scripts.keys()], PARALLEL, async (url) => {
     const text = (await env.scripts.get(url)).slice(0, 3e6);
-    results.set(url, [...libraryIssues('security', url, text), ...(env.site.has(url) ? findSecrets('security', text, url) : [])]);
+    results.set(url, [...libraryIssues('security', url, text), ...(env.site.has(url) ? findSecrets('security', text, url) : [])].map((i) => ({ ...i, proof: { ...i.proof, page: url } })));
   });
   for (const p of pages) for (const url of p.scripts || []) p.issues.push(...results.get(url).map((i) => ({ ...i })));
 }

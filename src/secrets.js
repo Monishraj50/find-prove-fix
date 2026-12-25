@@ -1,5 +1,6 @@
 // Keys that must never ship inside a page, a script or an app.
 const { issue } = require('./util');
+const { HIDE } = require('./settings');
 
 // Google API keys (AIza…) are public by design, so they are a "check the restrictions" note, not a leak.
 const SECRETS = [
@@ -15,12 +16,20 @@ const SECRETS = [
 ];
 const mask = (s) => (s.length > 12 ? `${s.slice(0, 6)}…${s.slice(-3)}` : '…').replace(/\s+/g, ' ');
 
+// Something secret that is known only by its name: "token": "…" in data, ?key=… in an address, a login that is sent with a request.
+const NAMED = [/("(?:[\w-]*(?:token|password|passwd|secret|api_?key)|session_?id|jwt)"\s*:\s*")([^"\n]{4,})/gi, /([?&](?:[\w-]*(?:token|password|passwd|secret|api_?key|signature)|key|sig|auth|session_?id)=)([^&\s'"#<>]{4,})/gi, /(\b(?:Bearer|Basic) )([\w.~+/=-]{8,})/g, /(\b)(eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)/g];
+/** A text without its secrets. The number of lines stays the same. */
+const hide = (text) => NAMED.reduce((t, re) => t.replace(re, (m, name, value) => (value.includes('…') ? m : name + HIDE)), known(String(text)));
+const known = (text) => SECRETS.reduce((t, [, , re]) => t.replace(re, (m) => mask(m) + '\n'.repeat(m.split('\n').length - 1)), text.replace(/(-----BEGIN [A-Z ]*PRIVATE KEY-----)([\s\S]*?)(-----END|$)/g, (_, a, key, b) => a + key.replace(/[^\s"',;]+/g, '…') + b));
+
 /** Findings for one file. The full secret is never written to a report. */
 function findSecrets(method, text, where) {
-  const found = new Map();
+  const { excerpt } = require('./proof'), found = new Map(); // here, because proof.js needs hide()
   for (const [severity, name, re] of SECRETS)
-    for (const m of text.matchAll(re)) if (!/EXAMPLE/.test(m[0])) // the well-known sample keys from Amazon's instructions
-      found.set(name + m[0], issue(method, severity, `Secret in the code: ${name}`, `${mask(m[0])} in ${where}`, 'Remove it, keep it on the server, and replace the key because it may already be known.'));
+    for (const m of text.matchAll(re)) if (!/EXAMPLE/.test(m[0]) && !found.has(name + m[0])) { // the well-known sample keys from Amazon's instructions
+      const before = text.lastIndexOf('\n', m.index), line = text.slice(0, m.index).split('\n').length;
+      found.set(name + m[0], issue(method, severity, `Secret in the code: ${name}`, `${mask(m[0])} in ${where}`, 'Remove it, keep it on the server, and replace the key because it may already be known.', { code: excerpt(where, text, line, { column: m.index - before - 1 }) }));
+    }
   return [...found.values()];
 }
-module.exports = { findSecrets };
+module.exports = { findSecrets, hide };
