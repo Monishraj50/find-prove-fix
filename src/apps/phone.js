@@ -58,8 +58,17 @@ async function runOnPhone(app, phone, t) {
   const quick = Number(process.env.QA_PHONE_PACE) || 1; // only the tests of this program make the waits shorter
   let android, doing = 'starting', pace = quick, shots = 0, typedSecret = false, leaked = false, frozen = null, life = 0, loggedIn = false;
   const settle = (ms = 700) => wait(ms * pace), key = (k) => sh(`input keyevent ${k}`);
-  /** Escape closes the keyboard. Without an open keyboard, many Android versions take it as "back" and leave the screen. */
-  const hideKeyboard = () => sh("dumpsys input_method | grep -q 'mInputShown=true' && input keyevent 111 && echo hidden");
+  /** Closes the keyboard, if it is open. "Back" does this on every Android, but only while the keyboard itself says that it can be seen. Otherwise it would leave the screen. Escape does nothing on Android 11. */
+  const hideKeyboard = async () => {
+    for (let i = 0; i < 4; i++) {
+      const said = await sh("dumpsys input_method | grep -oE 'mInputShown=true|m(Window|DecorView)Visible=[a-z]+'");
+      if (!/mInputShown/.test(said)) return false;
+      if (/Visible=true/.test(said)) { await key(4); return true; }
+      if (!/Visible=/.test(said)) { await key(111); return true; } // a keyboard that says nothing about itself
+      await settle(400); // it is only just opening
+    }
+    return false;
+  };
 
   if (app.bundle) return held('An App Bundle cannot be installed directly. Test an APK that was made from it');
   if (/^package:/m.test(await sh(`pm path ${quote(app.pkg)}`))) {
@@ -419,7 +428,7 @@ async function runOnPhone(app, phone, t) {
       const blank = !ui.some((n) => n.pkg === app.pkg && (n.tap || n.field || n.text || n.desc));
       if (blank && empty++ < 4) { await settle(2000); continue; } // still loading?
       empty = 0;
-      if (ui.some((n) => n.field && n.focused) && /hidden/.test(await hideKeyboard())) { await settle(); ui = (await look()) || ui; } // a keyboard lies over the lower buttons
+      if (ui.some((n) => n.field && n.focused) && (await hideKeyboard())) { await settle(); ui = (await look()) || ui; } // a keyboard lies over the lower buttons
       const name = await activity(), sign = signature(name, ui.filter((n) => n.pkg === app.pkg));
       const other = known.get(sign), lists = ui.filter((n) => n.scrolls).map((n) => `${n.type}#${n.id}`);
       let s = (stay && (other === stay || (!other && name === stay.name && lists.some((x) => stay.lists.includes(x)))) ? stay : null) || other || scrolled.get(sign); // a swipe can also open something by mistake

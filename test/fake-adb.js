@@ -118,8 +118,12 @@ function shell(cmd) {
   if ((m = c.match(/^input swipe \d+ (\d+) \d+ (\d+)/))) { s.scroll = Math.max(0, Math.min(2, (s.scroll || 0) + (Number(m[1]) > Number(m[2]) ? 1 : -1))); return undefined; }
   if ((m = c.match(/^input text (.*)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '') + m[1].replace(/%s/g, ' '); return undefined; }
   if ((m = c.match(/^input keyevent 123((?: 67)+)$/))) { if (s.focus) s.fields[s.focus] = (s.fields[s.focus] || '').slice(0, -m[1].length / 3); return undefined; }
-  if (/^dumpsys input_method/.test(c)) { if (s.keyboard && /&& input keyevent 111( |$)/.test(c)) { s.keyboard = false; if (/echo hidden/.test(c)) line('hidden'); } return undefined; }
+  if (/^dumpsys input_method/.test(c)) { // the keyboard first says that it is wanted, and a moment later that it can be seen
+    if (s.keyboard && mode !== 'mute-keyboard') { const seen = !old || (s.asked = !s.asked) === false; for (const w of old ? ['mWindowVisible'] : ['mDecorViewVisible', 'mWindowVisible']) line(`${w}=${seen}`); }
+    return s.keyboard ? line('mInputShown=true') : line('mWindowVisible=false');
+  }
   if (/^dumpsys window/.test(c)) return line(`  mCurrentFocus=Window{9f57597 u0 ${s.window ? 'Application Not Responding: com.android.systemui' : `${PKG}/${PKG}.Main`}}`);
+  if (c === 'input keyevent 111' && !old && mode !== 'mute-keyboard') return undefined; // Escape: "back" on Android 8, and nothing at all on Android 11
   if (/^input keyevent (4|111|KEYCODE_BACK)$/.test(c)) { if (s.keyboard) s.keyboard = false; else if (s.ask) s.ask = false; else if (s.app) { s.stack.pop(); if (!s.stack.length) { s.app = null; s.running = false; } } return undefined; }
   if (/KEYCODE_HOME/.test(c)) { s.app = null; return undefined; }
   if (/^cmd power set-mode/.test(c)) { s.saver = w[3] === '1' && s.battery === 'unplug'; return undefined; }

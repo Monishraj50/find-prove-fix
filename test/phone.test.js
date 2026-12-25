@@ -91,6 +91,13 @@ test('when a tap on a field gets lost, the letters do not land in the field befo
   const never = await phone('clean', { mode: 'lost-taps', flows, only: ['clicking', 'journeys'], again: false });
   assert.match(never.flows[0].error, /^"Password" could not be selected\. Another field keeps the cursor$/); assert.ok(!JSON.stringify(never.phone.fields).includes('abc'), 'nothing was typed elsewhere');
 });
+test('the keyboard is closed after typing, so that the next step reaches the button below it', async () => {
+  // "Back" closes it on every Android, Escape does not on Android 11. A keyboard that says nothing about itself gets Escape, because "back" could leave the screen.
+  for (const mode of ['', 'old', 'mute-keyboard']) {
+    const r = await phone('clean', { mode, only: ['journeys'], flows: 'test: Like it\nfill Email with bo@example.com\nclick Like\nexpect text Coupon' });
+    assert.deepEqual([r.flows[0].passed, r.phone.liked], [true, true], `${mode || 'an ordinary phone'}: ${r.flows[0].error || 'the tap did not reach the button'}`);
+  }
+});
 test('an app with a login: the steps run first, then everything behind it is tested', async () => {
   const login = 'fill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com', only = ['clicking', 'journeys'], r = await phone('clean', { mode: 'login', login, flows: 'test: Shop\nclick Products\nexpect text Hat', only });
   assert.equal(onPhone(r), ''); assert.deepEqual([r.login.passed, r.flows[0].passed], [true, true], r.login.error || r.flows[0].error);
