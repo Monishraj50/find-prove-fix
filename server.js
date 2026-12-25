@@ -28,7 +28,7 @@ const app = express();
 app.disable('x-powered-by');
 
 // ---- Only pages of this dashboard may use it. Other websites that are open in the same browser may not. ----
-const HERE = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
+const HERE = new Set(); // its own addresses, known as soon as it has a port
 app.use((req, res, next) => {
   const from = req.headers.origin;
   if (!HERE.has(req.headers.host) || (from && !HERE.has(from.replace(/^http:\/\//, ''))) || /cross-site|same-site/.test(req.headers['sec-fetch-site'] || '') && !(req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate')) return refuse(res, 403, 'The dashboard only answers to this computer');
@@ -184,5 +184,16 @@ app.delete('/api/reports/:report', (req, res) => { fs.rmSync(req.dir, { recursiv
 app.use((req, res) => (req.accepts(['json', 'html']) === 'html' ? res.status(404).send(LOST) : refuse(res, 404, 'Not found')));
 app.use((e, req, res, _) => refuse(res, e.status || 500, e.status ? 'The request is not understood' : firstLine(e)));
 
-app.listen(PORT, '127.0.0.1', () => console.log(`QA Tester is ready: open http://localhost:${PORT} in your browser. Press Ctrl+C to end it.`))
-  .on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already used by another program. Use another one, for example: PORT=${PORT + 1} npm start` : e.message); process.exit(1); });
+/** Takes the next free port when another program has this one. When that is QA Tester itself, there is nothing to start. */
+function listen(port, left = 20) {
+  app.listen(port, '127.0.0.1', () => {
+    for (const name of ['localhost', '127.0.0.1', '[::1]']) HERE.add(`${name}:${port}`);
+    console.log(`QA Tester is ready: open http://localhost:${port} in your browser. Press Ctrl+C to end it.`);
+  }).on('error', async (e) => {
+    if (e.code !== 'EADDRINUSE' || !left) { console.error(e.message); process.exit(1); }
+    const same = await fetch(`http://127.0.0.1:${port}/api/methods`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((x) => !!(x.groups && x.personas), () => false);
+    if (same) { console.log(`QA Tester is already running: open http://localhost:${port} in your browser.`); process.exit(0); }
+    listen(port + 1, left - 1);
+  });
+}
+listen(PORT);

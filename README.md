@@ -12,7 +12,7 @@ You need [Node.js](https://nodejs.org) 22 or newer.
 ```bash
 npm install
 npx playwright install      # once: Chrome, Firefox and the engine of Safari
-npm start                   # then open http://localhost:3000
+npm start                   # then open the address it shows, for example http://localhost:3000
 ```
 
 To see a report right away, press "Test the sample shop" on the start page. This is a small shop with planted mistakes that runs

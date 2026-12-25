@@ -142,3 +142,17 @@ test('dashboard and command line: "This is fine", and taking it back', () => das
   const back = await get(`/api/reports/${id}/fine/${marked.json.accepted[0].id}`, { method: 'DELETE' });
   assert.deepEqual([back.json.fine, back.json.score, back.json.problems.length], [[], before.score, before.problems.length]);
 }));
+test('dashboard: takes the next port when one is in use, and does not start twice', async () => {
+  const port = 3500 + Math.floor(Math.random() * 90), dir = tmp(), other = require('net').createServer((s) => s.destroy()), running = [];
+  await new Promise((done) => other.listen(port, '127.0.0.1', done));
+  const start = () => { const p = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: port, QA_REPORTS: dir } }), r = { p, text: '', end: new Promise((done) => p.on('close', done)) }; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { r.text += d; }); running.push(r); return r; };
+  try {
+    const one = start();
+    for (let i = 0; i < 100 && !/ready/.test(one.text); i++) await wait(100);
+    const [address] = one.text.match(/http:\/\/localhost:\d+/) || [];
+    assert.ok(address && !address.endsWith(`:${port}`), one.text);
+    assert.equal((await fetch(address)).status, 200);
+    const two = start();
+    assert.equal(await two.end, 0); assert.match(two.text, new RegExp(`already running: open ${address} in`));
+  } finally { for (const r of running) { r.p.kill('SIGTERM'); await r.end; } other.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
