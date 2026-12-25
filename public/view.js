@@ -86,8 +86,8 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
     const shot = ([name, f], alt, cls = '', more = '') => `<a class="pic${cls && ` ${cls}`}" href="${file(f)}"><img src="${file(f)}" alt="${esc(alt)}, ${esc(name)}" loading="lazy"${more}></a>`;
 
     // ---- the board: one mark for each test, in the same groups as on the start page ----
-    // A problem in several places is one problem here too, as under "What to fix".
-    const grouped = (list = []) => [...list.reduce((all, i) => { const k = `${i.method}|${i.severity}|${i.title}`; return all.set(k, { ...i, pages: [...(all.get(k)?.pages || []), i.page] }); }, new Map()).values()], added = grouped(c?.added), fixed = grouped(c?.fixed);
+    // A problem in several places is one problem here too, and the worst come first, as under "What to fix".
+    const grouped = (list = []) => [...list.reduce((all, i) => { const k = `${i.method}|${i.severity}|${i.title}`; return all.set(k, { ...i, pages: [...(all.get(k)?.pages || []), i.page] }); }, new Map()).values()].sort((a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity)), added = grouped(c?.added), fixed = grouped(c?.fixed);
     const other = newLooks(r), since = c && `${added.length} new, ${fixed.length} fixed${other ? `, ${other} with a new look` : ''}`;
     const state = (m) => (!m.ran ? (m.blocked ? 'held' : 'off') : m.id === 'regression' ? (added.length ? 'major' : other ? 'minor' : 'ok') : worst(r, m.id));
     const groups = Object.entries(r.groups).map(([g, name]) => ({ g, name, list: r.methods.filter((m) => m.group === g) })).filter((x) => x.list.length);
