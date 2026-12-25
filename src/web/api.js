@@ -35,7 +35,7 @@ function parseApiList(text, env = {}) {
     if (!m) throw new Error(`API line ${i + 1} is not understood: "${line}". Example: GET /api/products -> 200 has price`);
     if (m[3]) refuseGap(m[3], `API line ${i + 1}`);
     if (m[3]) try { JSON.parse(m[3]); } catch { throw new Error(`API line ${i + 1}: the data between { } is not valid JSON`); }
-    calls.push({ method: m[1].toUpperCase(), target: m[2], body: m[3] && fill(m[3], i + 1), status: Number(m[4]), has: m[5], headers: { ...headers }, line });
+    calls.push({ method: m[1].toUpperCase(), target: fill(m[2], i + 1), body: m[3] && fill(m[3], i + 1), status: Number(m[4]), has: m[5], headers: { ...headers }, line });
   });
   return Object.assign(calls, { headers }); // a list may also have only headers, such as a key for the calls of the description
 }

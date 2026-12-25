@@ -60,7 +60,9 @@ automatic build: `--fine fine.json`. `--new-look` approves all new pictures of a
 
 **What is new, what is fixed.** A run is compared with the newest earlier one that had the same tests. So a quick test in
 between does not hide what changed since the last full test. "Test again" on a report fills in everything as it was. Only
-passwords and keys must be written again after the page was closed, because they are never saved.
+what you wrote for `fill Password with` and in `header` lines must be written again after the page was closed, because a report
+never contains it. Addresses are shown in the report, so write a key in an address
+as `$NAME`, see "API tests" below.
 
 ## Without the dashboard
 
@@ -110,7 +112,8 @@ For a website, write the logins of two customers and an admin under `login: Anna
 tool also tries whether one customer can open the data of another, or the pages of the admin. It only reads. See `demo-site/login.txt`.
 
 **API tests** are one line per request: `GET /api/products -> 200 has price`. A line `header Authorization: Bearer $TOKEN`
-applies to all lines after it. An OpenAPI description is found by itself or given with `--openapi`.
+applies to all lines after it. `$TOKEN` is taken from an environment variable, also in an address or in data. An OpenAPI
+description is found by itself or given with `--openapi`.
 
 ## On an Android phone
 

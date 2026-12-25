@@ -59,6 +59,12 @@ test('a key in the own API tests is also used for the description', async () => 
   assert.ok(!JSON.stringify(r).includes('Bearer 7'), 'the key must not be in the report');
   has(await check({ ...routes, '/orders/1': json({ id: 1, total: 20 }) }, run), /gives data without a login GET \/orders\/\{id\}/);
 });
+test('a key in an address or in data stays out of the report too', async () => {
+  const seen = [], r = await check({ '/': json({}), '/data': (q) => { seen.push(q.url); return json({ ok: true }, 500); }, '/openapi.json': json({ openapi: '3.0.0', paths: {} }), ...missing }, { only: ['api'], again: false, api: 'GET /data?key=$KEY -> 200', env: { KEY: 'k-1234' } });
+  assert.deepEqual(seen, ['/data?key=k-1234']);
+  has(r, /Your API test failed GET \/data\?key=\$KEY -> 200: the answer was HTTP 500/);
+  assert.ok(!JSON.stringify({ ...r, hits: null }).includes('k-1234')); // hits: what the small server of this test has seen
+});
 test('files and broken start pages are still refused with a reason', async () => {
   const [picture, broken] = await Promise.all([check({ '/': { type: 'image/png', body: 'x' } }), check({ '/': { status: 404, body: '<h1>Not here</h1>' } })]);
   for (const r of [picture, broken]) assert.deepEqual([r.opened, r.grade], [false, 'F']);
