@@ -61,6 +61,12 @@ test('a problem in several places is one problem, also among the changes since t
   assert.match(changes(app(['shop.apk', 'Main'])), /New: 1 .*No name Start .*Nothing fixed/); assert.match(changes(app(['shop.apk'])), /New: 1 .*No name (?!Start|Shop)/); assert.match(changes(app(['Main', 'Menu'])), /New: 1 .*No name 2 screens/);
   assert.match(part(render(app([])), '<details class="problem"', '</summary>'), /No name Start/, 'the file is not counted as a screen');
 });
+test('the address of an explanation is a link, and nothing else in the text can become one', () => {
+  const how = (fix) => { const page = { url: 'http://a.example/', title: 'Page', issues: [{ method: 'links', severity: 'major', title: 'One', detail: '', fix }], screenshots: {}, metrics: {} }; return renderHtml({ ...full(), pages: [page], ...summarize([page], METHODS.web.map((m) => ({ ...m, ran: true }))) }).match(/How to fix it<\/b><p class="wrap">(.*?)<\/p>/)[1]; };
+  assert.equal(how('Add a label. See https://help.example/label'), 'Add a label. <a href="https://help.example/label" target="_blank" rel="noopener noreferrer">More about this</a>');
+  assert.equal(how('See https://a.example/"onclick="x()'), '<a href="https://a.example/&#34;onclick=&#34;x()" target="_blank" rel="noopener noreferrer">More about this</a>');
+  for (const text of ['See javascript:alert(1)', 'See https://a.example/ and more', 'Look at https://a.example/']) assert.equal(how(text), text);
+});
 test('a long list starts with what matters, and a short one is open', () => {
   const problem = (severity, i) => ({ method: 'links', severity, title: `Problem ${severity} ${i}`, detail: 'x', fix: 'y' }), many = (n, severity) => Array.from({ length: n }, (_, i) => problem(severity, i));
   const open = (...issues) => { const page = { url: 'http://a.example/', title: 'Page', issues: issues.flat(), screenshots: {}, metrics: {} }; return [...renderHtml({ ...full(), pages: [page], ...summarize([page], METHODS.web.map((m) => ({ ...m, ran: true }))) }).matchAll(/<details class="level" data-level="(\w+)"( open)?>/g)].map(([, level, is]) => level + (is || '')).join(', '); };
