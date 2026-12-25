@@ -147,7 +147,7 @@ async function privacy(browser, site, pages, options) {
   const asked = new Map(); // host -> its first address
   page.on('request', (r) => { try { const u = new URL(r.url()); if (/^https?:/.test(u.protocol) && !site.has(r.url())) { hosts.add(u.hostname); if (!asked.has(u.hostname)) asked.set(u.hostname, r.url()); } } catch { /* data: and blob: */ } });
   /** The requests to services that watch visitors, and their cookies. */
-  const seen = (names) => [['Requests', TRACKERS.flatMap(([n, re]) => [...hosts].filter((h) => re.test(h)).map((h) => `${n}: ${asked.get(h)?.split('?')[0]}`)).join('\n')], ['Cookies', names.join('\n')]], fresh = ['Open the page in a private window, without pressing anything'];
+  const seen = (names) => [['Requests', TRACKERS.flatMap(([n, re]) => [...hosts].filter((h) => re.test(h)).map((h) => `${n}: ${asked.get(h)?.split('?')[0]}`)).join('\n')], ['Cookies', names.join('\n')]], look = 'Look at the Network tab and at the cookies in the developer tools (F12)';
   const trackers = () => TRACKERS.filter(([, re]) => [...hosts].some((h) => re.test(h))).map(([n]) => n);
   const cookies = async () => (await ctx.cookies()).filter((c) => COOKIES.test(c.name)).map((c) => c.name);
   try {
@@ -155,7 +155,7 @@ async function privacy(browser, site, pages, options) {
     await page.waitForTimeout(2000);
     const asks = await page.evaluate(() => /cookie|consent|einwillig|privacy settings/i.test([...document.querySelectorAll('[class*=cookie i],[id*=cookie i],[class*=consent i],[id*=consent i],[id*=onetrust i],[id*=didomi i],[id*=usercentrics i],[role=dialog],dialog[open]')].map((e) => e.innerText || e.shadowRoot?.textContent || '').join(' ')));
     const first = trackers(), stored = await cookies(), outside = hosts.size;
-    if (first.length || stored.length) add('major', 'Tracking starts before the visitor agrees', [first.length && `Services: ${some(first, 5)}`, stored.length && `Cookies: ${some(stored, 5)}`, !asks && 'The site does not ask for consent'].filter(Boolean).join('. '), 'Load these only after the visitor agreed. In the EU, the UK and many other countries this is a legal duty. Ask a legal expert about yours.', { did: [...fresh, 'Look at the Network tab and at the cookies in the developer tools (F12)'], see: 'These requests and cookies are already there', log: seen(stored) });
+    if (first.length || stored.length) add('major', 'Tracking starts before the visitor agrees', [first.length && `Services: ${some(first, 5)}`, stored.length && `Cookies: ${some(stored, 5)}`, !asks && 'The site does not ask for consent'].filter(Boolean).join('. '), 'Load these only after the visitor agreed. In the EU, the UK and many other countries this is a legal duty. Ask a legal expert about yours.', { fresh: true, did: [`Press nothing. ${look}`], see: 'These requests and cookies are already there', log: seen(stored) });
     if (asks) {
       hosts = new Set();
       // It chooses "Reject" if there is one. A "No thanks" to a newsletter is not an answer about cookies.
@@ -168,8 +168,8 @@ async function privacy(browser, site, pages, options) {
       }
       await page.waitForTimeout(1500);
       const now = trackers(), kept = await cookies(), what = [now.length && `Services: ${some(now, 5)}`, kept.length && `Cookies: ${some(kept, 5)}`].filter(Boolean).join('. ');
-      if (what && no) add(kept.length ? 'major' : 'minor', 'Tracking goes on after the visitor said no', `After "${no}". ${what}`, kept.length ? 'These must not load after a "no". Check the settings of the cookie banner.' : 'Some services can run without cookies. Check that this is switched on, or do not load them after a "no".', { did: [`Press "${no}" in the question about cookies`, 'Load the page again', 'Look at the Network tab and at the cookies in the developer tools (F12)'], see: 'These requests and cookies are there although you said no', log: seen(kept) });
-      if (what && yes) add('minor', 'Cookie banner has no button to say no', `The first choice is "${yes}". After it: ${what}`, 'Put "Reject" next to "Accept". Authorities in several EU countries demand it.', { guest: true, at: [{ text: yes }], did: fresh, see: `There is "${yes}", but no button to refuse`, log: seen(kept) });
+      if (what && no) add(kept.length ? 'major' : 'minor', 'Tracking goes on after the visitor said no', `After "${no}". ${what}`, kept.length ? 'These must not load after a "no". Check the settings of the cookie banner.' : 'Some services can run without cookies. Check that this is switched on, or do not load them after a "no".', { fresh: true, did: [`Press "${no}" in the question about cookies`, 'Load the page again', look], see: 'These requests and cookies are there although you said no', log: seen(kept) });
+      if (what && yes) add('minor', 'Cookie banner has no button to say no', `The first choice is "${yes}". After it: ${what}`, 'Put "Reject" next to "Accept". Authorities in several EU countries demand it.', { fresh: true, at: [{ text: yes }], did: ['Look at the question about cookies'], see: `There is "${yes}", but no button to refuse`, log: seen(kept) });
     }
     const personal = pages.some((p) => p.dom?.forms.some((f) => f.fields.some((x) => x.type === 'email' || x.type === 'tel' || x.type === 'password')));
     if (!pages.some((p) => p.dom?.policyLink)) add(first.length || stored.length || personal ? 'major' : 'info', 'No link to a privacy policy', personal ? 'The site has forms that ask for personal data' : '', 'Add a privacy policy and link to it on every page.', { at: ['footer'], see: 'No link leads to a privacy policy' });

@@ -72,6 +72,18 @@
   const called = (device) => device.replace(/^.*, (Android [\w.]+) \(emulator\)$/, 'virtual phone, $1');
   const counts = (totals, none = 'No problems') => SEV.filter((s) => totals[s]).map((s) => `<li>${mark(s)}<b>${totals[s]}</b> ${s === 'info' ? (totals[s] === 1 ? 'note' : 'notes') : s}</li>`).join('') || `<li>${mark('ok')}${none}</li>`;
 
+  /** The part of a picture in which the marked places are seen well: [left, top, width, height]. Without a mark it is the whole screen. small: for a button, where all have the same form. */
+  function part({ size: [W, H], marks, edge }, small) {
+    const tall = W < 500 && !small, ratio = tall ? 0.9 : 1.6, [left, top, right, bottom] = marks.length ? [Math.min(...marks.map((m) => m[0])), Math.min(...marks.map((m) => m[1])), Math.max(...marks.map((m) => m[0] + m[2])), Math.max(...marks.map((m) => m[1] + m[3]))] : [0, 0, W, tall ? H : 0];
+    const wide = W < 500 || edge, h = Math.min(H, Math.max((wide ? W : Math.min(W, Math.max(560, (right - left) * 1.5))) / ratio, small ? 0 : bottom - top + 56)), w = wide ? W : Math.min(W, h * ratio), within = (v, max) => Math.max(0, Math.min(v, max));
+    return [within((left + right - w) / 2, W - w), within((top + bottom - h) / 2, H - h), w, h].map(Math.round);
+  }
+  /** The picture, or a part of it, with a ring around each place. The rings lie on top, so the picture itself stays as it was. A small one has no words. */
+  function marked(src, { size: [W, H], marks, edge }, [x, y, w, h], alt = '', { small, now } = {}) {
+    const pc = (n, of) => `${+((100 * n) / of).toFixed(2)}%`, at = (a, b, c, d) => `left:${pc(a - x, w)};top:${pc(b - y, h)};width:${pc(c, w)};height:${pc(d, h)}`;
+    return `<span class="cut" style="aspect-ratio:${w}/${h}"><img src="${src}" alt="${esc(alt)}"${now ? '' : ' loading="lazy"'} style="${at(0, 0, W, H)}">${edge ? `<em style="left:${pc(edge - x, w)}">${small ? '' : 'Edge of the screen'}</em>` : ''}${marks.map((m) => `<i style="${at(...m)}"></i>`).join('')}</span>`;
+  }
+
   /** Values over a few steps. Drawn at the real width, so that the texts stay readable on a phone. */
   function chart({ points, unit = '', limit, top }, width = 560) {
     const h = 250, left = 52, right = 70, high = 14, low = h - 44, max = top || nice(Math.max(...points.map((p) => p.y), limit ? limit.y * 1.05 : 0) || 1);
@@ -96,7 +108,7 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
   /** base: where the pictures are. actions: extra buttons. live: somebody can decide what is fine (dashboard and prototype). */
   function render(report, { base = '', actions = '', live = false } = {}) {
     // The first test of a target has nothing to be compared with. Reports of older versions do not know what was seen only once.
-    const r = { unsure: [], accepted: [], ...report, methods: report.methods.map((m) => (m.id === 'regression' && !report.comparison ? { ...m, ran: false } : m)) };
+    const r = { unsure: [], accepted: [], proofs: [], ...report, methods: report.methods.map((m) => (m.id === 'regression' && !report.comparison ? { ...m, ran: false } : m)) };
     const web = r.kind === 'web', file = (f) => esc(/^(data|blob):/.test(f) ? f : base + f), method = new Map(r.methods.map((m) => [m.id, m])), place = new Map(r.pages.map((p, i) => [p.url, i + 1])), ran = r.methods.filter((m) => m.ran), c = r.comparison;
     const origin = (() => { try { return new URL(r.finalUrl || r.target).origin; } catch { return ''; } })(), short = (u) => (origin && u.startsWith(origin) ? u.slice(origin.length) || '/' : u);
     const title = (u) => { const p = r.pages[place.get(u) - 1], t = !web && p?.title; return !t ? (short(u) === '/' ? 'Start page' : short(u)) : r.pages.some((x) => x !== p && x.title === t) ? `${t}, ${u}` : t; }; // people know a screen by its title, not by its name in the code
@@ -128,13 +140,40 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
     for (const m of missing) { const why = m.note.replace(/^Not (complete|finished)\. /, ''); whys.set(why, [...(whys.get(why) || []), m]); }
     const gap = missing.length ? `<section class="gap" id="gap" tabindex="-1"><h2>${mark('held')}${none ? 'Why there is no result' : left ? `${many(left, 'test')} could not run${half ? `, and ${half} ${half === 1 ? 'is' : 'are'} not complete` : ''}` : `${many(half, 'test')} ${half === 1 ? 'is' : 'are'} not complete`}</h2><ul>${[...whys].map(([why, list]) => `<li><b class="wrap">${esc(why)}</b>${[['', list.filter((m) => !m.ran)], ['Not complete: ', list.filter((m) => m.ran)]].filter(([, l]) => l.length).map(([word, l]) => `<span>${word}${esc(names(l.map((m) => m.name)))}</span>`).join('')}</li>`).join('')}</ul>${left && r.score !== null ? `<p>The points only count the ${many(ran.length, 'test')} that did run.</p>` : ''}</section>` : '';
 
+    // ---- the proof of a problem: the picture with the marked place or the lines of code, the way there, and what else a developer needs ----
+    /** The first places of a problem with their proofs. Those with a picture come first. */
+    const proven = (p) => p.where.filter((w) => r.proofs[w.proof]).map((w) => ({ w, marks: [], code: [], log: [], steps: [], ...r.proofs[w.proof] })).sort((a, b) => !a.picture - !b.picture);
+    const where = (w, page = w.page) => [title(page), w.device ? called(w.device) : web && !r.onlyApi && 'Computer'].filter(Boolean).join(', ');
+    const lines = ({ name, lines: list }) => `<figure class="code"><figcaption class="wrap">${esc(name)}</figcaption><pre${list.some(([n]) => n) ? ' class="numbered"' : ''}>${list.map(([n, text, wrong]) => `<span${wrong ? ' class="wrong"' : ''}${n ? ` data-n="${n}"` : ''}>${esc(text) || ' '}</span>`).join('')}</pre></figure>`;
+    const notes = (log) => (log.length ? `<dl class="notes">${log.map(([name, text]) => `<div><dt>${esc(name)}</dt><dd class="wrap">${esc(text)}</dd></div>`).join('')}</dl>` : '');
+    const only = (n) => ` data-place="${n}"${n ? ' hidden' : ''}`; // the buttons under the picture change which place is shown
+    function proof(p) {
+      const list = proven(p), shots = list.filter((x) => x.picture), tall = shots[0]?.size[0] < 500;
+      const places = shots.length ? shots : list.slice(0, 1), several = places.length > 1, name = (x) => esc(where(x.w, x.url)), one = new Set(p.where.map((w) => w.detail)).size === 1;
+      const seen = shots.length ? `${shots.map((x, n) => `<figure${only(n)}><a class="pic" href="${file(x.picture)}" data-whole="${esc(JSON.stringify({ size: x.size, marks: x.marks, edge: x.edge }))}">${marked(file(x.picture), x, part(x), `${p.title}: ${where(x.w, x.url)}`)}${icon('large', 'more')}</a><figcaption class="wrap">${[!several && name(x), !one && esc(x.w.detail)].filter(Boolean).join('. ')}</figcaption></figure>`).join('')}${several ? `<div class="spots" role="group" aria-label="Places">${shots.map((x, n) => `<button type="button" data-show="${n}" aria-pressed="${!n}">${marked(file(x.picture), x, part(x, true), '', { small: true })}<span>${name(x)}</span></button>`).join('')}</div>` : ''}` : list.flatMap((x) => x.code.map((c) => ({ ...c, page: x.w.page }))).filter((c, i, all) => all.findIndex((o) => JSON.stringify(o.lines) === JSON.stringify(c.lines)) === i).map((c, i, all) => lines({ ...c, name: all.some((o) => o !== c && o.name === c.name && o.page !== c.page) ? `${title(c.page)}: ${c.name}` : c.name })).join(''); // the same answer of three pages is shown once
+      const way = places.map((x, n) => (x.steps.length || x.see ? `<div class="way"${only(n)}><b>${icon('steps')}How to see it</b>${x.steps.length ? `<ol>${x.steps.map((s) => `<li class="wrap">${esc(s)}</li>`).join('')}</ol>` : ''}${x.see ? `<p class="wrap">${mark(p.severity)}<span>${esc(x.see)}</span></p>` : ''}</div>` : '')).join('');
+      const tech = places.map((x, n) => { const inside = `${shots.length ? x.code.map(lines).join('') : ''}${notes(shots.length ? x.log : list.flatMap((o) => o.log).filter((l, i, all) => all.findIndex((o) => `${o}` === `${l}`) === i))}`; return inside && `<details class="tech"${only(n)}><summary class="button">${icon('terminal')}Technical details${icon('down', 'turn')}</summary><div>${inside}</div></details>`; }).join('');
+      return { seen, way, tech, tall, pictured: shots.length };
+    }
+    /** All about a problem as text, for a ticket or a chat. */
+    function brief(p) {
+      const list = proven(p), m = method.get(p.method), fence = '```', others = p.where.length - list.length, block = (text) => `${fence}\n${text}\n${fence}`;
+      const of = (x) => [
+        list.length > 1 && `### ${x.w.page}${x.w.device ? `, ${called(x.w.device)}` : ''}`, list.length > 1 && x.w.detail,
+        x.steps.length && `How to see it:\n${x.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`, x.see && `What happens: ${x.see}`,
+        ...x.code.map((c) => `${c.name}:\n${block(c.lines.map(([n, text, wrong]) => `${wrong ? '>' : ' '} ${n ? `${n}  ` : ''}${text}`).join('\n'))}`), ...x.log.map(([name, text]) => `${name}:\n${block(text)}`),
+        x.picture && !/^blob:/.test(x.picture) && `Picture: ${x.picture}, in the folder of the report`,
+      ].filter(Boolean).join('\n\n');
+      return [`## ${p.title}`, `${NAME[p.severity].replace('Notes', 'Note')}, found by the test "${m?.name}" on ${r.target}, ${day(r.startedAt)}`, list.length > 1 ? '' : [whole(p) ? '' : `Where: ${p.where[0].page}${p.where[0].device ? `, ${called(p.where[0].device)}` : ''}`, p.where[0].detail].filter(Boolean).join('\n\n'), p.fix && `How to fix it: ${p.fix}`, ...list.map(of), others > 0 && list.length && `And in ${many(others, 'more place')}:\n${p.where.filter((w) => !r.proofs[w.proof]).slice(0, 30).map((w) => `- ${w.page}${w.device ? `, ${called(w.device)}` : ''}: ${w.detail}`).join('\n')}`].filter(Boolean).join('\n\n');
+    }
+
     // ---- problems ----
     const row = (p) => {
-      const same = new Set(p.where.map((w) => w.detail)).size === 1, m = method.get(p.method), spots = p.where.filter((w, i, all) => all.findIndex((x) => x.page === w.page && x.detail === w.detail && x.device === w.device) === i);
-      const line = (w) => `<li class="wrap">${whole(p) ? '' : spot(w)}${same ? '' : esc(w.detail)}</li>`, list = whole(p) && same ? [] : spots, first = same ? 14 : 4, places = `places${same ? ' short' : ''}`; // places without a text of their own fit in one line
+      const same = new Set(p.where.map((w) => w.detail)).size === 1, m = method.get(p.method), { seen, way, tech, tall, pictured } = proof(p), spots = p.where.filter((w, i, all) => all.findIndex((x) => x.page === w.page && x.detail === w.detail && x.device === w.device) === i);
+      const line = (w) => `<li class="wrap">${whole(p) ? '' : spot(w)}${same ? '' : esc(w.detail)}</li>`, list = (whole(p) && same) || pictured >= spots.length ? [] : spots, first = same ? 14 : 4, places = `places${same ? ' short' : ''}`; // places without a text of their own fit in one line
       const at = whole(p) ? (web && !r.onlyApi ? 'Whole site' : '') : spread(p.where.map((w) => w.page));
       return `<details class="problem" data-s="${p.severity}" data-m="${p.method}" data-g="${m?.group}" data-k="${esc(`${p.method}|${p.title}`)}"><summary>${mark(p.severity)}<h4>${esc(p.title)}${p.rare ? ' <span class="tag">Not every time</span>' : ''}</h4><span class="at">${esc(at)}</span><span class="test">${icon(m?.group)}${esc(m?.name)}</span>${icon('down', 'turn')}</summary>
-<div class="inside"><div class="what">${same && p.where[0].detail ? `<p class="wrap">${esc(p.where[0].detail)}</p>` : ''}${list.length ? `<ul class="${places}">${list.slice(0, first).map(line).join('')}</ul>${list.length > first ? `<details class="small"><summary>${many(list.length - first, 'more place')}</summary><ul class="${places}">${list.slice(first).map(line).join('')}</ul></details>` : ''}` : ''}${p.rare ? `<p class="small soft">${icon('once')}It did not happen again in the second look, but the phone recorded it, so it counts.</p>` : p.twice ? `<p class="small soft second">${icon('twice')}Looked at a second time: it was there again.</p>` : ''}</div>${p.fix ? `<div class="how"><b>${icon('wrench')}How to fix it</b><p class="wrap">${advice(p.fix)}</p></div>` : ''}${live && r.opened !== false && !p.where.every((w) => w.fine) ? `<div class="decide"><button type="button" data-fine${whole(p) ? ' data-whole' : ''} data-places="${esc(whole(p) ? '' : p.pages > 1 ? `these ${p.pages} ${unit}s` : `this ${unit}`)}">${icon('fine')}This is fine</button></div>` : ''}</div></details>`;
+<div class="inside${tall ? ' slim' : ''}">${seen && `<div class="seen">${seen}</div>`}<div class="told"><div class="what">${same && p.where[0].detail ? `<p class="wrap">${esc(p.where[0].detail)}</p>` : ''}${list.length ? `<ul class="${places}">${list.slice(0, first).map(line).join('')}</ul>${list.length > first ? `<details class="small"><summary>${many(list.length - first, 'more place')}</summary><ul class="${places}">${list.slice(first).map(line).join('')}</ul></details>` : ''}` : ''}${p.rare ? `<p class="small soft">${icon('once')}It did not happen again in the second look, but the phone recorded it, so it counts.</p>` : p.twice ? `<p class="small soft second">${icon('twice')}Looked at a second time: it was there again.</p>` : ''}</div>${p.fix ? `<div class="how"><b>${icon('wrench')}How to fix it</b><p class="wrap">${advice(p.fix)}</p></div>` : ''}${way}</div><div class="decide">${tech}<button type="button" data-copy="${esc(brief(p))}">${icon('copy')}<span>Copy for the developer</span></button>${live && r.opened !== false && !p.where.every((w) => w.fine) ? `<button type="button" data-fine${whole(p) ? ' data-whole' : ''} data-places="${esc(whole(p) ? '' : p.pages > 1 ? `these ${p.pages} ${unit}s` : `this ${unit}`)}">${icon('fine')}This is fine</button>` : ''}</div></div></details>`;
     };
     const all = r.problems.length, used = groups.map((x) => ({ ...x, list: x.list.filter((m) => r.problems.some((p) => p.method === m.id)) })).filter((x) => x.list.length), numberOf = (id) => r.problems.filter((p) => p.method === id).length;
     const gravest = SEV.find((s) => r.totals[s]), shut = (s) => all > 15 && s !== gravest && (s === 'minor' || s === 'info'); // a long list starts with what matters
@@ -269,10 +308,23 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
       e.preventDefault();
       const box = document.createElement('dialog'), close = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Close' });
       box.className = 'zoom';
-      box.append(close, Object.assign(document.createElement('img'), { src: a.getAttribute('href'), alt: a.firstElementChild.alt }));
-      box.addEventListener('click', (x) => { if (x.target.tagName !== 'IMG') box.close(); });
+      const whole = a.dataset.whole && JSON.parse(a.dataset.whole), src = a.getAttribute('href'); // a proof: the whole picture, moved to the marked place
+      if (whole) { box.innerHTML = `<div class="whole" style="width:clamp(${Math.min(900, whole.size[0])}px,96vw,${whole.size[0]}px)">${marked(esc(src), whole, [0, 0, ...whole.size], a.querySelector('img').alt, { now: true })}</div>`; box.prepend(close); }
+      else box.append(close, Object.assign(document.createElement('img'), { src, alt: a.firstElementChild.alt }));
+      box.addEventListener('click', (x) => { if (!/^(IMG|I|EM)$/.test(x.target.tagName)) box.close(); });
       box.addEventListener('close', () => { box.remove(); a.focus(); });
       el.append(box); box.showModal();
+      box.querySelector('.whole i')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    }));
+    // A problem in several places: each small picture shows its own place, way and details.
+    all('[data-show]').forEach((b) => b.addEventListener('click', () => {
+      b.closest('.inside').querySelectorAll('[data-place]').forEach((x) => { x.hidden = x.dataset.place !== b.dataset.show; });
+      b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    }));
+    all('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+      const word = b.lastElementChild, before = word.textContent, done = await copy(b.dataset.copy, b);
+      word.textContent = done ? 'Copied' : 'Press Ctrl+C to copy'; b.setAttribute('aria-live', 'polite');
+      setTimeout(() => { word.textContent = before; }, 2500);
     }));
     // A table that is wider than its place can be moved with the keyboard too.
     all('.scroll').forEach((box) => new ResizeObserver(() => { const wide = box.scrollWidth > box.clientWidth; for (const [k, v] of [['tabindex', 0], ['role', 'group'], ['aria-label', 'Table']]) if (wide) box.setAttribute(k, v); else box.removeAttribute(k); }).observe(box));
@@ -297,6 +349,16 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
     }
   }
 
+  /** Puts a text into the clipboard. Where the browser does not allow that, the old way through a selected field may still work. */
+  async function copy(text, button) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* the page is in a frame, or it was opened as a file */ }
+    const field = Object.assign(document.createElement('textarea'), { value: text, className: 'unseen', readOnly: true });
+    button.after(field); field.select();
+    let done = false;
+    try { done = document.execCommand('copy'); } catch { /* the text stays selected */ }
+    if (done) { field.remove(); button.focus(); } else field.addEventListener('blur', () => field.remove());
+    return done;
+  }
   /** The buttons with which somebody decides what is fine. */
   function decide(el, r, all, act) {
     const busy = async (button, work) => { button.disabled = true; try { await work(); } catch (e) { button.disabled = false; let p = button.parentElement.querySelector('.error'); if (!p) button.parentElement.append(p = Object.assign(document.createElement('p'), { className: 'error' })); p.setAttribute('role', 'alert'); p.innerHTML = `${mark('critical')}<span>${esc(e.message)}</span>`; } };

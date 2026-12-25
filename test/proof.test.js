@@ -53,6 +53,10 @@ test('the marks are exactly on the place that is meant, wherever it is on the pa
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the ring lies around the words that people see, not around the whole column', async () => {
+  const p = proofOf(await check({ '/': good('<p style="color:#ccc">Pale words</p><p style="color:#ccc;background:#f8f8f8">Pale words</p>') }, { only: ['accessibility'] }), /Text is hard to read/), [words, box] = p.marks;
+  assert.ok(words[2] < 120 && words[3] < 40 && box[2] > 600 && words[0] === box[0], JSON.stringify(p.marks));
+});
 test('zoomed, sideways and on phones the picture shows the page as it was, with the edge of the screen', async () => {
   const dir = tmp();
   try {

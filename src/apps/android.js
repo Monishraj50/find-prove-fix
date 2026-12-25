@@ -113,7 +113,7 @@ function newVersions(app) {
   return out;
 }
 
-function storeRules(app, now = new Date()) {
+function storeRules(app, { now = new Date() } = {}) {
   const out = [], add = (severity, title, detail, fix, proof) => out.push(issue('store', severity, title, detail, fix, proof)), { targetSdk, manifest, application } = app;
   if (targetSdk < PLAY_TARGET) add('major', 'Google Play refuses new versions of this app', `It is made for Android ${version(targetSdk)} (targetSdkVersion ${targetSdk}). Google Play asks for Android ${version(PLAY_TARGET)} (${PLAY_TARGET})${targetSdk < PLAY_VISIBLE ? `, and below Android ${version(PLAY_VISIBLE)} new users on newer phones cannot find the app` : ''}.`, `Set targetSdkVersion to ${PLAY_TARGET} and test on Android 16.`, sdk(app, 'targetSdkVersion'));
   const wide = app.libraries().filter((l) => /arm64|x86_64/.test(l.abi) && l.elf), narrow = wide.filter((l) => l.elf.align < PAGE), file = (l) => l.name.split('/').pop();

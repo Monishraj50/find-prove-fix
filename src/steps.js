@@ -27,10 +27,10 @@ function web(r, page, i) {
   if (SAID[i.method]) return { steps: [SAID[i.method]], see: f.see };
   if (f.send) return { steps: [`Send this request, for example with the command below: ${f.send}`], see: f.see };
   if (f.login || f.people || i.method === 'journeys') return { steps: [...(f.login ? [] : [`Open ${r.finalUrl || r.pages[0].url}`]), ...(f.did || [])], see: f.see };
-  if (r.login?.passed && !f.guest && !r.onlyApi) steps.push('Log in, as in your login steps');
+  if (r.login?.passed && !f.fresh && !r.onlyApi) steps.push('Log in, as in your login steps');
   if (f.region) steps.push(`Set the browser to the ${f.region}`);
   if (size) steps.push(`Use ${SCREENS[i.device] || 'this kind of screen'}, or make the window ${size.width} pixels wide and ${size.height} high`);
-  steps.push(`Open ${url}${i.device && !size ? ` in ${/safari/i.test(i.device) ? 'Safari' : i.device}` : ''}`);
+  steps.push(f.fresh ? `Open ${url} in a private window${r.login ? ', without logging in' : ''}` : `Open ${url}${i.device && !size ? ` in ${/safari/i.test(i.device) ? 'Safari' : i.device}` : ''}`);
   if (f.console) steps.push(`${TOOLS}, tab Console`);
   steps.push(...(LOOK[f.scene] || []));
   if (i.method === 'accessibility' && f.marks?.length) f.did ||= ['Click the marked place with the right mouse button and choose "Inspect"'];

@@ -7,7 +7,8 @@ const AdmZip = require('adm-zip');
 const { find, show, has, none, tmp, proofOf, markedIn, unproven } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { openAndroid } = require('../src/apps/open');
-const { appLinks, version } = require('../src/apps/android');
+const { appLinks, version, storeRules } = require('../src/apps/android');
+const ios = require('../src/apps/ios');
 const { parsePlist } = require('../src/apps/plist');
 const APPS = path.join(__dirname, 'apps'), run = async (file, opts) => (await runAppTest(file, { outDir: tmp(), ...opts })).report;
 
@@ -102,6 +103,17 @@ test('iPhone: a clean app gives no false alarm', async () => {
   assert.deepEqual([r.kind, r.grade, r.pages[0].title], ['ios', 'A', 'Demo & Co 1.2 (1.2.3)']);
   has(await run(ipa(RIGHT, { cpu: 0x01000007 })), /does not run on current iPhones Built for x86_64/);
   has(await run(ipa(RIGHT, null)), /program is missing/);
+});
+test('rules of the stores that start later are announced first', async () => {
+  const phone = ios.openIos(ipa({ ...RIGHT, MinimumOSVersion: '14.0', DTPlatformVersion: '26.0' }, { imports: [] })), old = ios.openIos(ipa({ ...RIGHT, DTPlatformVersion: '18.2' }, { imports: [] })), android = openAndroid(`${APPS}/bad.apk`);
+  const say = (list, what) => list.filter((i) => what.test(i.title)).map((i) => `${i.severity}: ${i.detail} ${i.fix}`), before = { now: new Date('2026-12-25') }, after = { now: new Date('2027-05-01') };
+  assert.deepEqual(say(ios.storeRules(phone, before), /App Store/), ['info: Then the iOS 27.0 kit and iOS 15.0 as the lowest version are needed. Plan the update.']);
+  assert.deepEqual(say(ios.storeRules(phone, after), /App Store/), ['major: Built with the iOS 26.0 kit. Apple asks for 27.0 or newer. Build it with Xcode 27 or newer.', 'major: Now 14.0. Apple asks for 15.0 or higher. Raise the deployment target to 15.0.']);
+  assert.match(say(ios.storeRules(old, before), /refuses this build/)[0], /Apple asks for 26\.0 or newer\. Build it with Xcode 26/);
+  assert.match(say(storeRules(android, before), /16 KB/)[0], /From 1 February 2027 Google Play blocks/); assert.doesNotMatch(say(storeRules(android, after), /16 KB/)[0], /From 1 February/);
+  // The whole test uses the date of today.
+  const { report: r } = await runAppTest(ipa({ ...RIGHT, DTPlatformVersion: '18.2' }, { imports: [] }), { outDir: tmp() }), asks = new Date() < new Date('2027-04-01') ? '26.0' : '27.0';
+  has(r, new RegExp(`Apple asks for ${asks.replace('.', '\\.')} or newer`));
 });
 test('iPhone: property lists in the compact form', () => {
   // Written by Python's plistlib, so this program does not check itself.

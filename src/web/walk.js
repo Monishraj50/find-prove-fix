@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const DEVICES = require('../devices');
-const { guardedContext, clearOverlays } = require('./browser');
+const { guardedContext, clearOverlays, steady } = require('./browser');
 const { onlyReads } = require('./safety');
 const { snap, inside } = require('./pictures');
 const { HIDE } = require('../settings');
@@ -500,8 +500,9 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   r.ms = Date.now() - began;
   r.url = page.url();
   r.lang = await page.evaluate(() => document.documentElement.lang.slice(0, 2).toLowerCase()).catch(() => '');
-  const shot = `${name}.png`, stop = !r.passed && flow.steps[r.steps.length - 1], window_ = page.viewportSize(), box = stop && /^(text|click|fill|choose|check|uncheck)$/.test(stop.action) ? await either(look(stop)).first().boundingBox({ timeout: 500 }).catch(() => null) : null;
-  await page.screenshot({ path: path.join(shotDir, shot), timeout: 10000 }).then(() => { r.screenshot = `screenshots/${shot}`; }).catch(() => {});
+  const shot = `${name}.png`, stop = !r.passed && flow.steps[r.steps.length - 1], window_ = page.viewportSize();
+  await steady(page, { path: path.join(shotDir, shot), timeout: 10000 }).then(() => { r.screenshot = `screenshots/${shot}`; }).catch(() => {});
+  const box = stop && /^(text|click|fill|choose|check|uncheck)$/.test(stop.action) ? await either(look(stop)).first().boundingBox({ timeout: 500 }).catch(() => null) : null;
   if (!r.passed) r.proof = {
     ...(r.screenshot && window_ && { picture: r.screenshot, size: [window_.width, window_.height], marks: [box && inside([box.x, box.y, box.width, box.height], [window_.width, window_.height])].filter(Boolean) }),
     did: flow.steps.slice(0, r.steps.length).map(say), see: secret(r.error), log: [['Address at the end', secret(r.url)], ['Console', secret([...new Set(r.errors)].slice(0, 4).join('\n'))]],

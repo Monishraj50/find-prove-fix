@@ -2,12 +2,15 @@
 // methods.js, scoring.js and fine.js are the real ones. So choosing fewer tests, or marking something as fine, gives the grade that the real tool would give.
 window.QA_API = (function () {
   'use strict';
-  const { info, runs, texts, choose, counts, summarize, applyFine, fineEntry, targetOf } = window.QA_SAMPLE;
+  const { info, runs, texts, proofs, choose, counts, summarize, applyFine, fineEntry, targetOf } = window.QA_SAMPLE;
   const copy = (x) => JSON.parse(JSON.stringify(x)), done = new Map(runs.map((r) => [r.id, r.report])), jobs = new Map();
   const fine = new Map(), looks = new Set(); // what was marked as fine for each target, and the new looks that were approved
   const key = (r) => r.app?.Identifier || r.folder || r.target, short = (address) => address.trim().replace(/^https?:\/\//, '').replace(/\/$/, ''), look = (r, v) => `${key(r)}|${v.url}|${v.screen}`;
   const grade = (r) => Object.assign(r, summarize(r.pages, r.methods), r.opened === false && { score: 0, grade: 'F', next: undefined });
   let count = 0;
+  // The pictures of the proofs are in this file as text. Each one gets a short address, because several problems show the same one.
+  const address = (data) => URL.createObjectURL(new Blob([Uint8Array.from(atob(data.split(',')[1]), (c) => c.charCodeAt(0))], { type: data.slice(5, data.indexOf(';')) })), at = new Map(Object.entries(proofs).map(([name, data]) => [name, address(data)]));
+  for (const { report } of runs) for (const p of report.proofs || []) if (p.picture) p.picture = at.get(p.picture);
 
   /** What the real tool would report with these settings. */
   function only(recorded, s) {

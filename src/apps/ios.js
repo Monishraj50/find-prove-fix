@@ -67,10 +67,10 @@ function installing(app) {
   return out;
 }
 
-function storeRules(app, now = new Date()) {
+function storeRules(app, { now = new Date() } = {}) {
   const out = [], add = (severity, title, detail, fix, proof) => out.push(issue('store', severity, title, detail, fix, proof)), { info } = app, imports = new Set(app.programs().flatMap((p) => p.slices.flatMap((s) => [...s.imports])));
   const old = (v, min) => /^\d/.test(v) && !atLeast(v, min), rule = now < RULES.next.from ? RULES : RULES.next;
-  if (old(app.sdk, rule.sdk)) add('major', 'App Store refuses this build', `Built with the iOS ${app.sdk} kit. Apple asks for ${rule.sdk} or newer.`, 'Build it with Xcode 26 or newer.', key(app, info.DTPlatformVersion ? 'DTPlatformVersion' : 'DTSDKName'));
+  if (old(app.sdk, rule.sdk)) add('major', 'App Store refuses this build', `Built with the iOS ${app.sdk} kit. Apple asks for ${rule.sdk} or newer.`, `Build it with Xcode ${parseInt(rule.sdk)} or newer.`, key(app, info.DTPlatformVersion ? 'DTPlatformVersion' : 'DTSDKName'));
   if (old(app.minOs, rule.minOs)) add('major', 'App Store asks for a newer lowest iOS version', `Now ${app.minOs}. Apple asks for ${rule.minOs} or higher.`, `Raise the deployment target to ${rule.minOs}.`, key(app, 'MinimumOSVersion'));
   if (rule === RULES && !old(app.sdk, RULES.sdk) && !old(app.minOs, RULES.minOs) && (old(app.sdk, RULES.next.sdk) || old(app.minOs, RULES.next.minOs))) add('info', 'New App Store rules from April 2027', `Then the iOS ${RULES.next.sdk} kit and iOS ${RULES.next.minOs} as the lowest version are needed.`, 'Plan the update.', key(app, info.DTPlatformVersion ? 'DTPlatformVersion' : 'DTSDKName', 'MinimumOSVersion'));
   if (imports.has('_OBJC_CLASS_$_UIWebView')) add('major', 'App Store refuses apps with UIWebView', some(app.programs().filter((p) => p.slices.some((s) => s.imports.has('_OBJC_CLASS_$_UIWebView'))).map((p) => p.name)), 'Use WKWebView, and update libraries that still use the old one.', uses(app, (s) => s === '_OBJC_CLASS_$_UIWebView'));

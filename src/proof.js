@@ -3,7 +3,7 @@
 //   at     places on the page (web/pictures.js finds them and takes the picture)     scene  how the page must look for the picture
 //   code   lines of code or of an answer, with the wrong one marked, or a list of them log    [[name, text]]: error, request, measured value ...
 //   did    what to do after opening the page, in plain sentences                     see    what happens then
-// In the report it is { picture, size, marks, edge, screen, code: [{ name, lines: [[number, text, marked]] }], log, steps, see }.
+// In the report it is { picture, size, marks, edge, url, code: [{ name, lines: [[number, text, marked]] }], log, steps, see }. url: the page in the picture, when it is another one.
 const { stepsOf } = require('./steps');
 const { hide } = require('./secrets');
 
@@ -65,15 +65,15 @@ function placeIn(stack) {
  * secrets: Map from passwords and keys of this run to what is shown in their place (settings.js).
  */
 function proofs(r, secrets = new Map()) {
-  const count = new Map(), clean = (text) => [...secrets].reduce((t, [value, name]) => t.split(value).join(name), hide(text));
+  const bare = (u) => u.replace(/#.*$|\/$/, ''), count = new Map(), clean = (text) => [...secrets].reduce((t, [value, name]) => t.split(value).join(name), hide(text));
   r.proofs = [];
   for (const page of r.pages) for (const i of page.issues) {
-    const key = keyOf(i) + (i.once ? ' once' : ''), n = count.get(key) || 0, { picture, size, marks, edge, screen, code = [], log = [] } = i.proof || {}, blocks = [].concat(code).filter((c) => c?.lines.length).slice(0, SHOWN + 1);
+    const key = keyOf(i) + (i.once ? ' once' : ''), n = count.get(key) || 0, { picture, url, size, marks, edge, code = [], log = [] } = i.proof || {}, blocks = [].concat(code).filter((c) => c?.lines.length).slice(0, SHOWN + 1);
     count.set(key, n + 1);
     const { steps, see } = n < SHOWN ? stepsOf(r, page, i) : {};
     delete i.proof;
     if (n >= SHOWN) continue;
-    const proof = { ...(picture && { picture, size, marks, ...(edge && { edge }), ...(screen && { screen }) }), ...(blocks.length && { code: blocks.map((c) => ({ name: clean(c.name), lines: c.lines.slice(0, LINES).map(([n, text, ...wrong]) => [n, clean(text), ...wrong]) })) }), ...(log.length && { log: log.filter(([, t]) => t).slice(0, 8).map(([name, t]) => [name, cut(clean(t), 1200)]) }), ...(steps.length && { steps: steps.map(clean) }), ...(see && { see: clean(see) }) };
+    const proof = { ...(picture && { picture, size, marks, ...(edge && { edge }), ...(url && bare(url) !== bare(page.url) && { url: clean(url) }) }), ...(blocks.length && { code: blocks.map((c) => ({ name: clean(c.name), lines: c.lines.slice(0, LINES).map(([n, text, ...wrong]) => [n, clean(text), ...wrong]) })) }), ...(log.length && { log: log.filter(([, t]) => t).slice(0, 8).map(([name, t]) => [name, cut(clean(t), 1200)]) }), ...(steps.length && { steps: steps.map(clean) }), ...(see && { see: clean(see) }) };
     if (Object.keys(proof).length) i.proof = r.proofs.push(proof) - 1;
   }
   return r;

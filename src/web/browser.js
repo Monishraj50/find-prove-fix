@@ -1,4 +1,5 @@
 // Starting browsers, opening pages, and keeping automatic exploring harmless.
+const fs = require('fs');
 const playwright = require('playwright');
 const { PNG } = require('pngjs');
 const { isRiskyAddress, onlyReads } = require('./safety');
@@ -161,4 +162,17 @@ async function picture(page, file) {
   for (let i = 0; i < 4 && repeats(await page.screenshot({ path: file })); i++) await page.waitForTimeout(150);
 }
 
-module.exports = { launch, recordMetrics, guardedContext, visit, clearOverlays, NO, YES, explain, picture, repeats };
+/** Takes a picture that can be trusted. On a busy computer Chrome now and then returns an empty one after the page was scrolled.
+    A picture counts when it was seen twice. A page that never stands still has no equal ones: then the largest file counts, because an empty picture is small. */
+async function steady(page, { path: file, ...options }) {
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    if (i) await page.waitForTimeout(120);
+    const now = await page.screenshot(options), again = seen.some((x) => x.equals(now));
+    seen.push(now);
+    if (again) return fs.writeFileSync(file, now);
+  }
+  fs.writeFileSync(file, seen.reduce((a, b) => (b.length > a.length ? b : a)));
+}
+
+module.exports = { launch, recordMetrics, steady, guardedContext, visit, clearOverlays, NO, YES, explain, picture, repeats };

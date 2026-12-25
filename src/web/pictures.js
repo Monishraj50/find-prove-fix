@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
 const DEVICES = require('../devices');
-const { clearOverlays } = require('./browser');
+const { clearOverlays, steady } = require('./browser');
 const { SCENES } = require('./people');
 const { SHOWN, keyOf, cut } = require('../proof');
 const { pool } = require('../util');
@@ -73,8 +73,20 @@ const measure = (e, words) => {
   const text = (e.tagName === 'SELECT' ? '…' : e.innerText || '').trim().replace(/\s+/g, ' '), code = copy.outerHTML;
   return { box: [r.x, r.y, r.width, r.height], y: r.y + scrollY, free: !top || top === e || e.contains(top) || top.contains(e) || !!top.closest('label')?.contains(e), code: text ? code.replace(/<\/[\w:-]+>$/, (end) => (text.length > 80 ? `${text.slice(0, 80)}…` : text) + end) : code, way: window.__place?.(e) || '' };
 };
-/** The box of an element in the window, also when it is in a frame. */
-const boxOf = async (e, words) => { if (words) return (await e.evaluate(measure, words)).box; const b = await e.boundingBox(); return b && [b.x, b.y, b.width, b.height]; };
+/** Runs in the page: a paragraph is as wide as its column. Without a colour or line of its own, what people see is only its content: [from the left, from the top, width, height]. */
+const snug = (e) => {
+  const s = getComputedStyle(e), r = e.getBoundingClientRect(), all = document.createRange();
+  if (!/^(block|flex|grid|list-item|flow-root|table-cell)$/.test(s.display) || !/, 0\)$/.test(s.backgroundColor) || [s.backgroundImage, s.boxShadow].some((x) => x !== 'none') || ['Top', 'Right', 'Bottom', 'Left'].some((x) => parseFloat(s[`border${x}Width`]))) return null;
+  all.selectNodeContents(e);
+  const c = all.getBoundingClientRect();
+  return c.width > 0 && c.height > 0 && c.width < r.width * 0.9 && c.x >= r.x && c.right <= r.right ? [c.x - r.x, c.y - r.y, c.width, c.height] : null;
+};
+/** The box of an element in the window, also when it is in a frame. full: its width is what is wrong. */
+async function boxOf(e, words, full) {
+  if (words) return (await e.evaluate(measure, words)).box;
+  const b = await e.boundingBox(), c = b && !full && await e.evaluate(snug).catch(() => null);
+  return b && (c ? [b.x + c[0], b.y + c[1], c[2], c[3]] : [b.x, b.y, b.width, b.height]);
+}
 
 const round = (n) => Math.round(n * 10) / 10;
 /** The part of a box that is inside the picture, or null. A mark around nearly everything would say nothing. */
@@ -85,22 +97,32 @@ function inside([x, y, w, h], [W, H]) {
 }
 const sizeOf = (page) => page.evaluate(() => [innerWidth, innerHeight]);
 /** Takes a picture and returns what the report needs to show it. wide: the page is wider than the screen, so it is shown as wide as it is, with the edge of the screen. */
-async function take(page, book, boxes, wide) {
-  const file = book.next(), size = await sizeOf(page), shoot = (more) => page.screenshot({ path: book.at(file), type: 'jpeg', quality: 78, animations: 'disabled', timeout: 10000, ...more });
-  const shown = (whole, more) => ({ picture: book.once(file), size: whole, marks: boxes.filter(Boolean).map((b) => inside(b, whole)).filter(Boolean), ...more });
+async function take(page, book, wide) {
+  const file = book.next(), size = await sizeOf(page), shoot = (more) => steady(page, { path: book.at(file), type: 'jpeg', quality: 78, animations: 'disabled', timeout: 10000, ...more });
+  const shown = (whole, more) => ({ picture: book.once(file), url: page.url(), size: whole, ...more });
   if (!wide) { await shoot(); return shown(size); }
   const [full, top] = await page.evaluate(() => [document.documentElement.scrollWidth, scrollY]), screen = page.viewportSize(), whole = [Math.min(full, Math.round(screen.width * 2.5)), screen.height];
   await shoot({ fullPage: true, clip: { x: 0, y: top, width: whole[0], height: whole[1] } });
   return shown(whole, { edge: screen.width });
+}
+/** A picture and the places in it. A page that is still loading may move meanwhile: then both are taken again. measured() returns the boxes as they are now, shot is a picture that may still be right. */
+async function taken(page, book, measured, wide, shot) {
+  for (let i = 0, boxes = await measured(); ; i++) {
+    shot ||= await take(page, book, wide);
+    const now = await measured();
+    if (i === 2 || `${now}` === `${boxes}`) return { shot, marks: now.filter(Boolean).map((b) => inside(b, shot.size)).filter(Boolean) };
+    boxes = now; shot = null;
+  }
 }
 
 /** A picture of this moment. places: elements, or places as above. Nothing when the page is gone. */
 async function snap(page, book, places = [], wide = false) {
   if (!book) return {};
   try {
-    const boxes = [];
-    for (const p of places) { const e = p?.boundingBox ? p : await find(page, p).catch(() => null); if (e) boxes.push(await boxOf(e, p.words).catch(() => null)); }
-    return await take(page, book, boxes, wide);
+    const there = [];
+    for (const p of places) { const e = p?.boundingBox ? p : await find(page, p).catch(() => null); if (e) there.push([e, p.words]); }
+    const { shot, marks } = await taken(page, book, () => Promise.all(there.map(([e, words]) => boxOf(e, words, wide).catch(() => null))), wide);
+    return { ...shot, marks };
   } catch { return {}; }
 }
 /** Adds a picture of this moment to a finding, when it is one of the first places of its problem. */
@@ -142,11 +164,9 @@ async function onePage(ctx, { url, scene, list }, book) {
       if (!focus && !i.proof.wide && !fits(m.box)) m = await aim();
       if (i.proof.wide && (m.box[1] < 0 || m.box[1] + m.box[3] > size[1])) m = await aim();
       if (!m.free && !focus && !cleared) { cleared = true; if ((await clearOverlays(page)).length) await aim(); }
-      const boxes = [];
-      if (!whole) for (const p of places) boxes.push(await boxOf(p.e, p.words).catch(() => null));
-      if (i.proof.wide) { Object.assign(i.proof, await take(page, book, boxes, true)); continue; }
-      shot ||= await take(page, book, []);
-      Object.assign(i.proof, shot, { marks: boxes.filter(Boolean).map((b) => inside(b, size)).filter(Boolean) });
+      const { wide } = i.proof, got = await taken(page, book, () => Promise.all(whole ? [] : places.map((p) => boxOf(p.e, p.words, wide).catch(() => null))), wide, wide ? null : shot);
+      Object.assign(i.proof, got.shot, { marks: got.marks });
+      if (!wide) shot = got.shot;
     }
   } catch { /* a page that does not open now gives no picture. Its words, code and steps are still there */ } finally { await page.close().catch(() => {}); }
 }
@@ -168,4 +188,4 @@ async function takePictures(browser, pages, book, { options, say = () => {}, pat
   });
 }
 
-module.exports = { album, snap, caught, takePictures, inside };
+module.exports = { album, snap, caught, takePictures, inside, taken };

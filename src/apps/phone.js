@@ -99,7 +99,7 @@ async function runOnPhone(app, phone, t) {
       c.known = places.has(place);
       places.add(place);
       if (!method || c.known) continue;
-      const from = c.scene || scene, lines = crashLines(hang ? await stuckAt(c) : c, app.pkg), i = add(method, weak ? 'info' : 'critical', c.title, `While ${c.doing || doing}. ${c.text}${weak ? '. This emulator is very slow, so check it on a real phone' : ''}`, hang ? 'Move slow work, such as network and database access, away from the main thread.' : 'Give this line to the developers. The full log is on the phone (adb logcat).', where,
+      const from = c.scene || scene, lines = crashLines(hang ? await stuckAt(c) : c, app.pkg), i = add(method, weak ? 'info' : 'critical', c.title, `While ${c.doing || doing}. ${c.text}${weak ? '. This emulator is very slow, so check it on a real phone' : ''}`, hang ? 'Move slow work, such as network and database access, away from the main thread.' : 'Give the crash log to the developers. It names the place in the code that broke.', where,
         { ...from, see: hang ? 'It does not react any more' : 'The app closes by itself', ...(lines.length && { code: { name: hang ? 'What the app was busy with (adb shell dumpsys dropbox)' : 'Crash log (adb logcat)', lines } }), log: [...(from.log || []), ...(hang && c.ms ? [['No answer for', `${Math.round(c.ms / 1000)} seconds`]] : []), ['Full log', hang ? 'adb shell dumpsys dropbox --print data_app_anr' : 'adb logcat -d -b crash']] });
       if (!hang) facts.add(i); // Android wrote down where the app broke, so this counts even if it does not happen again
       if (redo && !second && i.severity !== 'info') replays.push({ i, method, where, text: c.text, ...redo });

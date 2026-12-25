@@ -9,6 +9,7 @@ const { GROUPS, METHODS } = require('../src/methods');
 const { summarize } = require('../src/scoring');
 const { compareWithPrevious } = require('../src/compare');
 const { renderHtml, renderPdf } = require('../src/report');
+const { save } = require('../src/save');
 const { render, cover } = require('../public/view');
 const { repeats } = require('../src/web/browser');
 const { runAppTest } = require('../src/apps');
@@ -16,14 +17,20 @@ const { runCodeTest } = require('../src/code');
 const { launch } = require('../src/web/browser');
 
 const EVIL = '<img src=x onerror=alert(1)>"\'&';
+/** Two places of one problem with a picture each, the second one on a page that is wider than the screen, and a third one that has only code. */
+const PROOFS = [
+  { picture: 'proof/1.png', size: [1440, 900], marks: [[1200, 700, 60, 30]], code: [{ name: `app.js ${EVIL}`, lines: [[11, 'const a = 1;'], [12, `  b(a); ${EVIL}`, 1]] }], log: [['Element', EVIL], ['Place in the page', '#buy']], steps: ['Open https://shop.example/', `Click "Buy" ${EVIL}`], see: `Nothing happens ${EVIL}` },
+  { picture: 'proof/2.png', size: [700, 640], marks: [[500, 40, 180, 60]], edge: 360, steps: ['Open https://shop.example/about on a small phone'] },
+  { code: [{ name: 'Answer', lines: [['', 'HTTP 500', 1], ['', ''], ['', EVIL]] }], steps: ['Open https://shop.example/help'], see: 'The answer is 500' },
+];
 /** A report with everything in it that a website test can give. */
 function full(extra = {}) {
-  const url = 'https://shop.example/', issues = METHODS.web.flatMap((m, i) => ({ method: m.id, severity: ['critical', 'major', 'minor', 'info'][i % 4], title: `Problem ${i} ${EVIL}`, detail: `Detail ${EVIL}`, fix: `Fix ${EVIL}`, site: i % 5 === 0 }));
+  const url = 'https://shop.example/', issues = METHODS.web.flatMap((m, i) => ({ method: m.id, severity: ['critical', 'major', 'minor', 'info'][i % 4], title: `Problem ${i} ${EVIL}`, detail: `Detail ${EVIL}`, fix: `Fix ${EVIL}`, site: i % 5 === 0, ...(i < 3 && { proof: i }) }));
   const pages = [{ url, title: `Home ${EVIL}`, status: 200, issues, screenshots: { desktop: 'screenshots/a.png', mobile: 'screenshots/b.png' }, metrics: { lcp: 1200, bytes: 250000, requests: 12 }, actions: [{ label: EVIL, result: 'works' }] }, { url: `${url}about?x=${EVIL}`, title: '', status: 404, screenshots: {}, metrics: {}, issues: ['twice', 'rare', 'once', 'fine'].map((mark) => ({ method: 'links', severity: 'major', title: `${mark} ${EVIL}`, detail: EVIL, fix: EVIL, device: 'Desktop', [mark]: mark === 'fine' ? 'f1' : true })) }];
   const methods = METHODS.web.map((m) => ({ ...m, ran: m.id !== 'pwa', note: m.id === 'pwa' ? 'Not chosen' : EVIL }));
   const step = { step: `click ${EVIL}`, ms: 40, ok: true }, goal = (state, more) => ({ goal: EVIL, state, ms: 900, actions: 3, notes: [], ...more });
   return {
-    kind: 'web', target: `https://shop.example/${EVIL}`, runId: 'r1', startedAt: '2026-12-23T10:00:00.000Z', durationMs: 61000, finalUrl: url, devices: ['Desktop'], browsers: ['Chrome', 'Firefox'], pagesTested: 2, linksChecked: 1, seed: 7, groups: GROUPS, opened: true, methods, pages,
+    kind: 'web', target: `https://shop.example/${EVIL}`, runId: 'r1', startedAt: '2026-12-23T10:00:00.000Z', durationMs: 61000, finalUrl: url, devices: ['Desktop'], browsers: ['Chrome', 'Firefox'], pagesTested: 2, linksChecked: 1, seed: 7, groups: GROUPS, opened: true, methods, pages, proofs: PROOFS,
     flows: [{ name: EVIL, passed: false, steps: [step, { ...step, ok: false }], failedAt: 'click', error: EVIL, screenshot: 'screenshots/c.png', video: 'screenshots/c.webm' }], login: { passed: true, steps: [step] },
     load: { users: 10, seconds: 5, requests: 1000, perSecond: 200, p50: 20, p95: 40, errors: 0 }, stress: { limit: 40, broke: true, peak: 80, recovered: true, steps: [5, 10, 20, 40].map((users) => ({ users, p50: users, p95: users * 9, perSecond: 100, failed: 0 })) },
     personas: { auto: false, goals: [EVIL, 'Pay'], people: [{ id: 'blind', name: 'Blind person', habits: ['keyboard only'], results: [goal('stuck', { at: EVIL, why: EVIL, reason: EVIL, screenshot: 'screenshots/c.png', video: 'screenshots/c.webm' }), goal('reached', { keys: 12, again: true, notes: [EVIL] })] }, { id: 'own', name: EVIL, habits: [EVIL], results: [goal('skipped', { why: EVIL }), null] }] },
@@ -93,7 +100,7 @@ test('what was seen only once and what is fine are shown apart, and only the das
   assert.equal(cover(r), 'screenshots/a.png');
   // Reports of older versions have none of this.
   const old = full();
-  for (const part of ['again', 'accepted', 'personas', 'next', 'unsure', 'fine']) delete old[part];
+  for (const part of ['again', 'accepted', 'personas', 'next', 'unsure', 'fine', 'proofs']) delete old[part];
   old.comparison.visual.pop();
   sound(renderHtml(old), 'an old report');
 });
@@ -150,6 +157,33 @@ test('a full report fits every width, stays light when the computer is set to da
     const p = await browser.newPage(); await p.goto(`file://${path.join(dir, 'index.html')}`); await p.emulateMedia({ media: 'print' });
     assert.deepEqual([await p.locator('footer.end').isVisible(), await p.locator('#load .chart text.end').isVisible(), await p.locator('.parts').isVisible()], [false, true, false]);
     assert.match(fs.readFileSync(await renderPdf(dir), 'latin1'), /^%PDF/);
+  } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('the proof of a problem: the ring lies on the place, each place has its own way, and a developer gets everything as text', { timeout: 120000 }, async () => {
+  const dir = tmp(), browser = await launch(), at = ([x, y, w, h], W, scale) => (a, b) => (a >= x * scale && a < (x + w) * scale && b >= y * scale && b < (y + h) * scale ? [220, 0, 0] : [230, 240, 255]);
+  const spot = (n, more) => ({ method: 'clicking', severity: 'major', title: 'Button does nothing', detail: `Place ${n}`, fix: 'Mend it. See https://help.example/x', ...more }), page = (name, ...issues) => ({ url: `https://shop.example/${name}`, title: '', issues, screenshots: {}, metrics: {} });
+  const pages = [page('', spot(3, { proof: 2 }), spot(1, { proof: 0 })), page('about', spot(2, { proof: 1, device: 'Small Android' })), page('more', spot(4))], methods = METHODS.web.map((m) => ({ ...m, ran: true, note: '' })), r = full({ pages, methods, ...summarize(pages, methods) });
+  fs.mkdirSync(path.join(dir, 'proof')); PROOFS.slice(0, 2).forEach((p, i) => fs.writeFileSync(path.join(dir, 'proof', `${i + 1}.png`), picture(p.size[0], p.size[1], at(p.marks[0], p.size[0], 1)))); save(r, dir);
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'], reducedMotion: 'reduce' }), p = await ctx.newPage(); p.setDefaultTimeout(5000);
+    await p.goto(`file://${path.join(dir, 'index.html')}`);
+    const row = p.locator('.problem').first(), seen = async (sel) => (await row.locator(`${sel}:visible`).allInnerTexts()).filter((t) => t.trim()).map((t) => t.replace(/\s+/g, ' ').trim());
+    /** The colours in the middle of the ring and just outside of it, as they are seen. */
+    const ring = async (box) => { const b = await box.locator('i:visible').first().boundingBox(), shot = PNG.sync.read(await p.screenshot()), red = (x, y) => { const k = (Math.round(y) * shot.width + Math.round(x)) * 4; return shot.data[k] > 200 && shot.data[k + 1] < 40; }; return [red(b.x + b.width / 2, b.y + b.height / 2), red(b.x + 3, b.y + 3), red(b.x + b.width - 3, b.y + b.height - 3), red(b.x - 9, b.y + 5), red(b.x + b.width + 9, b.y + b.height - 5)]; };
+    const right = [true, true, true, false, false];
+    await row.locator('.seen').scrollIntoViewIfNeeded(); assert.deepEqual(await ring(row.locator('figure:visible')), right);
+    assert.deepEqual(await seen('.spots button'), ['Start page, Computer', '/about, Small Android'], 'only places with a picture are buttons'); assert.deepEqual(await seen('figcaption'), ['Place 1']);
+    assert.equal((await seen('.way'))[0], 'How to see it Open https://shop.example/ Click "Buy" <img src=x onerror=alert(1)>"\'& Nothing happens <img src=x onerror=alert(1)>"\'&');
+    await row.locator('.spots button').nth(1).click();
+    assert.deepEqual([await seen('.way li'), await seen('figcaption'), await row.locator('.tech:visible').count(), await seen('figure em')], [['Open https://shop.example/about on a small phone'], ['Place 2'], 0, ['Edge of the screen']]);
+    const [edge, img] = [await row.locator('figure:visible em').boundingBox(), await row.locator('figure:visible img').boundingBox()]; assert.ok(Math.abs((edge.x - img.x) / img.width - 360 / 700) < 0.01, 'the line stands where the screen ends'); assert.deepEqual(await ring(row.locator('figure:visible')), right);
+    // The whole picture opens at the place, and closes again.
+    await row.locator('.spots button').first().click(); await row.locator('figure:visible .pic').click();
+    const box = p.locator('dialog.zoom'); assert.deepEqual(await ring(box), right); assert.equal(Math.round((await box.locator('img').boundingBox()).width), Math.round(1300 * 0.96)); await box.locator('button').click(); assert.equal(await box.count(), 0);
+    await row.locator('[data-copy]').click(); await row.getByText('Copied').waitFor();
+    const text = await p.evaluate(() => navigator.clipboard.readText()), order = ['## Button does nothing', 'Major, found by the test "Clicking every control"', 'How to fix it: Mend it. See https://help.example/x', '### https://shop.example/\n\nPlace 1', '1. Open https://shop.example/\n2. Click "Buy"', 'What happens: Nothing happens', '  11  const a = 1;\n> 12    b(a);', 'Place in the page:\n```\n#buy', 'Picture: proof/1.png', '### https://shop.example/about, Small Android', '> HTTP 500', 'And in 1 more place:\n- https://shop.example/more: Place 4'].map((x) => text.indexOf(x));
+    assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), `${order}\n${text}`);
+    assert.match(fs.readFileSync(path.join(dir, 'problems.csv'), 'utf8'), /"Place 2",.*"1\. Open https:\/\/shop\.example\/about on a small phone","","proof\/2\.png"/); assert.match(fs.readFileSync(path.join(dir, 'junit.xml'), 'utf8'), /Place 3\n {2}1\. Open https:\/\/shop\.example\/help\n {2}The answer is 500/);
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('pictures are compared fairly, also when one is a pixel taller', () => {
