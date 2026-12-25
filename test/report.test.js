@@ -117,6 +117,15 @@ test('reports of apps and of source code are complete too', async () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('what concerns the whole app stands at the app itself, and only its screens are counted', () => {
+  const bug = (title, more) => ({ method: 'clicking', severity: 'critical', title, detail: 'While tapping', ...more }), shot = { phone: 'screenshots/a.png' }, methods = METHODS.android.map((m) => ({ ...m, ran: true, note: '' }));
+  const show = (...pages) => { const r = full({ kind: 'android', app: { Format: 'APK', Size: '21 KB' }, methods, pages, ...summarize(pages, methods) }), html = body(renderHtml(r)); return html.slice(html.indexOf('id="pages"'), html.indexOf('id="byhand"')); };
+  const app = { url: 'App file', title: 'Shop 1.2', screenshots: shot, metrics: {}, issues: [bug('Password in the log', { site: true })] }, main = { url: 'Main', title: 'Start', screenshots: shot, metrics: {}, issues: [] };
+  const both = show(app, main), alone = show(app);
+  assert.match(both, /<h2>1 screen<\/h2>/); assert.match(both, /The whole app<\/p><ul class="counts small">.*?1<\/b> critical[\s\S]*Password in the log[\s\S]*Start<\/h3>[\s\S]*No problems/); assert.doesNotMatch(both, /App file/);
+  assert.match(alone, /<h2>Pictures of the app<\/h2>/);
+});
+
 const picture = (width, height, draw) => { const p = new PNG({ width, height }); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) p.data.set([...draw(x, y), 255], (y * width + x) * 4); return PNG.sync.write(p); };
 const stripes = (x, y) => (x < 20 && y < 30 ? [200, 0, 0] : y % 9 ? [255, 255, 255] : [0, 90, 200]);
 

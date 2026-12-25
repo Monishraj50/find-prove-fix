@@ -19,7 +19,7 @@ const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 const FILE_TESTS = {
   android: {
     package: [android.installing, (a) => `${a.format}, ${count(a.files.length, 'file')} inside`],
-    compatibility: [android.newVersions, (a) => `Made for Android version ${a.targetSdk}, runs from version ${a.minSdk}`],
+    compatibility: [android.newVersions, (a) => `Made for Android ${android.version(a.targetSdk)}, runs from Android ${android.version(a.minSdk)}`],
     applinks: [android.appLinks, () => 'The websites were asked', 'The app has no confirmed web links'],
     size: [android.size, (a) => kb(a.buf.length)],
     accessibility: [android.accessibility, (a) => `${count(a.layouts().length, 'screen layout')} read`, 'The screens are drawn in code, so they can only be checked on a phone'],
@@ -47,7 +47,7 @@ const FILE_TESTS = {
 function facts(app, kind) {
   if (kind === 'ios') return { Identifier: app.pkg, Version: app.version, 'Lowest iOS version': app.minOs, 'Built with': `iOS ${app.sdk} kit`, Size: kb(app.buf.length), Frameworks: app.frameworks.join(', ') || 'none' };
   const screens = app.components.filter((c) => c.tag === 'activity').length;
-  return { Identifier: app.pkg, Version: app.version, 'Android versions': `from ${app.minSdk}, made for ${app.targetSdk}`, Format: app.format, Size: kb(app.buf.length), Screens: screens, 'Parts that run in the background': app.components.length - screens, Processors: [...new Set(app.libraries().map((l) => l.abi))].join(', ') || 'all (no native code)', Signature: app.signature().schemes.join(', ') || 'none' };
+  return { Identifier: app.pkg, Version: app.version, 'Android versions': `from ${android.version(app.minSdk)}, made for ${android.version(app.targetSdk)}`, Format: app.format, Size: kb(app.buf.length), Screens: screens, 'Parts that run in the background': app.components.length - screens, Processors: [...new Set(app.libraries().map((l) => l.abi))].join(', ') || 'all (no native code)', Signature: app.signature().schemes.join(', ') || 'none' };
 }
 
 /** Checks the file and the settings before the test starts. Errors are written for people. */

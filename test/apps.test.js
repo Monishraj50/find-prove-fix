@@ -7,7 +7,7 @@ const AdmZip = require('adm-zip');
 const { find, show, has, none, tmp } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { openAndroid } = require('../src/apps/open');
-const { appLinks } = require('../src/apps/android');
+const { appLinks, version } = require('../src/apps/android');
 const { parsePlist } = require('../src/apps/plist');
 const APPS = path.join(__dirname, 'apps'), run = async (file, opts) => (await runAppTest(file, { outDir: tmp(), ...opts })).report;
 
@@ -19,7 +19,7 @@ for (const f of ['bad.apk', 'bad.aab']) test(`Android: every planted mistake in 
     /Screens cannot be turned/, /refuses split screen/, /open for debugging/, /Certificate checks are switched off .*AnyHost, com\.demo\.bad\.TrustAll/, /Certificate errors are ignored/, /open to all other apps/, /key is written in the code .*2 places/, /can read its private files/, /Unencrypted connections are allowed/, /pins have expired 2020-01-01/,
     /read or change data of the app/, /shared with every app/, /run from data memory/, /Weak encryption DES\/ECB/, /same value/, /Outdated encryption for connections TLSv1/, /keys are too short 1024/, /insecure parts/, /inspected over USB/, /user or a company installed/, /phone backup/, /start parts of the app activity com\.demo\.bad\.Share, service com\.demo\.bad\.Player/, /dangerous websites is off/,
     /http:\/\/api\.bad-shop\.test/, /Private key/, /AWS access key AKIAQA…001/, /Private files inside the app assets\/server\.key/, /personal data messages, contacts, exact location, microphone/, /watch users are built in AppsFlyer/, /No link to a privacy policy/, /security holes: okhttp Version 4\.2\.1/, /security holes: jquery/,
-    /Google Play asks for 36/, /16 KB memory pages libcount\.so/, /marked as a test build/, /has no icon/, /debug information libcount\.so/);
+    /made for Android 15 \(targetSdkVersion 35\)\. Google Play asks for Android 16 \(36\)/, /16 KB memory pages libcount\.so/, /marked as a test build/, /has no icon/, /debug information libcount\.so/);
   if (f === 'bad.apk') has(r, /Signed with a test certificate/, /Signing key is too short 1024/);
   assert.ok(!JSON.stringify(r).includes('AKIAQADEMO0000000001'), 'the full key must not be in the report');
   assert.equal(r.grade, 'F');
@@ -28,6 +28,7 @@ for (const f of ['good.apk', 'good.aab']) test(`Android: ${f} has no mistakes, s
   const r = await run(`${APPS}/${f}`, { skip: ['applinks'] });
   assert.equal(show(find(r, /./).filter((i) => i.severity !== 'info')), '');
   assert.deepEqual([r.grade, r.app.Identifier, r.pages[0].title], ['A', 'com.demo.good', 'Good demo 2.1 (12)']);
+  assert.match(r.app['Android versions'], /^from 8\.0, made for 16$/, 'the names that people know, not the numbers in the code'); assert.deepEqual([1, 23, 28, 32, 33, 37].map(version), ['1.0', '6', '9', '12L', '13', '17']);
 });
 test('Android: split packages are put together', async () => {
   const dir = tmp(), file = `${dir}/good.apks`, base = new AdmZip(`${APPS}/good.apk`), split = new AdmZip(), set = new AdmZip();

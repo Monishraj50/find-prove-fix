@@ -5,6 +5,9 @@ const { findCalls, nice } = require('./dex');
 
 // Google Play rules, checked on 23 December 2026: developer.android.com/google/play/requirements/target-sdk and /guide/practices/page-sizes
 const PLAY_TARGET = 36, PLAY_VISIBLE = 35, INSTALL_TARGET = 24, PAGE = 16384, KEY_UNTIL = new Date('2033-10-22');
+const OLD = ['1.0', '1.1', '1.5', '1.6', '2.0', '2.0', '2.1', '2.2', '2.3', '2.3', '3.0', '3.1', '3.2', '4.0', '4.0', '4.1', '4.2', '4.3', '4.4', '4.4', '5.0', '5.1', '6', '7.0', '7.1', '8.0', '8.1', '9', '10', '11', '12', '12L'];
+/** The name of an Android version as people know it. In code it is only a number: 26 is Android 8.0. */
+const version = (level) => OLD[level - 1] || `${level - 20}`;
 const short = (p) => p.replace(/^android\.permission\./, '');
 const has = (app, ...names) => names.some((n) => app.permissions.some((p) => short(p.name) === n));
 const launcher = (c) => c.tag.startsWith('activity') && kids(c, 'intent-filter').some((f) => kids(f, 'category').some((x) => /category\.(LEANBACK_)?LAUNCHER$/.test(x.attrs.name)));
@@ -25,7 +28,7 @@ function installing(app) {
   if (!starters.length && !app.components.some((c) => /BIND_(INPUT_METHOD|WALLPAPER|DREAM|QUICK_SETTINGS)/.test(c.attrs.permission))) add('major', 'No start screen', 'The app will not show an icon on the home screen.', 'Give one activity the actions MAIN and LAUNCHER.');
   const unclear = app.components.filter((c) => c.attrs.exported === undefined && kids(c, 'intent-filter').length);
   if (targetSdk >= 31 && unclear.length) add('critical', 'App does not install on Android 12 or newer', `Without android:exported: ${some(unclear.map((c) => c.name))}`, 'Write android:exported="true" or "false" on each of these parts.');
-  if (targetSdk < INSTALL_TARGET) add('critical', 'App does not install on Android 15 or newer', `It is made for Android version ${targetSdk}. ${INSTALL_TARGET} is the lowest that still installs.`, `Set targetSdkVersion to ${PLAY_TARGET}.`);
+  if (targetSdk < INSTALL_TARGET) add('critical', 'App does not install on Android 15 or newer', `It is made for Android ${version(targetSdk)} (targetSdkVersion ${targetSdk}). The lowest that still installs is Android ${version(INSTALL_TARGET)} (${INSTALL_TARGET}).`, `Set targetSdkVersion to ${PLAY_TARGET}.`);
   const { schemes, cert } = app.signature();
   if (!app.bundle) {
     if (!schemes.length) add('critical', 'App is not signed', 'Phones refuse to install it.', 'Sign the release build.');
@@ -94,13 +97,13 @@ function newVersions(app) {
   }
   if (targetSdk >= 33 && app.permissions.some((p) => short(p.name) === 'READ_EXTERNAL_STORAGE' && !(p.max < 33)) && !has(app, 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_AUDIO', 'MANAGE_EXTERNAL_STORAGE')) add('minor', 'Storage permission does nothing on Android 13 or newer', 'READ_EXTERNAL_STORAGE is ignored there.', 'Use the photo picker, or the READ_MEDIA permissions.');
   if (targetSdk >= 31 && app.permissions.some((p) => /\.BLUETOOTH(_ADMIN)?$/.test(p.name) && !(p.max < 31)) && !has(app, 'BLUETOOTH_CONNECT', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE')) add('minor', 'Bluetooth needs a new permission since Android 12', 'Only the old BLUETOOTH permission is declared.', 'Declare BLUETOOTH_CONNECT or BLUETOOTH_SCAN and ask the user for it.');
-  if (app.minSdk >= 33) add('minor', 'Many phones are too old for this app', `It needs Android version code ${app.minSdk}.`, 'Check in the Play Console how many of your users this excludes.');
+  if (app.minSdk >= 33) add('minor', 'Many phones are too old for this app', `It needs Android ${version(app.minSdk)} or newer.`, 'Check in the Play Console how many of your users this excludes.');
   return out;
 }
 
 function storeRules(app, now = new Date()) {
   const out = [], add = (severity, title, detail, fix) => out.push(issue('store', severity, title, detail, fix)), { targetSdk, manifest, application } = app;
-  if (targetSdk < PLAY_TARGET) add('major', 'Google Play refuses new versions of this app', `It is made for Android version ${targetSdk}. Google Play asks for ${PLAY_TARGET}${targetSdk < PLAY_VISIBLE ? `, and below ${PLAY_VISIBLE} new users on newer phones cannot find the app` : ''}.`, `Set targetSdkVersion to ${PLAY_TARGET} and test on Android 16.`);
+  if (targetSdk < PLAY_TARGET) add('major', 'Google Play refuses new versions of this app', `It is made for Android ${version(targetSdk)} (targetSdkVersion ${targetSdk}). Google Play asks for Android ${version(PLAY_TARGET)} (${PLAY_TARGET})${targetSdk < PLAY_VISIBLE ? `, and below Android ${version(PLAY_VISIBLE)} new users on newer phones cannot find the app` : ''}.`, `Set targetSdkVersion to ${PLAY_TARGET} and test on Android 16.`);
   const wide = app.libraries().filter((l) => /arm64|x86_64/.test(l.abi) && l.elf), narrow = wide.filter((l) => l.elf.align < PAGE).map((l) => l.name.split('/').pop());
   const unaligned = app.bundle || narrow.length ? [] : wide.filter((l) => l.stored && !l.part && l.start() % PAGE).map((l) => l.name.split('/').pop());
   if (narrow.length || unaligned.length) add(targetSdk >= 35 ? 'major' : 'minor', 'Not ready for phones with 16 KB memory pages', `${some([...new Set([...narrow, ...unaligned])])}. ${targetSdk < 35 ? 'Required as soon as the app is made for Android 15 or newer.' : now < new Date('2027-02-01') ? 'From 1 February 2027 Google Play blocks updates without it.' : 'Google Play blocks updates without it.'}`, unaligned.length ? 'Run zipalign with -P 16, or use Android Gradle Plugin 8.5.1 or newer.' : 'Build native code with NDK r28 or newer, and update libraries that bring their own.');
@@ -236,4 +239,4 @@ async function appLinks(app, { get = fetch, single } = {}) {
   return out;
 }
 
-module.exports = { installing, newVersions, storeRules, size, parts, screens, languages, accessibility, appLinks, launcher, short, parseXml };
+module.exports = { installing, newVersions, storeRules, size, parts, screens, languages, accessibility, appLinks, launcher, short, version, parseXml };
