@@ -75,7 +75,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
   const on = (id) => chosen.get(id).on, first = again?.first, todo = again?.todo;
   // Must this test look at the whole site (wide), or at this page (at)? In the first look always.
   const wide = (id) => on(id) && (!again || todo.site.has(id)), at = (id, url) => (!again ? on(id) : !!(url ? todo.pages.get(id)?.has(url) : todo.pages.get(id)?.size)), due = (id) => wide(id) || at(id);
-  const did = (id, note) => { chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), held = (id, note) => chosen.set(id, { on: false, blocked: true, note }); // held: it was wanted, but something is in the way
+  const did = (id, note) => { if (chosen.get(id).on) chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), held = (id, note) => chosen.set(id, { on: false, blocked: true, note }); // held: it was wanted, but something is in the way
   const step = progress(tell, () => Object.entries(WEIGHT).reduce((s, [k, w]) => s + ((chosen.has(k) && !on(k)) || (found?.bare && !FOR_API.includes(k)) ? 0 : w), 0));
   const extra = {}, options = { ignoreHTTPSErrors: true, ...first?.options };
   const worked = new Set(), check = (id, fn) => attempt(id, start.issues, fn); // worked: tests that look at each page and got through on at least one

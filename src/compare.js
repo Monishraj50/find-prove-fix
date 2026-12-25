@@ -29,12 +29,17 @@ function pair(report, prev) {
   return pairs;
 }
 
+/** The tests that gave a result. */
+const ran = (r) => new Set(r.methods.filter((m) => m.ran && m.id !== 'regression').map((m) => m.id));
+
 function compareWithPrevious(report, outDir) {
-  const runs = earlierRuns(report, outDir), last = runs.at(-1);
-  if (!last) return { comparison: null, history: [] };
-  const prev = last.report;
+  const runs = earlierRuns(report, outDir), now = ran(report), shared = (x) => [...ran(x.report)].filter((id) => now.has(id)).length;
+  if (!runs.length) return { comparison: null, history: [] };
+  // The newest of those runs that share most tests with this one. So a small test in between does not hide what changed since the last full one.
+  const most = Math.max(...runs.map(shared)), last = runs.findLast((x) => shared(x) === most), prev = last.report, then = ran(prev);
+  const alike = (x) => shared(x) >= 0.8 * Math.max(ran(x.report).size, now.size); // points of other tests say nothing about this run
+  let seen = 0;
   // Only pages and methods that ran both times count, otherwise "fixed" would not be true.
-  const ran = (r) => new Set(r.methods.filter((m) => m.ran).map((m) => m.id)), [now, then] = [ran(report), ran(prev)];
   const pairs = pair(report, prev), both = new Map([...pairs].flatMap(([p, q]) => [[p, p.url], [q, p.url]]));
   // Random use meets the same error on another page each time. So it is recognised by its text, and not meeting it does not mean that it was fixed.
   const sign = (i, p) => (i.method === 'monkey' ? `monkey|${i.title}|${report.kind === 'web' ? i.detail.split(', after ')[0] : ''}` : `${i.method}|${i.title}|${both.get(p)}`);
@@ -50,6 +55,7 @@ function compareWithPrevious(report, outDir) {
     const open = base.report.comparison?.visual?.find((v) => v.url === q.url && v.screen === screen && v.before && !v.fine), before = path.join(base.dir, open ? open.before : y);
     try {
       const [one, two] = [path.join(outDir, x), before].map((f) => PNG.sync.read(fs.readFileSync(f))), width = Math.max(one.width, two.width), height = Math.max(one.height, two.height), diff = new PNG({ width, height });
+      seen++;
       if (screen === 'phone') { // an app: the clock and the battery at the top always change, and another phone always looks different
         if (one.width !== two.width || one.height !== two.height || String(report.devices) !== String(base.report.devices)) continue;
         for (const img of [one, two]) img.data.fill(255, 0, 4 * width * Math.round(height * 0.06));
@@ -64,7 +70,9 @@ function compareWithPrevious(report, outDir) {
       visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x, before: kept, since: open?.since || base.report.startedAt });
     } catch { /* an older screenshot was deleted: nothing to compare */ }
   }
-  const comparison = { previousRun: prev.startedAt, previousScore: prev.score, added: [...a].filter(([k]) => !everyB.has(k)).map(([, v]) => v), fixed: [...b].filter(([k]) => !everyA.has(k) && !k.startsWith('monkey|')).map(([, v]) => v), visual };
-  return { comparison, history: runs.slice(-19).map(({ report: { startedAt, score, grade } }) => ({ startedAt, score, grade })) };
+  const history = runs.filter(alike).slice(-19).map(({ report: { startedAt, score, grade } }) => ({ startedAt, score, grade }));
+  if (!most && !seen) return { comparison: null, history }; // other tests and no pictures
+  const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) ? prev.score : null, added: [...a].filter(([k]) => !everyB.has(k)).map(([, v]) => v), fixed: [...b].filter(([k]) => !everyA.has(k) && !k.startsWith('monkey|')).map(([, v]) => v), visual };
+  return { comparison, history };
 }
 module.exports = { compareWithPrevious };

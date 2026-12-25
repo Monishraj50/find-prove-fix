@@ -48,7 +48,7 @@ async function runOnPhone(app, phone, t) {
     if (how === 'shell' && !ending && DOWN.test(out)) throw down();
     return out;
   }, sh = go('shell'), raw = go('raw');
-  const did = (id, note) => { chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), noneOf = (note, ids = mine) => ids.filter(on).forEach((id) => none(id, note));
+  const did = (id, note) => { if (on(id)) chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), noneOf = (note, ids = mine) => ids.filter(on).forEach((id) => none(id, note));
   /** These tests were wanted, but something is in the way. The report says so at the top. */
   const held = (note, ids = mine) => ids.filter(on).forEach((id) => chosen.set(id, { on: false, blocked: true, note }));
   let second = null; // while a test is repeated, its findings are collected here

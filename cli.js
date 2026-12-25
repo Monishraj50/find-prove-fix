@@ -84,7 +84,7 @@ const stop = (message) => { console.error(message); process.exit(1); };
 
   const why = (list) => Object.entries(Object.groupBy(list, (m) => m.note || 'Switched off')).map(([text, l]) => `  ${text}\n    ${l.map((m) => m.name).join(', ')}`).join('\n'), gaps = r.methods.filter((m) => m.blocked);
   const place = (p) => { const [w] = p.where; return `${p.whole ? '' : `${w.page} `}${w.detail}`.trim().slice(0, 150); };
-  console.log(`\n${r.target}: grade ${r.grade}, ${r.score} of 100 points`);
+  console.log(`\n${r.target}: ${r.score === null ? 'no points, because no test gave a result' : `grade ${r.grade}, ${r.score} of 100 points`}`);
   for (const level of LEVELS) { const l = r.problems.filter((p) => p.severity === level); if (l.length) console.log(`\n${l.length} ${level}\n${l.slice(0, 12).map((p) => `  ${p.title}${p.pages > 1 ? ` (${p.pages} pages)` : ''}\n    ${place(p)}`).join('\n')}${l.length > 12 ? `\n  and ${l.length - 12} more in the report` : ''}`); }
   const short = (l) => `${l.slice(0, 6).map((p) => `  ${p.title}`).join('\n')}${l.length > 6 ? `\n  and ${l.length - 6} more in the report` : ''}`;
   if (r.unsure.length) console.log(`\n${r.unsure.length} seen only once, so not counted\n${short(r.unsure)}`);

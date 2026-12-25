@@ -44,7 +44,7 @@ function finish(report, chosen, outDir, { opened = true, settings = {} } = {}) {
   if (chosen.get('regression').on) {
     Object.assign(report, compareWithPrevious(report, outDir));
     if (settings.newLook) for (const v of report.comparison?.visual || []) v.fine = true;
-    Object.assign(report.methods.find((m) => m.id === 'regression'), report.comparison ? { note: `Compared with ${report.comparison.previousRun.slice(0, 16).replace('T', ' ')}` } : { ran: false, note: 'First run. The next one is compared with it' });
+    Object.assign(report.methods.find((m) => m.id === 'regression'), report.comparison ? { note: `Compared with ${report.comparison.previousRun.slice(0, 16).replace('T', ' ')}` } : { ran: false, note: 'Nothing to compare with yet. The next test is compared with this one' });
   }
   save(grade(report), outDir);
   return { report, outDir };

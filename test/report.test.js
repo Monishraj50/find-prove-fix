@@ -117,6 +117,22 @@ test('pictures are compared fairly, also when one is a pixel taller', () => {
     assert.equal(compareWithPrevious(JSON.parse(fs.readFileSync(path.join(dir, 'one', 'report.json'))), path.join(dir, 'one')).comparison, null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('a run is compared with the newest one that had the same tests, and points only when they come from the same tests', () => {
+  const dir = tmp(), all = METHODS.web.map((m) => m.id), run = (day, tests, score, titles) => {
+    const out = path.join(dir, `${day}`), report = { kind: 'web', target: 'https://a.example', startedAt: `2026-12-0${day}T00:00:00.000Z`, score, grade: 'C', methods: all.map((id) => ({ id, ran: tests.includes(id) })), pages: [{ url: 'https://a.example/', screenshots: {}, issues: titles.map((title) => ({ method: 'content', severity: 'major', title })) }] };
+    fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report));
+    return compareWithPrevious(report, out);
+  };
+  try {
+    run(1, all, 50, ['Old', 'Same']);
+    assert.deepEqual(run(2, ['journeys'], 100, []).comparison.previousScore, null); // one test of many
+    const { comparison: c, history } = run(3, all, 60, ['Same']); // the small test in between knows nothing about "content"
+    assert.deepEqual([c.previousRun.slice(0, 10), c.previousScore, c.fixed.map((i) => i.title), c.added], ['2026-12-01', 50, ['Old'], []]); assert.deepEqual(history.map((h) => h.score), [50]);
+    run(4, ['pwa'], 100, []);
+    assert.equal(run(5, ['pwa'], 90, []).comparison.previousScore, 100);
+    assert.equal(run(6, ['load'], 90, []).comparison.previousRun.slice(0, 10), '2026-12-03', 'the newest one with this test');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('random findings are new only when the error itself is new, and never called fixed', () => {
   const dir = tmp(), run = (name, startedAt, found) => {
     const pages = ['/a', '/b'].map((url) => ({ url, screenshots: {}, issues: found.filter(([at]) => at === url).map(([, detail]) => ({ method: 'monkey', severity: 'major', title: 'Random use causes an error', detail })) }));

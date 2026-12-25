@@ -4,7 +4,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { check, good, tmp } = require('./helpers');
+const { check, good, serve, tmp } = require('./helpers');
+const { runTest } = require('../src/web');
 const site = require('../src/web/site');
 const playwright = require('playwright');
 const { runCodeTest } = require('../src/code');
@@ -35,6 +36,27 @@ test('a missing browser is said at the top. Nothing is said when all went well, 
   assert.match(renderHtml(r), /<h1>1 test could not run<\/h1>/); // one of two: then the rest says little
   const all = await check(page, { only: ['content', 'links'], browsers: [] });
   assert.doesNotMatch(renderHtml(all).split('<script')[0], /id="gap"|could not run/i);
+});
+
+test('without any result there are no points: nothing is known then, which is not the same as bad', { timeout: 60000 }, async () => {
+  const dir = tmp(), real = process.env.QA_REPORTS, title = (r) => renderHtml(r).match(/<h1>(.*?)<\/h1>/)[1];
+  process.env.QA_REPORTS = dir;
+  try {
+    let color = '#fff';
+    const shop = await serve({ '/': () => good(`<div style="background:${color};height:300px"></div>`) }), run = async (only) => (await runTest(shop.url, { only, devices: ['desktop'], browsers: [], outDir: fs.mkdtempSync(path.join(dir, 'r')) })).report;
+    try {
+      // Only the look: the first run has nothing to compare with, and later ones say what is different.
+      assert.equal(title(await run(['regression'])), 'The next test is compared with this one');
+      assert.equal(title(await run(['regression'])), 'Nothing looks different');
+      color = '#063';
+      const other = await run(['regression']);
+      assert.deepEqual([other.score, title(other)], [null, '1 page looks different']); assert.match(renderHtml(other), /<h2>Since the last test<\/h2>/);
+      const none = await run(['pwa']), html = renderHtml(none).split('<script')[0];
+      assert.deepEqual([none.score, none.grade, title(none)], [null, null, 'Nothing was tested']);
+      assert.match(html, /Why there is no result<\/h2><ul><li><b class="wrap">.+?<\/b><span>Installable web app/); assert.doesNotMatch(html, /Grade|of 100 points|Nothing to fix|Everything passed/);
+      assert.ok((await run(['content', 'regression'])).score > 90);
+    } finally { await shop.close(); }
+  } finally { if (real === undefined) delete process.env.QA_REPORTS; else process.env.QA_REPORTS = real; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('tests of a project that cannot be started are missing, and a build stops with code 1', { timeout: 60000 }, async () => {

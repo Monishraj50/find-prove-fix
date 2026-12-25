@@ -13,7 +13,7 @@ window.QA_API = (function () {
   function only(recorded, s) {
     const r = copy(recorded), web = r.kind === 'web', chosen = choose(r.kind, s);
     const off = new Set(web ? [...info.screens, ...info.browsers].filter((x) => ![...s.devices, ...s.browsers].includes(x.id)).map((x) => x.name) : []), away = new Set((r.personas?.people || []).filter((p) => !s.personas.includes(p.id)).map((p) => p.name));
-    r.methods = r.methods.map((m, i) => ({ ...m, ran: chosen.get(m.id).on && recorded.methods[i].ran, note: chosen.get(m.id).on ? m.note : chosen.get(m.id).note }));
+    r.methods = r.methods.map((m, i) => ({ ...m, ran: chosen.get(m.id).on && recorded.methods[i].ran, blocked: chosen.get(m.id).on && m.blocked, note: chosen.get(m.id).on ? m.note : chosen.get(m.id).note }));
     const none = (id, note) => { const m = r.methods.find((x) => x.id === id); if (m?.ran) Object.assign(m, { ran: false, note }); };
     if (web && info.screens.slice(1).every((d) => off.has(d.name))) none('phones', 'No phone or tablet was chosen');
     if (web && info.browsers.every((b) => off.has(b.name))) none('browsers', 'No other browser was chosen');
@@ -44,7 +44,8 @@ window.QA_API = (function () {
 
     applyFine(r, fine.get(targetOf(r)));
     if (r.comparison) {
-      const c = r.comparison, there = new Set(r.pages.flatMap((p) => p.issues.filter(counts).map((i) => `${i.method}|${i.title}`)));
+      const c = r.comparison, number = (x) => x.methods.filter((m) => m.ran && m.id !== 'regression').length, there = new Set(r.pages.flatMap((p) => p.issues.filter(counts).map((i) => `${i.method}|${i.title}`)));
+      if (number(r) < 0.8 * number(recorded)) { c.previousScore = null; r.history = []; } // points of other tests say nothing, as in compare.js
       c.added = c.added.filter((i) => there.has(`${i.method}|${i.title}`));
       c.fixed = c.fixed.filter((i) => !i.method || on(i.method));
       c.visual = c.visual.filter((v) => !looks.has(look(r, v)) && r.pages.some((p) => p.url === v.url && (v.screen === 'desktop' || p.screenshots[v.screen])));

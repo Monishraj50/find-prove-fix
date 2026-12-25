@@ -23,12 +23,14 @@ const counts = (i) => !i.fine && !i.once;
 /**
  * Every method that ran gets 0-100, so running more methods does not lower the grade by itself.
  * The average is then reduced for every critical problem (by 15%) and every major problem (by 2.5%), so that each fixed
- * problem raises the score. With a critical problem, C is the best possible grade.
+ * problem raises the score. With a critical problem, C is the best possible grade. When no test gave a result, there is no
+ * grade at all: nothing is known then, which is not the same as bad.
  */
 function rate(problems, ran, pages) {
+  if (!ran.length) return { points: new Map(), score: null, grade: null };
   const points = new Map(ran.map((m) => [m.id, Math.max(0, Math.round(100 - problems.filter((p) => p.method === m.id)
     .reduce((s, p) => s + COST[p.severity] * (p.whole ? 1 : 0.5 + 0.5 * (p.pages / Math.max(pages, 1))), 0)))]));
-  const number = (s) => problems.filter((p) => p.severity === s).length, average = ran.length ? [...points.values()].reduce((a, b) => a + b, 0) / ran.length : 0;
+  const number = (s) => problems.filter((p) => p.severity === s).length, average = [...points.values()].reduce((a, b) => a + b, 0) / ran.length;
   const score = Math.round(Math.min(average * 0.85 ** number('critical') * 0.975 ** number('major'), number('critical') ? 74 : 100));
   return { points, score, grade: score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 40 ? 'D' : 'F' };
 }
@@ -40,6 +42,6 @@ function summarize(pages, methods) {
   for (const m of ran) m.score = points.get(m.id);
   const totals = Object.fromEntries(SEVERITIES.map((s) => [s, problems.filter((p) => p.severity === s).length])), worst = SEVERITIES.slice(0, 3).find((s) => totals[s]);
   const then = worst && rate(problems.filter((p) => p.severity !== worst), ran, pages.length);
-  return { score, grade, next: then && { level: worst, score: then.score, grade: then.grade }, totals, problems, unsure, fine };
+  return { score, grade, next: then && then.grade ? { level: worst, score: then.score, grade: then.grade } : undefined, totals, problems, unsure, fine };
 }
 module.exports = { SEVERITIES, summarize, groupProblems, counts };
