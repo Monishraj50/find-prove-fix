@@ -35,14 +35,22 @@ test('speed: slow, heavy, jumping and chatty pages are reported', async () => {
   });
   has(r, /Slow server response \(TTFB\)/, /Heavy page/, /Many network requests/, /Page jumps while loading/, /Page is frozen while loading/, /Text files are sent uncompressed/);
 });
-test('accessibility: contrast and missing names are reported', async () => {
-  has(await check({ '/': good('<p style="color:#bbb">Faint text</p><button></button>') }), /accessibility: .*contrast/, /accessibility: Buttons must have discernible text/);
+test('accessibility: contrast, missing names and wrong settings are reported in everyday words', async () => {
+  const r = await check({ '/': good('<p style="color:#bbb">Faint text</p><button></button><div role="button" tabindex="0" aria-level="2">Go</div>') }, { only: ['accessibility'] });
+  has(r, /accessibility: Text is hard to read on its background 1 place: p/, /accessibility: Buttons without a name/, /accessibility: Setting for screen readers does not fit the element/);
+  const fix = (title) => find(r, title)[0].fix;
+  assert.match(fix(/hard to read/), /^Use a darker text .* The contrast of #bbbbbb on #ffffff is 1\.9\d*\. It should be at least 4\.5\. See https:\S+color-contrast$/);
+  assert.match(fix(/does not fit the element/), /ARIA attribute is not allowed: aria-level="2"\. See https:/, 'the exact setting must be named');
+  // Every rule has its own words, also after an update of axe-core.
+  const rules = require('axe-core').getRules(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).map((x) => x.ruleId).filter((id) => id !== 'target-size'), { WORDS } = require('../src/web/plain-words'), titles = Object.values(WORDS).map(([t]) => t);
+  assert.deepEqual(rules.filter((id) => !WORDS[id]), []);
+  assert.deepEqual(titles.filter((t, i) => titles.indexOf(t) !== i), [], 'two rules must not share a title');
 });
 test('seo: missing basics are reported, once', async () => {
   const r = await check({ '/': { headers: { ...SAFE, 'x-robots-tag': 'noindex' }, body: '<!DOCTYPE html><html><head><script type="application/ld+json">{bad}</script></head><body><h1>a</h1><h1>b</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></body></html>' } });
   has(r, /no description/, /several main headings/, /Structured data cannot be read/, /Start page is hidden from search engines/);
   assert.equal(find(r, /<title>|no title/i).length, 1); // accessibility reports it, so SEO does not
-  has(await check({ '/': { headers: SAFE, body: '<!DOCTYPE html><html><head></head><body><h1>a</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></body></html>' } }, { only: ['seo'] }), /Page has no title/, /language is not set/, /Images have no description/);
+  has(await check({ '/': { headers: SAFE, body: '<!DOCTYPE html><html><head></head><body><h1>a</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></body></html>' } }, { only: ['seo'] }), /Page has no title/, /language is not set/, /Images without a description/);
 });
 test('seo: the whole site hidden, duplicate titles and dead sitemap entries', async () => {
   const same = (t) => good(`<p>${t}</p>`, { title: 'Same title', desc: 'Same words' });

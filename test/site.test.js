@@ -79,7 +79,7 @@ test('regression: the second run is compared with the first, by problems and by 
     s.v = 2;
     const { comparison: c } = (await runTest(site.url, { ...opts, outDir: `${keep}/2` })).report;
     assert.deepEqual(c.fixed.map((x) => x.title), ['Broken image']);
-    assert.match(c.added.map((x) => x.title).join(), /Buttons must have/);
+    assert.match(c.added.map((x) => x.title).join(), /Buttons without a name/);
     assert.equal(c.visual.length, 1);
     assert.ok(fs.existsSync(`${keep}/2/${c.visual[0].diff}`));
     const [w, h] = c.visual[0].size, page = fs.readFileSync(`${keep}/2/index.html`, 'utf8');

@@ -2,6 +2,7 @@
 const axeSource = require('fs').readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const { issue, some, kb } = require('../util');
 const { findSecrets } = require('../secrets');
+const plain = require('./plain-words');
 
 const uniq = (list) => [...new Set(list)];
 
@@ -148,9 +149,9 @@ async function accessibility(page) {
   }));
   const out = res.violations.map((v) => {
     const best = v.tags.includes('best-practice'), severity = best ? (/region|landmark/.test(v.id) ? 'info' : 'minor') : /critical|serious/.test(v.impact) ? 'major' : 'minor';
-    return issue('accessibility', severity, v.help, `${v.nodes.length} place${v.nodes.length > 1 ? 's' : ''}: ${some(v.nodes.map((n) => n.target.join(' ')), 2)}`, `${v.nodes[0].failureSummary.split('\n').slice(1, 3).map((s) => s.trim()).join('. ')} See ${v.helpUrl.split('?')[0]}`);
+    return issue('accessibility', severity, plain.title(v), `${v.nodes.length} place${v.nodes.length > 1 ? 's' : ''}: ${some(v.nodes.map((n) => n.target.join(' ')), 2)}`, plain.advice(v));
   });
-  if (res.incomplete.length) out.push(issue('accessibility', 'info', 'Some accessibility points need a human look', some(res.incomplete.map((v) => v.help))));
+  if (res.incomplete.length) out.push(issue('accessibility', 'info', 'Some accessibility points need a human look', `Possibly: ${some(res.incomplete.map(plain.title))}`));
   return out;
 }
 const tapTargets = async (page) => {
@@ -165,7 +166,7 @@ function seo(dom, raw, covered) {
   if (!covered) {
     if (!dom.title) add('major', 'Page has no title', '', 'Add a <title> that says what the page is about.');
     if (!dom.lang) add('minor', 'Page language is not set', '', 'Add lang="en" (or your language) to the <html> tag.');
-    if (dom.noAlt) add('minor', 'Images have no description', `${dom.noAlt} image(s)`, 'Add an alt text to each image.');
+    if (dom.noAlt) add('minor', 'Images without a description', `${dom.noAlt} image(s)`, 'Add an alt text to each image.');
   }
   if (dom.title.length > 60) add('info', 'Title may be cut off in search results', `${dom.title.length} characters: ${dom.title}`, 'Keep the important words in the first 60 characters.');
   if (!dom.description) add('minor', 'Page has no description', '', 'Add a meta description of one or two sentences.');

@@ -42,7 +42,7 @@ test('a page that did not open the first time is tested after all', async () => 
   const r = await check({ '/': good('<a href="/shop">Shop</a><a href="/bad">Bad</a>'), '/shop': atFirst(1, { status: 503, body: 'busy' }, shop), '/bad': { status: 500, body: 'no' }, '/deep': good('<p>Deep</p>', { title: 'Deep' }) }, { ...TWO, only: ['functional', 'accessibility'] });
   assert.deepEqual(r.pages.map((p) => p.title).sort(), ['', 'Deep', 'Good page', 'Shop']);
   assert.deepEqual(find(r, /Server error/).map((i) => [new URL(i.page).pathname, !!i.once, !!i.twice]).sort(), [['/bad', false, true], ['/shop', true, false]]);
-  has(r, /accessibility: Buttons must have/);
+  has(r, /accessibility: Buttons without a name/);
   assert.deepEqual([titles(r.problems).includes('Server error'), titles(r.unsure)], [true, ['Server error']]);
 });
 
@@ -104,7 +104,7 @@ test('when the site goes away during the second look, nothing is taken back', as
   try {
     const { report: r } = await runTest(site.url, { ...TWO, only: ['functional', 'accessibility'], devices: ['desktop'], browsers: [], outDir: `${dir}/1`, onProgress: (e) => { if (e.phase === 'again') gone = true; } });
     assert.ok(opened > 0);
-    has(r, /Broken image/, /Buttons must have/);
+    has(r, /Broken image/, /Buttons without a name/);
     assert.ok(titles(r.problems).includes('Broken image') && titles(r.problems).some((t) => /Buttons/.test(t)), titles(r.problems).join());
     none({ pages: r.pages.map((p) => ({ ...p, issues: p.issues.filter((i) => i.once && i.title !== 'Server error') })) }, /./);
   } finally { await site.close(); fs.rmSync(dir, { recursive: true, force: true }); }
