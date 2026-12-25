@@ -161,6 +161,15 @@ test('a full report fits every width, stays light when the computer is set to da
     assert.match(fs.readFileSync(await renderPdf(dir), 'latin1'), /^%PDF/);
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('the report stays light on a dark computer, and also when the page around it asks for dark', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ colorScheme: 'dark' });
+    await page.setContent(renderHtml(full()));
+    const seen = await page.evaluate(() => { document.documentElement.style.colorScheme = 'dark'; const field = document.body.appendChild(document.createElement('input')), look = (e, name) => getComputedStyle(e)[name]; return [look(document.documentElement, 'colorScheme'), look(field, 'colorScheme'), look(document.body, 'backgroundColor')]; });
+    assert.ok(seen.slice(0, 2).every((x) => /light/.test(x) && !/dark/.test(x)) && seen[2] === 'rgb(255, 255, 255)', JSON.stringify(seen));
+  } finally { await browser.close(); }
+});
 test('no ring and no word is cut off by the side of a proof picture, whatever its form is', { timeout: 60000 }, async () => {
   const sizes = { phone: [360, 720], 'phone turned sideways': [720, 360], computer: [1440, 900], 'flat piece of a page': [1300, 220], 'long page': [360, 3000] };
   const spots = ([W, H]) => [[[16, H / 3, W - 80, 48]], [[2, 2, 40, 40], [W - 42, H - 42, 40, 40]], [[W - 30, H - 30, 24, 24]], [[0, H / 2, W, 40]], [[0, 0, 90, 30]]], wide = [[[700, 640], [[0, 40, 700, 60]], [360, 690, -10, -340]]].flatMap(([size, marks, edges]) => edges.map((edge) => ({ size, marks, edge })));

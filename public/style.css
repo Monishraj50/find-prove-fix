@@ -2,7 +2,7 @@
    Every color is named here, once: white paper, a light blue bench, cobalt for what can be pressed, and pink for "here". */
 @font-face{font-family:"QA Tester Sans";src:url(fonts/qa-sans.woff2) format("woff2");font-weight:400 700;font-stretch:100% 115%;font-display:swap}
 :root{
-  color-scheme:only light;
+  color-scheme:only light!important;
   --bg:#fff;--ink:#0c1036;--soft:#53597d;--line:#e0e5f6;--edge:#8990b8;--zone:#f4f6ff;
   --field:#dce5ff;--field2:#b9c9ff;--pencil:#3a4384;--thin:#a9b4e6;
   --main:#2a3df0;--main2:#1c2bc4;--on:#fff;--link:#2231d6;--tint:#ebefff;
