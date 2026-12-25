@@ -46,8 +46,12 @@ test('the report shows every part, and text from a website cannot do anything in
   const names = [...(fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8') + body(html)).matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(names.filter((n, k) => names.indexOf(n) !== k), []);
   const text = (s) => s.replace(/"/g, '&#34;').replace(/'/g, '&#39;'), rows = body(html).slice(body(html).indexOf('id="tests"'));
-  for (const m of METHODS.web) assert.equal(rows.includes(text(m.about)), m.id !== 'pwa', m.name); // only this one was not chosen:
-  assert.match(rows, /<i class="off"><\/i>Not chosen<\/h3><p class="soft">Installable web app<\/p>/);
+  for (const m of METHODS.web) assert.equal(rows.includes(text(m.about)), m.id !== 'pwa', m.name); // only this one was not chosen
+  const less = full(), why = { pwa: 'Not chosen', load: 'Needs your confirmation', links: 'Not chosen', stress: 'Needs your confirmation', scan: 'Needs your confirmation' }; for (const m of less.methods) if (why[m.id]) Object.assign(m, { ran: false, note: why[m.id] });
+  Object.assign(less.methods.find((m) => m.id === 'api'), { ran: false, blocked: true, note: 'The server did not answer' });
+  const end = renderHtml(less).split('</i>Not tested</h3>')[1].split('</section>')[0].replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+  assert.equal(end, '|Needs your confirmation|Load, Stress and spikes and Security scan|Not chosen|Links and Installable web app|', 'each reason is named once, "Not chosen" last, and what could not run is not among them');
+  assert.match(renderHtml(less), /<b>API<\/b>.{0,200}<span>Could not run<\/span><p class="small soft wrap">The server did not answer/);
   for (const id of [...body(html).matchAll(/href="#([\w-]+)"/g)].map((m) => m[1])) assert.ok(html.includes(`id="${id}"`), `link to #${id} leads nowhere`);
   const links = [...body(html).matchAll(/id="([\w-]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(links).size, links.length, 'an id is used twice');
