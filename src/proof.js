@@ -3,7 +3,9 @@
 //   at     places on the page (web/pictures.js finds them and takes the picture)     scene  how the page must look for the picture
 //   code   lines of code or of an answer, with the wrong one marked, or a list of them log    [[name, text]]: error, request, measured value ...
 //   did    what to do after opening the page, in plain sentences                     see    what happens then
+//   hint   it is no mistake of the product, so there are no steps
 // In the report it is { picture, size, marks, edge, url, code: [{ name, lines: [[number, text, marked]] }], log, steps, see }. url: the page in the picture, when it is another one.
+// edge: how far the screen goes in a picture that is wider than it. Below zero the page goes on to the left, as Arabic pages do, and the screen begins there.
 const { stepsOf } = require('./steps');
 const { hide } = require('./secrets');
 

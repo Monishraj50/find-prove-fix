@@ -47,9 +47,9 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
       if (f.screenshot) f.screenshot = await small(dir, f.screenshot, 640);
       if (f.video) f.video = newest && fs.existsSync(path.join(dir, f.video)) ? `data:video/${path.extname(f.video).slice(1)};base64,${fs.readFileSync(path.join(dir, f.video)).toString('base64')}` : null;
     }
-    // Several problems share a picture, so the pictures of the proofs are kept in a list of their own. Older runs show only the words and the code.
+    // Several problems share a picture, and so do two tests of the same shop. So the pictures of the proofs are kept in a list of their own.
     for (const p of r.proofs || []) {
-      const data = p.picture && newest && await small(dir, p.picture, Math.min(1440, Math.round(p.size[0] * 1.5)), 0.6);
+      const data = p.picture && await small(dir, p.picture, Math.min(1440, Math.round(p.size[0] * 1.5)), 0.6);
       if (data && !proofs.has(data)) proofs.set(data, `proof ${proofs.size + 1}`);
       if (data) p.picture = proofs.get(data); else for (const part of ['picture', 'size', 'marks', 'edge', 'url']) delete p[part];
     }

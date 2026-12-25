@@ -104,7 +104,15 @@ async function take(page, book, wide) {
   const file = book.next(), size = await sizeOf(page), shoot = (more) => steady(page, { path: book.at(file), type: 'jpeg', quality: 78, animations: 'disabled', timeout: 10000, ...more });
   const shown = (whole, more) => ({ picture: book.once(file), url: page.url(), size: whole, ...more });
   if (!wide) { await shoot(); return shown(size); }
-  const [full, top] = await page.evaluate(() => [document.documentElement.scrollWidth, scrollY]), screen = page.viewportSize(), whole = [Math.min(full, Math.round(screen.width * 2.5)), screen.height];
+  const screen = page.viewportSize(), [full, top, room, mirrored] = await page.evaluate(() => { const r = document.documentElement; return [r.scrollWidth, scrollY, r.clientWidth, getComputedStyle(document.body).direction === 'rtl']; }), whole = [Math.min(full, Math.round(screen.width * 2.5)), screen.height];
+  if (mirrored) { // read from right to left, a page grows to the left. There page.screenshot sees nothing
+    const left = room - whole[0], cdp = await page.context().newCDPSession(page);
+    await page.evaluate(([x, y]) => scrollTo({ left: x, top: y, behavior: 'instant' }), [left, top]);
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 78, captureBeyondViewport: true, clip: { x: left, y: top, width: whole[0], height: whole[1], scale: 1 } });
+    await cdp.detach();
+    fs.writeFileSync(book.at(file), Buffer.from(data, 'base64'));
+    return shown(whole, { edge: left });
+  }
   await shoot({ fullPage: true, clip: { x: 0, y: top, width: whole[0], height: whole[1] } });
   return shown(whole, { edge: screen.width });
 }
@@ -142,6 +150,8 @@ async function onePage(ctx, { url, scene, list }, book) {
     const places = [];
     for (const place of i.proof.at.slice(0, MARKS)) { const e = await find(page, place).catch(() => null), m = e && await e.evaluate(measure, place.words).catch(() => null); if (m) places.push({ e, words: place.words, m }); }
     if (!places.length) return null;
+    const shown = ({ m }) => +(m.box[2] > 0 && m.box[3] > 0);
+    places.sort((a, b) => shown(b) - shown(a)); // the picture is taken at the first one, so it must be one that can be seen
     const all = (key, max) => [...new Set(places.map(({ m }) => cut(m[key], max)))].filter(Boolean).slice(0, 5).join('\n'), whole = /^(body|html)$/.test(places[0].m.way); // the whole page is meant, so nothing is marked
     if (!whole) i.proof.log = [['Element', all('code', 400)], ...(i.proof.log || []).filter(([name]) => name !== 'Element'), ['Place in the page', all('way', 200)]];
     return { i, places, whole, y: places[0].m.y };
@@ -186,16 +196,18 @@ async function onePage(ctx, { url, scene, list }, book) {
 /** Takes the pictures for all findings that know their place. options: the login of the run. */
 async function takePictures(browser, pages, book, { options, say = () => {}, patience = MINUTES * 60000 }) {
   const jobs = new Map(), screens = new Map(Object.values(DEVICES).map((d) => [d.name, d.options])), end = Date.now() + patience;
-  for (const p of pages) for (const i of p.issues) {
-    if (i.severity === 'info' || i.once || !i.proof?.at?.length || i.proof.picture || !book.room(i)) continue;
-    const url = i.proof.page || p.url, device = i.device || '', key = [device, i.proof.scene || '', url].join('|');
-    if (!jobs.has(key)) jobs.set(key, { device, scene: i.proof.scene, url, list: [] });
+  for (const notes of [false, true]) for (const p of pages) for (const i of p.issues) { // what is only good to know comes last, in case the time is over
+    if ((i.severity === 'info') !== notes || i.once || !i.proof?.at?.length || i.proof.picture || !book.room(i)) continue;
+    // flat: what lies to the left of a page gets the wrong size in a sharp picture, so there one point of the page is one point of the picture.
+    const url = i.proof.page || p.url, device = i.device || '', key = [device, i.proof.scene || '', url].join('|'), flat = i.proof.scene === 'mirror' || !!p.dom?.mirrored;
+    if (!jobs.has(key)) jobs.set(key, { device, flat, scene: i.proof.scene, url, list: [] });
     jobs.get(key).list.push(i);
   }
   let done = 0;
-  await pool([...new Set([...jobs.values()].map((j) => j.device))], 2, async (device) => {
-    const screen = screens.get(device) || DEVICES.desktop.options, ctx = await browser.newContext({ ...options, deviceScaleFactor: SHARP, ...screen, serviceWorkers: 'block' });
-    await pool([...jobs.values()].filter((j) => j.device === device), 3, async (job) => { if (Date.now() > end) return; say(`Taking pictures of the problems: ${job.url}`, done++, jobs.size); await onePage(ctx, job, book); });
+  const kind = (j) => `${j.device} ${j.flat}`;
+  await pool([...new Map([...jobs.values()].map((j) => [kind(j), j])).values()], 2, async (first) => {
+    const screen = screens.get(first.device) || DEVICES.desktop.options, ctx = await browser.newContext({ ...options, deviceScaleFactor: SHARP, ...screen, ...(first.flat && { deviceScaleFactor: 1 }), serviceWorkers: 'block' });
+    await pool([...jobs.values()].filter((j) => kind(j) === kind(first)), 3, async (job) => { if (Date.now() > end) return; say(`Taking pictures of the problems: ${job.url}`, done++, jobs.size); await onePage(ctx, job, book); });
     await ctx.close();
   });
 }

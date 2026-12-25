@@ -53,6 +53,8 @@ async function keyboard(page) {
 const layoutTools = () => {
   const label = (e) => (e.innerText || e.alt || e.getAttribute('aria-label') || e.id || e.className || e.tagName).toString().trim().replace(/\s+/g, ' ').slice(0, 40) || e.tagName.toLowerCase();
   const name = (e) => [label(e), window.__place?.(e)];
+  // An Arabic page is read from right to left and grows to the left. start and end count from the side where the reading begins. Phones open such a page scrolled to its end.
+  const along = (b) => { const width = document.documentElement.clientWidth, x = scrollX; return getComputedStyle(document.body).direction === 'rtl' ? { start: width - b.right - x, end: width - b.left - x } : { start: b.left + x, end: b.right + x }; };
   window.__layout = {
     label, name,
     cut: () => new Set([...document.querySelectorAll('body *')].filter((e) => {
@@ -60,14 +62,14 @@ const layoutTools = () => {
       const s = getComputedStyle(e), wide = e.scrollWidth > e.clientWidth + 2, high = e.scrollHeight > e.clientHeight + 4;
       return s.visibility !== 'hidden' && (s.overflow !== 'visible' ? (wide || high) && !/auto|scroll/.test(s.overflow) : wide && s.display !== 'inline' && /button|a|label|th|td|h\d/i.test(e.tagName));
     })),
-    // Text beyond the right edge that no scrolling can reach.
+    // Text beyond the edge where a line ends, which no scrolling can reach.
     lost: () => {
       const width = document.documentElement.clientWidth, out = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       while (walk.nextNode()) {
         const e = walk.currentNode.parentElement;
         if (walk.currentNode.data.trim().length < 3 || e.closest('script,style,noscript')) continue;
-        const b = e.getBoundingClientRect(), s = getComputedStyle(e);
-        if (!b.width || s.visibility === 'hidden' || b.left < 0 || b.left > width - 10 || b.right < width + 10) continue;
+        const b = e.getBoundingClientRect(), s = getComputedStyle(e), { start, end } = along(b);
+        if (!b.width || s.visibility === 'hidden' || start < 0 || start > width - 10 || end < width + 10) continue;
         let boxed = false;
         for (let p = e; p && p !== document.body; p = p.parentElement) { const c = getComputedStyle(p); if (/auto|scroll|hidden|clip/.test(c.overflowX) || c.position === 'fixed') boxed = true; }
         if (!boxed) out.push(name(e));
@@ -78,7 +80,7 @@ const layoutTools = () => {
       const root = document.documentElement, width = root.clientWidth;
       if (root.scrollWidth <= width + 1 || [root, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX))) return null;
       // Data tables, maps and code may scroll sideways, but in their own box and not the whole page.
-      const wide = [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > width + 1 && getComputedStyle(e).position !== 'fixed'; });
+      const wide = [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && along(r).end > width + 1 && getComputedStyle(e).position !== 'fixed'; });
       return { by: document.documentElement.scrollWidth - width, who: wide.filter((e) => !wide.some((o) => o !== e && e.contains(o))).slice(0, 3).map((e) => [`<${e.tagName.toLowerCase()}> ${label(e)}`, window.__place?.(e)]) };
     },
     /** Lines and letters further apart, as people with dyslexia set it. */
@@ -109,6 +111,7 @@ const SCENES = {
   zoom: (page) => page.setViewportSize(ZOOMED).then(() => page.waitForTimeout(200)),
   spread: async (page) => { await page.evaluate(layoutTools); await page.evaluate(() => { window.__layout.spread(); }); },
   long: async (page) => { await page.evaluate(layoutTools); await page.evaluate(() => { window.__layout.lengthen(); }); },
+  mirror: (page) => page.evaluate(() => { const root = document.documentElement; root.dir = root.dir === 'rtl' ? 'ltr' : 'rtl'; }),
 };
 
 /** The parts that make a page wider than its screen: [name, place]. */
@@ -152,7 +155,7 @@ async function translation(page) {
   const out = [];
   if (r.cut.length) out.push(issue('languages', 'minor', 'Longer translations do not fit', quote(names(r.cut)), 'Let buttons, menus and headings grow or wrap. German and Finnish texts are often 30 to 100% longer.', { at: at(r.cut), scene: 'long' }));
   if (r.wide) out.push(issue('languages', 'minor', 'Longer translations push the page sideways', some(names(r.wide.who)), 'Let menus and tables wrap when texts get longer.', { at: at(r.wide.who), scene: 'long', wide: true }));
-  if (r.mirrored) out.push(issue('languages', 'info', 'Layout breaks for right-to-left languages', some(names(r.mirrored.who)), 'Needed for Arabic, Hebrew and Persian. Use margin-inline-start and similar instead of left and right.'));
+  if (r.mirrored) out.push(issue('languages', 'info', 'Layout breaks for right-to-left languages', some(names(r.mirrored.who)), 'Needed for Arabic, Hebrew and Persian. Use margin-inline-start and similar instead of left and right.', { at: at(r.mirrored.who), scene: 'mirror', wide: true }));
   return out;
 }
 
@@ -174,7 +177,7 @@ async function phoneLayout(page, phone, html = '') {
       viewport: !!document.querySelector('meta[name="viewport" i]'), sideways: window.__layout.sideways(), lost: window.__layout.lost(),
       small: [...small].map(([e, px]) => [`${window.__layout.label(e)} (${Math.round(px * 10) / 10} px)`, window.__place?.(e)]),
       covers: share && share.part > 0.4 ? { part: Math.round(share.part * 100), name: window.__layout.label(share.e), at: window.__place?.(share.e) } : null,
-      zooms: [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=hidden]),select,textarea')].filter((e) => visible(e) && parseFloat(getComputedStyle(e).fontSize) < 16).length,
+      zooms: [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=hidden]),select,textarea')].filter((e) => visible(e) && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => [window.__layout.label(e), window.__place?.(e)]),
     };
   });
   const out = [], add = (sev, title, detail, fix, proof) => out.push(issue('phones', sev, title, detail, fix, proof));
@@ -183,7 +186,7 @@ async function phoneLayout(page, phone, html = '') {
   else if (r.lost.length) add('major', 'Text is cut off at the edge of the screen', quote(names(r.lost)), 'The page hides what does not fit. Let the text wrap instead.', { at: at(r.lost) });
   if (r.small.length) add('minor', 'Text is too small', some(names(r.small)), 'Use at least 12 pixels, better 16.', { at: at(r.small) });
   if (r.covers) add('minor', 'Fixed bar or pop-up covers much of the screen', `"${r.covers.name}" covers ${r.covers.part}%`, 'Make it smaller, or let it scroll away on small screens.', { at: [r.covers.at] });
-  if (phone && r.zooms) add('info', 'iPhones zoom in when a field is tapped', `${r.zooms} field(s) with text smaller than 16 pixels`, 'Use a font size of 16 pixels or more in form fields.');
+  if (phone && r.zooms.length) add('info', 'iPhones zoom in when a field is tapped', `${r.zooms.length} field(s) with text smaller than 16 pixels`, 'Use a font size of 16 pixels or more in form fields.', { at: at(r.zooms) });
   return out;
 }
 

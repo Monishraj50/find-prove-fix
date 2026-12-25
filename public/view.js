@@ -80,8 +80,9 @@
   }
   /** The picture, or a part of it, with a ring around each place. The rings lie on top, so the picture itself stays as it was. A small one has no words. */
   function marked(src, { size: [W, H], marks, edge }, [x, y, w, h], alt = '', { small, now } = {}) {
-    const pc = (n, of) => `${+((100 * n) / of).toFixed(2)}%`, at = (a, b, c, d) => `left:${pc(a - x, w)};top:${pc(b - y, h)};width:${pc(c, w)};height:${pc(d, h)}`;
-    return `<span class="cut" style="aspect-ratio:${w}/${h}"><img src="${src}" alt="${esc(alt)}"${now ? '' : ' loading="lazy"'} style="${at(0, 0, W, H)}">${edge ? `<em style="left:${pc(edge - x, w)}">${small ? '' : 'Edge of the screen'}</em>` : ''}${marks.map((m) => `<i style="${at(...m)}"></i>`).join('')}</span>`;
+    const pc = (n, of) => `${+((100 * n) / of).toFixed(2)}%`, side = (n, of) => `max(var(--ring),${pc(n, of)})`, line = Math.abs(edge) - x; // side: a ring that touches the side of the picture stays whole
+    const rings = marks.filter(([a, b, c, d]) => a < x + w && a + c > x && b < y + h && b + d > y).map(([a, b, c, d]) => `<i style="inset:${side(b - y, h)} ${side(x + w - a - c, w)} ${side(y + h - b - d, h)} ${side(a - x, w)}"></i>`).join('');
+    return `<span class="cut" style="aspect-ratio:${w}/${h}"><img src="${src}" alt="${esc(alt)}"${now ? '' : ' loading="lazy"'} style="left:${pc(-x, w)};top:${pc(-y, h)};width:${pc(W, w)};height:${pc(H, h)}">${edge ? `<em${line > w / 2 ? ' class="back"' : ''} style="left:${pc(line, w)}">${small ? '' : '<b>Edge of the screen</b>'}</em>` : ''}${rings}</span>`; // the words stand where there is more room
   }
 
   /** Values over a few steps. Drawn at the real width, so that the texts stay readable on a phone. */

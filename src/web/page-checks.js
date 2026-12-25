@@ -75,7 +75,7 @@ function readContent(page) {
     const ids = new Set([...document.querySelectorAll('[id],a[name]')].flatMap((e) => [e.id, e.getAttribute('name')]));
     return {
       title: document.title.trim(), description: meta('description'), canonical: document.querySelector('link[rel="canonical" i]')?.href || '',
-      robots: meta('robots'), viewport: meta('viewport'), openGraph: !!meta('og:title'), icon: !!document.querySelector('link[rel~="icon" i]'),
+      mirrored: getComputedStyle(document.body || document.documentElement).direction === 'rtl', robots: meta('robots'), viewport: meta('viewport'), openGraph: !!meta('og:title'), icon: !!document.querySelector('link[rel~="icon" i]'),
       manifest: document.querySelector('link[rel="manifest" i]')?.href || '', lang: document.documentElement.lang, charset: document.characterSet, doctype: document.compatMode === 'CSS1Compat', asked: window.__qa?.asked || [],
       h1: document.querySelectorAll('h1').length, noAlt: images.filter((i) => !i.hasAttribute('alt')).length, noAltAt: images.filter((i) => !i.hasAttribute('alt')).slice(0, 8).map(place),
       structured: [...document.querySelectorAll('script[type="application/ld+json" i]')].map((s) => { try { JSON.parse(s.textContent); return ''; } catch (e) { return e.message; } }).filter(Boolean),
@@ -193,12 +193,14 @@ async function accessibility(page, raw = {}) {
   const res = await page.evaluate(() => window.axe.run(document, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] }, rules: { 'target-size': { enabled: false }, 'page-has-heading-one': { enabled: false } }, resultTypes: ['violations', 'incomplete'],
   }));
+  const reasons = (nodes) => uniq(nodes.slice(0, 4).map((n) => [...n.any, ...n.all, ...n.none].map((c) => c.message).join('\n'))).join('\n');
   const out = res.violations.map((v) => {
     const best = v.tags.includes('best-practice'), severity = best ? (/region|landmark/.test(v.id) ? 'info' : 'minor') : /critical|serious/.test(v.impact) ? 'major' : 'minor';
-    const code = HEAD_RULES[v.id] && lineWith(HTML, raw.html, HEAD_RULES[v.id]), reason = uniq(v.nodes.slice(0, 4).map((n) => [...n.any, ...n.all, ...n.none].map((c) => c.message).join('\n'))).join('\n');
-    return issue('accessibility', severity, plain.title(v), `${v.nodes.length} place${v.nodes.length > 1 ? 's' : ''}: ${some(v.nodes.map((n) => n.target.join(' ')), 2)}`, plain.advice(v), { ...(code ? { code } : HEAD_RULES[v.id] ? {} : { at: v.nodes.slice(0, 8).map((n) => spot(n.target)) }), log: [['Element', uniq(v.nodes.slice(0, 5).map((n) => n.html)).join('\n')], ['Why', reason], ['Rule', `${v.id}: ${v.help}\n${v.helpUrl.split('?')[0]}`]] });
+    const code = HEAD_RULES[v.id] && lineWith(HTML, raw.html, HEAD_RULES[v.id]);
+    return issue('accessibility', severity, plain.title(v), `${v.nodes.length} place${v.nodes.length > 1 ? 's' : ''}: ${some(v.nodes.map((n) => n.target.join(' ')), 2)}`, plain.advice(v), { ...(code ? { code } : HEAD_RULES[v.id] ? {} : { at: v.nodes.slice(0, 8).map((n) => spot(n.target)) }), log: [['Element', uniq(v.nodes.slice(0, 5).map((n) => n.html)).join('\n')], ['Why', reasons(v.nodes)], ['Rule', `${v.id}: ${v.help}\n${v.helpUrl.split('?')[0]}`]] });
   });
-  if (res.incomplete.length) out.push(issue('accessibility', 'info', 'Some accessibility points need a human look', `Possibly: ${some(res.incomplete.map(plain.title))}`));
+  const open = res.incomplete.filter((v) => !HEAD_RULES[v.id]).flatMap((v) => v.nodes.slice(0, 8));
+  if (res.incomplete.length) out.push(issue('accessibility', 'info', 'Some accessibility points need a human look', `Possibly: ${some(res.incomplete.map(plain.title))}`, '', { at: open.slice(0, 8).map((n) => spot(n.target)), did: ['Look at these places yourself. A program cannot decide about them'], log: [['Why', reasons(open)]] }));
   return out;
 }
 async function tapTargets(page) {
@@ -221,7 +223,7 @@ function seo(dom, raw, covered) {
   if (dom.title.length > 60) add('info', 'Title may be cut off in search results', `${dom.title.length} characters: ${dom.title}`, 'Keep the important words in the first 60 characters.');
   if (!dom.description) add('minor', 'Page has no description', '', 'Add a meta description of one or two sentences.');
   if (dom.h1 === 0) add('minor', 'Page has no main heading', '', 'Add one <h1> heading.', { at: ['body'], code: lineWith(HTML, raw.html, ['<main', '<h2', '<body']) });
-  if (dom.h1 > 1) add('info', 'Page has several main headings', `${dom.h1} <h1> headings`, 'Keep one <h1> and use <h2> for the rest.');
+  if (dom.h1 > 1) add('info', 'Page has several main headings', `${dom.h1} <h1> headings`, 'Keep one <h1> and use <h2> for the rest.', { at: Array.from({ length: Math.min(dom.h1, 8) }, (_, n) => [`h1 >> nth=${n}`]), ...line('<h1') });
   if (!dom.canonical) add('info', 'Main address of the page is not named', 'No <link rel="canonical">', 'Add it, so that search engines do not list copies of the page separately.');
   if (/noindex/i.test(dom.robots + (raw.headers['x-robots-tag'] || ''))) add(raw.start ? 'major' : 'info', raw.start ? 'Start page is hidden from search engines' : 'Page is hidden from search engines', 'noindex is set', 'Remove noindex if people should find this page.', /noindex/i.test(dom.robots) ? line('noindex') : { code: answer(url(raw), raw.status || 200, raw.headers, { wrong: ['x-robots-tag'] }) });
   if (dom.structured.length) add('minor', 'Extra data for search engines cannot be read', dom.structured[0], 'Fix the JSON in the application/ld+json block.', line('application/ld+json'));

@@ -116,7 +116,7 @@ async function seo(ctx, site, { pages, status, copies }) {
   }
   const loose = copies.filter(([, , canonical]) => !canonical);
   if (loose.length) add('minor', 'One page has several addresses', some(loose.map(([a, b]) => `${a} = ${b}`), 2), 'Choose one address and name it with <link rel="canonical">.', { log: [['Same content', loose.map(([a, b]) => `${a}\n  ${b}`).join('\n')]] });
-  if (!pages[0].dom?.icon && !(await get(ctx, `${site.origin}/favicon.ico`))?.ok()) add('info', 'No site icon', 'Browser tabs and bookmarks show an empty icon', 'Add a favicon.');
+  if (!pages[0].dom?.icon && !(await get(ctx, `${site.origin}/favicon.ico`))?.ok()) add('info', 'No site icon', 'Browser tabs and bookmarks show an empty icon', 'Add a favicon.', { code: lineWith('HTML of the page', pages[0].source, ['<title', '<head', '<html']) });
   return out;
 }
 

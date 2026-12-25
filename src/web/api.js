@@ -19,7 +19,7 @@ function gradeCalls(calls) {
     else if (c.ms > 1000) out.push(issue('api', c.ms > 3000 ? 'major' : 'minor', 'API answers slowly', `${c.ms} ms: ${what}`, 'Look for missing database indexes, or keep the result for a while (caching).', { ...proof, log: [['Measured', `${c.ms} ms until the whole answer was there`], ...proof.log] }));
     if (c.badJson) out.push(issue('api', 'major', 'API answer cannot be read', `Says it is JSON but is not: ${what}`, 'Often an error page is sent instead of data. Open the address to see it.', { ...proof, ...(c.headers && { code: answer(what, c.status, c.headers, { body: c.body, wrong: ['content-type'] }) }) }));
   }
-  for (const [what, n] of repeats) if (n > 3) out.push(issue('api', 'info', 'Same API call is repeated', `${n} times on one page: ${what}`, 'Load it once and keep the result.'));
+  for (const [what, n] of repeats) if (n > 3) out.push(issue('api', 'info', 'Same API call is repeated', `${n} times on one page: ${what}`, 'Load it once and keep the result.', { see: `This call is in the list ${n} times`, log: [['Call', what]] }));
   return out;
 }
 

@@ -5,7 +5,7 @@ const { HIDE } = require('./settings');
 
 const TOOLS = 'Open the developer tools (F12)', NETWORK = `${TOOLS}, tab Network, and load the page again`, SOURCE = 'Show the source of the page (Ctrl + U)', HEADERS = `${TOOLS}, tab Network, load the page again and click its first entry`;
 const SCREENS = { Tablet: 'a tablet', 'iPhone size': 'an iPhone', 'Small Android': 'a small Android phone', 'Phone sideways': 'a phone that is turned sideways' };
-const LOOK = { zoom: ['Make the window 1280 pixels wide and zoom to 400%'], spread: ['Set lines and letters further apart, as people with dyslexia do (WCAG 1.4.12 names the values)'], long: ['Make the texts longer, as a translation would'] };
+const LOOK = { zoom: ['Make the window 1280 pixels wide and zoom to 400%'], spread: ['Set lines and letters further apart, as people with dyslexia do (WCAG 1.4.12 names the values)'], long: ['Make the texts longer, as a translation would'], mirror: [`${TOOLS} and write dir="rtl" into the <html> tag`] };
 /** What to do on a page when the check did not say it itself. */
 const USUAL = {
   functional: [`${TOOLS}, tab Console and tab Network, and load the page again`], security: [HEADERS], speed: [`${TOOLS}, tab Performance, and record while the page loads`], privacy: [`${TOOLS}, tab Network`], api: [NETWORK], accessibility: [SOURCE], seo: [SOURCE], memory: [`${TOOLS}, tab Memory`],
@@ -51,5 +51,6 @@ function code(r, page, i) {
   return { steps: f.did || (first ? [`Open ${first.name}${line ? ` and go to line ${line}` : ''}`] : []), see: f.see };
 }
 
-const stepsOf = (r, page, i) => ({ web, android: app, ios: app, code })[r.kind]?.(r, page, i) || { steps: [] };
+/** A hint, such as a check that could not finish, is no mistake of the product. There is nothing to see again. */
+const stepsOf = (r, page, i) => (!i.proof?.hint && { web, android: app, ios: app, code }[r.kind]?.(r, page, i)) || { steps: [] };
 module.exports = { stepsOf, sentence, NETWORK };

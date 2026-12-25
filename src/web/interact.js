@@ -75,7 +75,7 @@ async function explore({ ctx, blocked, book }, p, tried, max = 40) {
     if (errors.length) await add('major', 'Clicking causes a script error', `"${label}": ${errors[0]}`, 'Click this control with the browser console open and fix the script named here.', { console: true, did, see: 'The console shows this error', ...(await errorProof(errors[0], seen.stacks.get(errors[0]), p.code)) }, [handle]);
     for (const r of seen.server.slice(0, 2)) await add('critical', 'Clicking causes a server error', `"${label}": ${lineOf(r)}`, 'Check the server log for this address.', { did, see: `The server answers with HTTP ${r.status()}`, ...(await answered(r)) }, [handle]);
     const dead = !changed && !seen.activity && !errors.length;
-    if (dead) await add('info', 'Control does nothing visible', `"${label}"`, 'Try it by hand. It may be a dead button.', { did, see: 'Nothing on the page changes' });
+    if (dead) await add('info', 'Control does nothing visible', `"${label}"`, 'Try it by hand. It may be a dead button.', { did, see: 'Nothing on the page changes' }, [handle]);
     if (seen.activity) changed = true;
     note(errors.length || seen.server.length ? 'error' : dead ? 'no effect' : 'works');
   };
@@ -103,7 +103,7 @@ async function explore({ ctx, blocked, book }, p, tried, max = 40) {
       }
     }
     p.metrics.inp = await page.evaluate(() => window.__qa?.slowest || 0).catch(() => 0);
-  } catch (e) { await add('info', 'Clicking stopped early', firstLine(e)); }
+  } catch (e) { await add('info', 'Clicking stopped early', firstLine(e), '', { hint: true }); }
   await page.close().catch(() => {});
   p.actions = actions;
   p.issues.push(...issues);
@@ -208,7 +208,7 @@ async function monkey({ ctx, blocked, book }, p, { seed, actions = 60 }) {
       if (stopped || leaving || alive !== 'ok' || page.url().split('#')[0] !== p.url.split('#')[0]) await openPage(); else read += errors.length;
     }
     if (seen.crashed) add('critical', 'Page crashes', `After ${last} (action ${did}, seed ${seed})`, 'Repeat the test with this seed while the browser console is open.', { ...steps(), see: 'The page crashes' });
-  } catch (e) { if (!seen.crashed) add('info', 'Random use stopped early', firstLine(e)); }
+  } catch (e) { if (!seen.crashed) add('info', 'Random use stopped early', firstLine(e), '', { hint: true }); }
   // Errors that a plain click also causes are already reported there.
   const known = [...(p.first?.issues || []), ...p.issues].filter((i) => i.method === 'clicking').map((i) => i.detail).join('\n');
   for (const [e, [when, { proof }]] of found) if (!known.includes(e)) add('major', 'Random use causes an error', `${e}, ${when} (seed ${seed})`, 'Repeat the action described here with the browser console open.', proof);

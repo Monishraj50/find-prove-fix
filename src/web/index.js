@@ -164,7 +164,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
       fine = await testApi(say);
       if (chosen.get('api').note) return;
       did('api', 'Only this one address was called');
-      onSite([issue('api', 'info', 'Only one address of the API was tested', 'No description (OpenAPI or Swagger) was found at the usual places', 'Give the address of the description, or write your own API tests, such as: GET /orders -> 200 has total')]);
+      onSite([issue('api', 'info', 'Only one address of the API was tested', 'No description (OpenAPI or Swagger) was found at the usual places', 'Give the address of the description, or write your own API tests, such as: GET /orders -> 200 has total', { hint: true })]);
     });
     await part(['errors', 'security'], 'site', async (say) => {
       say('Checking wrong addresses and the certificate');
@@ -178,7 +178,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
   did('functional', plural(pages.length, 'page') + (found.untested ? `, ${found.untested} more found but not tested` : ''));
   for (const id of IN_CRAWL.slice(1)) if (on(id) && worked.has(id)) did(id, `${plural(pages.filter((p) => p.dom && !p.issues.some((i) => i.method === id && i.broke)).length, 'page')} checked`);
   if (loginFailed) onSite([{ ...issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}. Pages behind the login were not tested`, 'Correct the login steps and run the test again.', loginFailed.proof), twice: !!loginFailed.again }]);
-  if (found.refused.length) onSite([issue('functional', 'info', 'Some pages need a login or refuse test programs', some(found.refused), 'Add login steps to test these pages too.')]);
+  if (found.refused.length) onSite([issue('functional', 'info', 'Some pages need a login or refuse test programs', some(found.refused), 'Add login steps to test these pages too.', { hint: true })]);
   // whole: everything the first look has seen of the site. Some tests need this picture, not that of a few pages.
   const good = pages.filter((p) => p.dom), whole = again ? first.pages.filter((p) => p.dom) : good, these = (id) => good.filter((p) => at(id, p.url));
   const safe = { ...(await guardedContext(browser, { ...DEVICES.desktop.options, ...options })), book };

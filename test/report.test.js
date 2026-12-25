@@ -161,13 +161,21 @@ test('a full report fits every width, stays light when the computer is set to da
     assert.match(fs.readFileSync(await renderPdf(dir), 'latin1'), /^%PDF/);
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
-test('no ring is cut off by the edge of a proof picture, whatever its form is', () => {
-  const sizes = { phone: [360, 720], 'phone turned sideways': [720, 360], computer: [1440, 900], 'flat piece of a page': [1300, 220], 'long page': [360, 3000] }, spots = ([W, H]) => [[[16, H / 3, W - 80, 48]], [[2, 2, 40, 40], [W - 42, H - 42, 40, 40]], [[W - 30, H - 30, 24, 24]]];
-  for (const [name, size] of Object.entries(sizes)) for (const marks of spots(size)) {
-    const pages = [{ url: '/', depth: 0, title: 'Start', screenshots: {}, issues: [{ method: 'clicking', severity: 'major', title: 'Place', detail: '', fix: '', proof: 0 }] }], html = render({ kind: 'web', target: '/', startedAt: '2026-12-25T10:00:00.000Z', durationMs: 1, devices: [], browsers: [], groups: GROUPS, opened: true, pages, methods: METHODS.web.map((m) => ({ ...m, ran: true, note: '' })), proofs: [{ picture: 'proof/1.png', size, marks }], ...summarize(pages, METHODS.web.map((m) => ({ ...m, ran: true, note: '' }))) });
-    const rings = [...html.match(/<span class="cut"[^]*?<\/span>/)[0].matchAll(/<i style="left:([\d.-]+)%;top:([\d.-]+)%;width:([\d.]+)%;height:([\d.]+)%"/g)].map((x) => x.slice(1).map(Number));
-    assert.ok(rings.length === marks.length && rings.every(([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= 100.1 && y + h <= 100.1), `${name}: ${JSON.stringify(rings)}`);
-  }
+test('no ring and no word is cut off by the side of a proof picture, whatever its form is', { timeout: 60000 }, async () => {
+  const sizes = { phone: [360, 720], 'phone turned sideways': [720, 360], computer: [1440, 900], 'flat piece of a page': [1300, 220], 'long page': [360, 3000] };
+  const spots = ([W, H]) => [[[16, H / 3, W - 80, 48]], [[2, 2, 40, 40], [W - 42, H - 42, 40, 40]], [[W - 30, H - 30, 24, 24]], [[0, H / 2, W, 40]], [[0, 0, 90, 30]]], wide = [[[700, 640], [[0, 40, 700, 60]], [360, 690, -10, -340]]].flatMap(([size, marks, edges]) => edges.map((edge) => ({ size, marks, edge })));
+  const proofs = [...Object.values(sizes).flatMap((size) => spots(size).map((marks) => ({ size, marks }))), ...wide].map((p) => ({ picture: 'proof/1.png', ...p })), methods = METHODS.web.map((m) => ({ ...m, ran: true, note: '' }));
+  const pages = [{ url: '/', depth: 0, title: 'Start', screenshots: {}, issues: proofs.map((p, n) => ({ method: 'clicking', severity: 'major', title: `Form ${n}`, detail: '', fix: '', proof: n })) }], browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(renderHtml({ kind: 'web', target: '/', startedAt: '2026-12-25T10:00:00.000Z', durationMs: 1, devices: [], browsers: [], groups: GROUPS, opened: true, pages, methods, proofs, ...summarize(pages, methods) }));
+    for (const width of [390, 1200]) {
+      await page.setViewportSize({ width, height: 800 });
+      const seen = await page.evaluate(() => { document.querySelectorAll('details').forEach((d) => { d.open = true; }); return [...document.querySelectorAll('.problem')].map((p) => { const c = p.querySelector('.cut'), box = c.getBoundingClientRect(), out = (e, more) => { const r = e.getBoundingClientRect(); return Math.max(box.left - r.left, box.top - r.top, r.right - box.right, r.bottom - box.bottom) + more; }, px = (e, name) => parseFloat(getComputedStyle(e)[name]); return { title: p.querySelector('h4').innerText, wide: box.width, rings: [...c.querySelectorAll('i')].map((i) => out(i, px(i, 'outlineOffset') + px(i, 'outlineWidth'))), words: [...c.querySelectorAll('b')].map((b) => out(b, 0)) }; }); });
+      assert.equal(seen.length, proofs.length);
+      for (const s of seen) { const p = proofs[s.title.slice(5)]; assert.ok(s.wide > 200 && s.rings.length === p.marks.length && s.words.length === (p.edge ? 1 : 0) && [...s.rings, ...s.words].every((x) => x < 0.6), `${width} wide, ${JSON.stringify(p)}: ${JSON.stringify(s)}`); }
+    }
+  } finally { await browser.close(); }
 });
 
 test('the proof of a problem: the ring lies on the place, each place has its own way, and a developer gets everything as text', { timeout: 120000 }, async () => {

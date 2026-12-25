@@ -53,9 +53,27 @@ test('the marks are exactly on the place that is meant, wherever it is on the pa
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('when the first place is hidden, the picture shows the next one', async () => {
+  const dir = tmp();
+  try {
+    const r = await check({ '/': good(`<h1 style="display:none">Hidden</h1><div style="height:1500px"></div><h1 style="${RED};width:200px;height:40px">Seen</h1>`).body.replace('<h1>Good page</h1>', '') }, { only: ['seo'] }, { keep: dir });
+    const p = proofOf(r, /several main headings/); assert.equal(p.marks.length, 1);
+    await marksAreRed(dir, r, [p]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('the ring lies around the words that people see, not around the whole column', async () => {
   const p = proofOf(await check({ '/': good('<p style="color:#ccc">Pale words</p><p style="color:#ccc;background:#f8f8f8">Pale words</p>') }, { only: ['accessibility'] }), /Text is hard to read/), [words, box] = p.marks;
   assert.ok(words[2] < 120 && words[3] < 40 && box[2] > 600 && words[0] === box[0], JSON.stringify(p.marks));
+});
+test('what is only good to know has a picture too, and a hint has no steps', async () => {
+  const r = await check({ '/': good(`<button>Help</button><h1>Second heading</h1><form action="/x" method="post"><label>Name <input name="n" style="font-size:12px"></label></form><p style="background:linear-gradient(#777,#888);color:#999">On a picture</p><div style="position:absolute;right:1300px;width:300px">Only made for English</div>`), '/favicon.ico': { status: 404, body: '' } }, { only: ['clicking', 'forms', 'seo', 'accessibility', 'phones', 'languages', 'functional'], devices: ['mobile'] });
+  const seen = (re) => { const p = proofOf(r, re); assert.ok(p.picture && p.marks.length, `${re} ${JSON.stringify(p)}`); return p; };
+  const help = seen(/Control does nothing visible "Help"/); assert.deepEqual([help.steps.at(-1), help.see], ['Click "Help"', 'Nothing on the page changes']);
+  seen(/Form has no send button/); seen(/iPhones zoom in/); assert.match(seen(/Layout breaks for right-to-left/).steps.at(-1), /write dir="rtl" into the <html> tag/); assert.equal(seen(/several main headings/).marks.length, 2);
+  assert.match(seen(/need a human look .*hard to read/).steps.at(-1), /^Look at these places yourself/);
+  assert.match(JSON.stringify(proofOf(r, /No site icon/).code), /<title>/);
+  const [hint] = find(await check({ '/': good('<a href="/a">A</a>'), '/a': { status: 429, body: 'Too many' } }, { only: ['functional', 'links'] }), /need a login or refuse/);
+  assert.ok(hint && hint.proof === undefined, `a hint is no mistake, so there are no steps: ${JSON.stringify(hint)}`);
 });
 test('a page that builds itself after loading gets its pictures too, with images that load late', async () => {
   const dir = tmp(), late = `<div style="height:2200px"></div><img src="/red.svg" loading="lazy" width="300" height="100" alt=""><button style="${RED};width:90px;height:40px"></button>`;
@@ -76,6 +94,23 @@ test('zoomed, sideways and on phones the picture shows the page as it was, with 
     await marksAreRed(dir, r, [zoom, phone]);
     for (const [p, edge] of [[zoom, 320], [phone, 390]]) assert.ok(p.edge === edge && p.size[0] > 600 && p.marks[0][2] === 600, JSON.stringify([p.size, p.edge, p.marks]));
     assert.match(zoom.steps.join(), /zoom to 400%/); assert.match(phone.steps.join(), /Use an iPhone, or make the window 390 pixels wide/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('pages that are read from right to left: what lies outside on the left is found, seen and marked', async () => {
+  const dir = tmp(), ARABIC = { lang: 'ar" dir="rtl' }, part = (style) => `<div style="${RED};${style};height:60px">Wide</div>`;
+  try {
+    const r = await check({
+      '/': good(`<p>مرحبا</p>${part('width:600px')}<a href="/cut">Cut</a> <a href="/english">English</a>`, ARABIC),
+      '/cut': good(`<style>html{overflow-x:hidden}</style><p style="width:700px">هذا النص أطول بكثير من الشاشة ولا يمكن قراءته كله على الهاتف</p>`, { title: 'Cut', ...ARABIC }),
+      '/english': good(`${part('position:absolute;right:1500px;width:200px')}`, { title: 'English' }),
+    }, { only: ['phones', 'languages', 'zoom'], devices: ['desktop', 'mobile'] }, { keep: dir });
+    const phone = proofOf(r, /phones: Page scrolls sideways 218 pixels too wide: <div> Wide/), zoom = proofOf(r, /sideways at 400% zoom/), english = proofOf(r, /Layout breaks for right-to-left languages <div> Wide/);
+    await marksAreRed(dir, r, [phone, zoom, english]);
+    // The screen, 390 pixels wide, begins where the outside ends.
+    assert.deepEqual([phone.edge, phone.size[0], phone.marks[0][0], phone.marks[0][2]], [-218, 608, 0, 600]);
+    assert.ok(english.edge < -200 && english.marks[0][0] + english.marks[0][2] < -english.edge + 1, JSON.stringify([english.size, english.edge, english.marks]));
+    assert.ok(find(r, /Text is cut off at the edge/).length, 'text that is cut off on the left');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
