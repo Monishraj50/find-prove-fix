@@ -55,6 +55,9 @@ another place, unless you choose "Everywhere". What was marked is listed below t
 **A new look** of a page is shown next to the old one, and the line between them can be moved. Press "The new look is right",
 and later tests compare with the new pictures. Until then the change is reported again each time, so that it cannot be missed.
 
+**What is new, what is fixed.** A run is compared with the newest earlier one that had the same tests. So a quick test in
+between does not hide what changed since the last full test.
+
 The list is in `reports/fine.json`. Copy it into your project to use it on another computer or in an automatic build:
 `--fine fine.json`. `--new-look` approves all new pictures of a run.
 
