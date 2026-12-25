@@ -31,6 +31,9 @@ const risky = (label) => !/^cancel$|\bTab \d+ of \d+$/i.test(label.trim()) && (R
 /** What nobody expects in a field. The longest comes last, because clearing it would take too long. */
 const ODD = [['leaving the fields empty', ''], ['typing signs into the fields', '\'"<b>&;%$\\{}'], ['typing a far too large number into the fields', '-99999999999999999999.5'], ['typing a very long text into the fields', 'Averylongtext.'.repeat(32)]]; // no spaces: outside of a field, a space presses a button
 
+/** What Android answers while its own system is down. Then nothing that is seen says anything about the app. */
+const DOWN = /^(?:cmd: )?(?:Can't find service: (?:activity|package|window|settings|input)\b|Failure calling service \w+: (?:Broken pipe|Failed transaction))|^(?:java\.lang\.RuntimeException: )?android\.os\.DeadSystem\w*Exception/m;
+
 async function runOnPhone(app, phone, t) {
   const { on, chosen, page, pages, extra, outDir } = t, mine = METHODS.android.filter((m) => m.phone).map((m) => m.id);
   let far = 0;
@@ -38,27 +41,37 @@ async function runOnPhone(app, phone, t) {
   const log = (message, part = far, tests = busy) => { far = part; busy = tests; t.log(message, part, tests.filter(on)); };
   // "Stop" ends the running command, and then the phone gets its settings back.
   let ending = false;
-  const go = (how) => async (what, o) => { if (t.signal?.aborted && !ending) throw new Error('Stopped'); return phone[how](what, { timeout: 60000 * Math.max(1, pace / 2), ...o, signal: ending ? undefined : t.signal }); }, sh = go('shell'), raw = go('raw');
+  const down = () => Object.assign(new Error(`Android itself stopped working on the phone, while ${doing}. Restart the phone, then test again`), { lost: true });
+  const go = (how) => async (what, o) => {
+    if (t.signal?.aborted && !ending) throw new Error('Stopped');
+    const out = await phone[how](what, { timeout: 60000 * Math.max(1, pace / 2), ...o, signal: ending ? undefined : t.signal });
+    if (how === 'shell' && !ending && DOWN.test(out)) throw down();
+    return out;
+  }, sh = go('shell'), raw = go('raw');
   const did = (id, note) => { chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), noneOf = (note, ids = mine) => ids.filter(on).forEach((id) => none(id, note));
+  /** These tests were wanted, but something is in the way. The report says so at the top. */
+  const held = (note, ids = mine) => ids.filter(on).forEach((id) => chosen.set(id, { on: false, blocked: true, note }));
   let second = null; // while a test is repeated, its findings are collected here
   const add = (method, severity, title, detail, fix, where = page) => { const i = { ...issue(method, severity, title, detail, fix), device: phone.name, ...(where === page && { site: true }) }; (second || where.issues).push(i); return i; };
   const seen = new Set(), known = new Map(), single = t.again === false, tally = { checked: 0, once: 0 }, facts = new Set(), replays = [];
   let places = new Set(), redo = null; // where the app broke, and how to do again what was just done: { s: the screen, act }
   const quick = Number(process.env.QA_PHONE_PACE) || 1; // only the tests of this program make the waits shorter
-  let doing = 'starting', pace = quick, shots = 0, typedSecret = false, leaked = false, frozen = null, life = 0, loggedIn = false;
+  let android, doing = 'starting', pace = quick, shots = 0, typedSecret = false, leaked = false, frozen = null, life = 0, loggedIn = false;
   const settle = (ms = 700) => wait(ms * pace), key = (k) => sh(`input keyevent ${k}`);
   /** Escape closes the keyboard. Without an open keyboard, many Android versions take it as "back" and leave the screen. */
   const hideKeyboard = () => sh("dumpsys input_method | grep -q 'mInputShown=true' && input keyevent 111 && echo hidden");
 
-  if (app.bundle) return noneOf('An App Bundle cannot be installed directly. Test an APK that was made from it');
+  if (app.bundle) return held('An App Bundle cannot be installed directly. Test an APK that was made from it');
   if (/^package:/m.test(await sh(`pm path ${quote(app.pkg)}`))) {
-    if (!t.replace) return noneOf('This app is already on the phone. Testing would delete its data, so nothing was done. Use a test phone, or remove the app first');
+    if (!t.replace) return held('This app is already on the phone. Testing would delete its data, so nothing was done. Use a test phone, or remove the app first');
     await raw(['uninstall', app.pkg], { timeout: 120000 });
   }
 
   /** New crashes since the last look. Each place in the code is reported once, with what was being done. Returns all of them, or null. */
   const crashes = async (method, where) => {
-    const found = readCrashes(await raw(['logcat', '-d', '-v', 'threadtime', '-b', 'crash', '-b', 'system', 'AndroidRuntime:E', 'DEBUG:V', 'ActivityManager:E', '*:S']), app.pkg).filter((c) => !seen.has(c.key));
+    const answer = await sh("echo $(pidof system_server); logcat -d -v threadtime -b crash -b system AndroidRuntime:E DEBUG:V ActivityManager:E '*:S'"), system = answer.split('\n', 1)[0].trim();
+    if (system !== (android ??= system)) throw down(); // Android has started again and closed every app. That is not the fault of this one
+    const found = readCrashes(answer, app.pkg).filter((c) => !seen.has(c.key));
     if (frozen && !found.some((c) => c.kind === 'freeze')) found.push({ ...frozen, kind: 'freeze', title: 'App freezes', text: `It did not answer for ${Math.round(frozen.ms / 1000)} seconds` });
     frozen = null;
     for (const c of found) {
@@ -217,7 +230,7 @@ async function runOnPhone(app, phone, t) {
   try {
     // ---- install and start ----
     log('Installing on the phone', 0.02, ['start']);
-    if (/INJECT_EVENTS/.test(await key('KEYCODE_WAKEUP'))) return noneOf('The phone does not let this program tap and type. Switch on "USB debugging (Security settings)" too. It is next to "USB debugging" in the developer options, for example on phones from Xiaomi');
+    if (/INJECT_EVENTS/.test(await key('KEYCODE_WAKEUP'))) return held('The phone does not let this program tap and type. Switch on "USB debugging (Security settings)" too. It is next to "USB debugging" in the developer options, for example on phones from Xiaomi');
     await sh('wm dismiss-keyguard; svc power stayon usb; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system show_password 0'); // the last typed letter of a password must not appear in a video
     density = Number((await sh('wm density')).match(/(\d+)\s*$/)?.[1] || 320) / 160;
     size = (await sh('wm size')).match(/(\d+)x(\d+)\s*$/)?.slice(1).map(Number) || size;
@@ -231,14 +244,15 @@ async function runOnPhone(app, phone, t) {
     if (!/^Success/m.test(out)) {
       const code = out.match(/INSTALL_(?:PARSE_)?FAILED_(\w+)/)?.[1] || '', [who, text] = notReady.test(out) ? ['phone', 'The phone is still starting. Wait until it is ready, then test again'] : INSTALL[code] || ['app', out.match(/Failure \[(.*)\]/)?.[1] || firstLine(out.replace(/^Performing .*\n/m, '').trim()) || 'The phone gave no reason'];
       if (who === 'app' && on('start')) add('start', 'critical', 'App cannot be installed', `${text} (${code || 'no code'})`, 'Fix this first. Nobody can install the app like this.');
-      noneOf(`Not installed. ${text}`, who === 'app' ? mine.filter((x) => x !== 'start') : mine);
-      if (who === 'app') did('start', 'The phone refused the app');
-      return;
+      if (who === 'phone') return held(`Not installed. ${text}`);
+      noneOf(`Not installed. ${text}`, mine.filter((x) => x !== 'start'));
+      return did('start', 'The phone refused the app');
     }
     installed = true;
     if (/\b1 file pushed/.test(await raw(['push', path.join(__dirname, 'reader', 'reader.dex'), READER]))) reader = 2;
     if (!main) return noneOf('The app has no start screen');
     await raw(['logcat', '-c']);
+    await crashes(); // remembers which Android system this is
     log('Starting the app', 0.05, ['start']);
     const first = await start();
     await settle(2500);
@@ -261,7 +275,7 @@ async function runOnPhone(app, phone, t) {
     const speedOf = (since) => quick * Math.min(20, Math.max(1, (Date.now() - since) / (reader ? 1500 : 2500))); // slow emulators get more time everywhere
     pace = speedOf(t0);
     if (pace > 2 * quick) { await wait(4000 * quick); const t1 = Date.now(); await look(); pace = Math.min(pace, speedOf(t1)); } // the first look can meet a phone that is still busy with the start
-    if (here && /systemui|keyguard/.test(here[0].pkg)) return noneOf('The phone is locked. Unlock it and keep it awake', mine.filter((x) => x !== 'start'));
+    if (here && /systemui|keyguard/.test(here[0].pkg)) return held('The phone is locked. Unlock it and keep it awake', mine.filter((x) => x !== 'start'));
 
     // ---- speed: before anything else runs ----
     if (on('speed')) {
@@ -300,9 +314,9 @@ async function runOnPhone(app, phone, t) {
       const taps = [...known.values()].reduce((n, s) => n + s.page.actions.filter((a) => !/skipped|hidden/.test(a.result)).length, 0);
       if (walk.blank) {
         if (on('accessibility')) add('accessibility', 'major', 'Screen readers find nothing in this app', 'Android knows no text and no button on its screens.', 'Describe texts and buttons for TalkBack. Apps that draw everything themselves, such as games, need extra code for this.');
-        if (on('clicking')) none('clicking', 'The app draws its screens itself, as games do, and does not tell Android about its buttons. Only random use can try it');
-      } else if (on('clicking')) { if (known.size) did('clicking', `${known.size} ${known.size === 1 ? 'screen' : 'screens'}, ${taps} controls tapped on ${phone.name}${walk.rest}`); else none('clicking', 'The screens could not be read, because something on them never stops moving'); }
-      if (on('forms')) { if (oddScreens) did('forms', `Empty fields, signs, too large numbers and very long text on ${oddScreens} ${oddScreens === 1 ? 'screen' : 'screens'}`); else none('forms', walk.fields ? 'The time was over before the fields could be tried' : 'No screen with a field was found'); }
+        held('The app draws its screens itself, as games do, and does not tell Android about its buttons. Only random use can try it', ['clicking']);
+      } else if (on('clicking')) { if (known.size) did('clicking', `${known.size} ${known.size === 1 ? 'screen' : 'screens'}, ${taps} controls tapped on ${phone.name}${walk.rest}`); else held('The screens could not be read, because something on them never stops moving', ['clicking']); }
+      if (on('forms')) { if (oddScreens) did('forms', `Empty fields, signs, too large numbers and very long text on ${oddScreens} ${oddScreens === 1 ? 'screen' : 'screens'}`); else if (walk.fields) held('The time was over before the fields could be tried', ['forms']); else none('forms', 'No screen with a field was found'); }
       const worst = moves.sort((a, b) => b.slow - a.slow)[0];
       if (worst) {
         extra.frames = { total: worst.total, slow: worst.slow };
@@ -339,8 +353,9 @@ async function runOnPhone(app, phone, t) {
     if (on('memory')) { log('Measuring memory', 0.85, ['memory']); await sure('memory', 'memory', memory); }
     if (on('monkey')) { log('Random use', 0.92, ['monkey']); await monkey(); }
   } catch (e) {
-    add(mine.find((x) => on(x) && !chosen.get(x).note) || 'package', 'info', 'The test on the phone stopped early', firstLine(e), 'Check the cable and start the test again.');
-    noneOf(`Not finished. ${firstLine(e)}`, mine.filter((x) => on(x) && !chosen.get(x).note));
+    const why = firstLine(e), left = mine.filter((x) => on(x) && !chosen.get(x).note), some = left.filter((x) => pages.some((p) => p.issues.some((i) => i.method === x && i.severity !== 'info')));
+    for (const x of some) Object.assign(chosen.get(x), { blocked: true, note: `Not complete. ${why}` }); // what was found until then counts
+    held(`Not finished. ${why}`, left.filter((x) => !some.includes(x)));
   } finally { if (tally.checked) extra.again = tally; await putBack(); }
 
   async function fresh(clear) {
@@ -580,6 +595,7 @@ async function runOnPhone(app, phone, t) {
       const ui = await look(), fields = (ui || []).filter((n) => n.field && n.enabled && n.pkg === app.pkg && free(n)).slice(0, 5);
       if (!fields.length) return; // the app has moved on
       doing = `${what} on ${s.page.url}`;
+      log(`Unusual input: ${doing}`); // on a slow emulator this takes minutes
       for (const n of fields) { await tap(n); await settle(300); await clear(n); if (text) await type(text); await hideKeyboard(); await settle(200); }
       if (await crashes('forms', s.page)) return void await fresh();
       const below = ui.filter((n) => n.tap && n.enabled && free(n) && !n.field && !n.checkable && n.box[1] >= fields.at(-1).box[3] - 2 && !risky(called(n))), button = below.find((n) => /Button$/.test(n.type)) || below[0];
@@ -652,7 +668,7 @@ async function runOnPhone(app, phone, t) {
   async function noConnection() {
     let tried = '';
     const online = async () => /Active default network: \d/.test(await sh("dumpsys connectivity | grep -m 1 'Active default network'"));
-    if (phone.wireless) return none('offline', 'The phone is connected over Wi-Fi, so its connection cannot be switched off. Use a cable');
+    if (phone.wireless) return held('The phone is connected over Wi-Fi, so its connection cannot be switched off. Use a cable', ['offline']);
     await fresh();
     const inTitle = (n) => !!n && (/^(action_bar_container|toolbar)$/i.test(n.id) || inTitle(n.parent));
     const count = (ui) => (ui || []).filter((n) => n.pkg === app.pkg && (n.text || n.desc).length > 1 && !inTitle(n)).length, normal = count(await look());
@@ -676,7 +692,7 @@ async function runOnPhone(app, phone, t) {
       await connect(true);
       offline = false;
       const why = 'This phone does not let a program switch off its connection. Switch on flight mode by hand and open the app';
-      return tried ? did('offline', `${tried}. ${why}`) : none('offline', why);
+      return tried ? did('offline', `${tried}. ${why}`) : held(why, ['offline']);
     }
     await fresh();
     await settle(2500);
@@ -704,7 +720,7 @@ async function runOnPhone(app, phone, t) {
     let after = await read();
     for (let i = 0; i < 4 && after.screens - before.screens >= 6; i++) { await settle(3000); after = await read(); } // Android needs a moment to clear away closed screens
     await crashes('memory');
-    if (!Number.isFinite(before.screens) || !Number.isFinite(after.screens)) return none('memory', 'The phone gave no memory numbers');
+    if (!Number.isFinite(before.screens) || !Number.isFinite(after.screens)) return held('The phone gave no memory numbers', ['memory']);
     extra.memory = { before, after };
     if (after.screens - before.screens >= 6) add('memory', 'major', 'Closed screens stay in memory', `${before.screens} before and ${after.screens} after turning the phone ten times (${before.mb} to ${after.mb} MB)`, 'Something still points to the old screen, such as a static variable, a timer or a listener. LeakCanary shows the exact place.');
     did('memory', `${before.mb} to ${after.mb} MB after ten turns, ${after.screens} ${after.screens === 1 ? 'screen' : 'screens'} in memory`);

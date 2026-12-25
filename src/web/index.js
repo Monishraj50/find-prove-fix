@@ -75,16 +75,18 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
   const on = (id) => chosen.get(id).on, first = again?.first, todo = again?.todo;
   // Must this test look at the whole site (wide), or at this page (at)? In the first look always.
   const wide = (id) => on(id) && (!again || todo.site.has(id)), at = (id, url) => (!again ? on(id) : !!(url ? todo.pages.get(id)?.has(url) : todo.pages.get(id)?.size)), due = (id) => wide(id) || at(id);
-  const did = (id, note) => { chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note });
+  const did = (id, note) => { chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), held = (id, note) => chosen.set(id, { on: false, blocked: true, note }); // held: it was wanted, but something is in the way
   const step = progress(tell, () => Object.entries(WEIGHT).reduce((s, [k, w]) => s + ((chosen.has(k) && !on(k)) || (found?.bare && !FOR_API.includes(k)) ? 0 : w), 0));
   const extra = {}, options = { ignoreHTTPSErrors: true, ...first?.options };
+  const worked = new Set(), check = (id, fn) => attempt(id, start.issues, fn); // worked: tests that look at each page and got through on at least one
   let pages = [], found, start, landed = first?.landed, loginFailed = null, badLinks = first?.badLinks, failedCalls = first?.failedCalls;
   /** Runs one part. If it breaks, the report says so and all other parts still run. */
   const part = async (ids, name, fn) => {
     const mine = [].concat(ids).filter(due);
     if (!mine.length) return;
     const log = step(name, WEIGHT[name] || 1, mine);
-    await attempt(mine[0], pages[0].issues, () => fn(log).then(() => []));
+    const broke = await attempt(mine[0], pages[0].issues, () => fn(log).then(() => []));
+    if (broke) for (const id of mine.slice(1)) if (!chosen.get(id).note) pages[0].issues.push({ ...broke, method: id });
     log.ready('Done');
   };
   const onSite = (list) => pages[0].issues.push(...list.map((i) => ({ ...i, site: true })));
@@ -110,7 +112,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
   const ctx = await browser.newContext({ ...DEVICES.desktop.options, ...options, serviceWorkers: 'block' });
   await ctx.addInitScript(recordMetrics);
   const isApi = async (site, body) => !!(o.apiList.length || o.openapi || (await api.readDescription(ctx.request, site.origin, undefined, { url: site.url, body }).catch(() => null)));
-  const visit = (more) => crawl(ctx, o.startUrl, { maxPages: o.maxPages, shotDir, on: at, chosen: on, log, isApi, retry: !again && !o.single, ...more });
+  const visit = (more) => crawl(ctx, o.startUrl, { maxPages: o.maxPages, shotDir, on: at, chosen: on, worked, log, isApi, retry: !again && !o.single, ...more });
   if (!again || first.found.bare) found = await visit();
   else {
     const list = new Set([...todo.pages].filter(([id]) => id !== 'links').flatMap(([, urls]) => [...urls])); // links are asked without opening their pages
@@ -165,14 +167,15 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
     });
     await part(['errors', 'security'], 'site', async (say) => {
       say('Checking wrong addresses and the certificate');
-      if (wide('errors')) await attempt('errors', start.issues, async () => { onSite(await siteTests.errorPages(ctx, site, { onlyApi: true })); did('errors', '4 wrong addresses tried'); });
-      if (wide('security')) await attempt('security', start.issues, async () => { onSite(await siteTests.security(browser, ctx, site, start, found.scripts)); });
+      if (wide('errors')) await check('errors', async () => { onSite(await siteTests.errorPages(ctx, site, { onlyApi: true })); did('errors', '4 wrong addresses tried'); });
+      if (wide('security')) await check('security', async () => { onSite(await siteTests.security(browser, ctx, site, start, found.scripts)); did('security', 'The certificate and the settings of this address'); });
     });
     await pressure([...new Set([...(start.status < 400 ? [start.finalUrl] : []), ...fine])].slice(0, 5));
     return result();
   }
 
   did('functional', plural(pages.length, 'page') + (found.untested ? `, ${found.untested} more found but not tested` : ''));
+  for (const id of IN_CRAWL.slice(1)) if (on(id) && worked.has(id)) did(id, `${plural(pages.filter((p) => p.dom && !p.issues.some((i) => i.method === id && i.broke)).length, 'page')} checked`);
   if (loginFailed) onSite([{ ...issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}. Pages behind the login were not tested`, 'Correct the login steps and run the test again.'), twice: !!loginFailed.again }]);
   if (found.refused.length) onSite([issue('functional', 'info', 'Some pages need a login or refuse test programs', some(found.refused), 'Add login steps to test these pages too.')]);
   // whole: everything the first look has seen of the site. Some tests need this picture, not that of a few pages.
@@ -196,7 +199,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
       if (on('forms')) { const all = good.reduce((s, p) => s + p.dom.forms.filter((f) => f.fields.length).length, 0); if (all) did('forms', `${plural(all, 'form')} checked, ${sent} tried out. Nothing was sent`); else none('forms', 'The site has no forms'); }
     }),
     part(['links', 'errors', 'security', 'seo'], 'site', async (say) => {
-      if (at('links')) await attempt('links', start.issues, async () => {
+      if (at('links')) await check('links', async () => {
         const r = await checkLinks(ctx, again ? { links: new Map([...found.links].filter(([u]) => badLinks.has(u))), status: new Map(), site } : found, say);
         badLinks = r.bad;
         if (again) for (const url of r.issues.keys()) if (!pages.some((p) => p.url === url)) pages.push({ url, issues: [] });
@@ -205,9 +208,9 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
         if (r.checked) did('links', `${plural(r.checked, 'link')} checked${r.skipped ? `, ${r.skipped} skipped because ${r.skipped === 1 ? 'it' : 'they'} could change something` : ''}`); else none('links', 'The pages have no links');
       });
       say('Checking error pages, certificate and search engine files', 0.6);
-      if (wide('errors')) await attempt('errors', start.issues, async () => { onSite(await siteTests.errorPages(ctx, site)); did('errors', '4 wrong addresses tried'); });
-      if (wide('security')) await attempt('security', start.issues, async () => { const { scripts } = again ? first.found : found; onSite(await siteTests.security(browser, ctx, site, start, scripts)); did('security', `${plural(scripts.size, 'script file')} compared with a list of known security holes`); });
-      if (wide('seo')) await attempt('seo', start.issues, async () => { onSite(await siteTests.seo(ctx, site, again ? first.found : found)); });
+      if (wide('errors')) await check('errors', async () => { onSite(await siteTests.errorPages(ctx, site)); did('errors', '4 wrong addresses tried'); });
+      if (wide('security')) await check('security', async () => { const { scripts } = again ? first.found : found; onSite(await siteTests.security(browser, ctx, site, start, scripts)); did('security', `${plural(scripts.size, 'script file')} compared with a list of known security holes`); });
+      if (wide('seo')) await check('seo', async () => { onSite(await siteTests.seo(ctx, site, again ? first.found : found)); did('seo', `${plural(whole.length, 'page')}, robots.txt and sitemap`); });
     }),
   ]);
 
@@ -221,31 +224,31 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
     }),
     part('phones', 'screens', async (say) => {
       const names = o.devices.filter((d) => !again || d === 'desktop' || todo.devices.has(DEVICES[d].name)), phones = names.filter((d) => d !== 'desktop').map((d) => DEVICES[d].name);
-      await screens.onDevices(browser, these('phones'), names, { shotDir, options, log: say });
-      if (phones.length) did('phones', `${phones.join(', ')}. Simulated screens, not real devices`); else none('phones', 'No phone or tablet was chosen');
+      await screens.onDevices(browser, these('phones'), names, { shotDir, options, log: say, worked });
+      if (phones.length && worked.has('phones')) did('phones', `${phones.join(', ')}. Simulated screens, not real devices`); else if (!phones.length) none('phones', 'No phone or tablet was chosen');
     }),
     part(['languages', 'privacy', 'pwa'], 'regions', async (say) => {
-      if (at('languages')) await attempt('languages', start.issues, async () => { await screens.inRegions(browser, these('languages').sort((a, b) => a.index - b.index), { options, log: say }); });
-      if (wide('languages')) await attempt('languages', start.issues, async () => {
+      if (at('languages')) await check('languages', async () => { await screens.inRegions(browser, these('languages').sort((a, b) => a.index - b.index), { options, log: say }); });
+      if (wide('languages')) await check('languages', async () => {
         const r = await siteTests.languages(ctx, whole);
         onSite(r.out);
         did('languages', `Longer texts, right-to-left, and ${plural(Math.min(4, good.length), 'page')} in 2 other regions. ${r.count > 1 ? `${r.count} language versions found` : 'The site offers one language'}`);
       });
-      if (wide('privacy')) await attempt('privacy', start.issues, async () => { const r = await siteTests.privacy(browser, site, whole, options); onSite(r.out); did('privacy', r.note); });
-      if (wide('pwa')) await attempt('pwa', start.issues, async () => { const r = await siteTests.pwa(browser, site, whole, options); if (r.none) none('pwa', r.none); else onSite(r.out); });
+      if (wide('privacy')) await check('privacy', async () => { const r = await siteTests.privacy(browser, site, whole, options); onSite(r.out); did('privacy', r.note); });
+      if (wide('pwa')) await check('pwa', async () => { const r = await siteTests.pwa(browser, site, whole, options); if (r.none) { none('pwa', r.none); return; } onSite(r.out); did('pwa', r.note); });
     }),
   ]);
   await part('browsers', 'browsers', async (say) => {
     const r = await screens.inBrowsers(these('browsers'), o.browsers.filter((b) => !again || todo.devices.has(screens.NAMES[b])), { shotDir, options, log: say });
     extra.browsers = ['Chrome', ...r.tested];
     const missing = r.missing.length ? `${r.missing.map((b) => screens.NAMES[b]).join(' and ')} not installed (run: npx playwright install ${r.missing.join(' ')})` : '';
-    if (r.tested.length) did('browsers', [r.tested.join(', '), missing].filter(Boolean).join('. ')); else none('browsers', missing || 'No other browser was chosen');
+    if (r.tested.length) did('browsers', [r.tested.join(', '), missing].filter(Boolean).join('. ')); else if (missing) held('browsers', missing); else none('browsers', 'No other browser was chosen');
   });
 
   // Each of these measures time or memory, so it runs alone.
   await part('network', 'network', async (say) => { say(`Slow phone: ${start.url}`); const m = await slowPhone(ctx, start); did('network', m ? `Main content after ${(m.lcp / 1000).toFixed(1)} seconds on slow 4G` : 'The page did not finish'); });
   await part('recovery', 'recovery', async (say) => { say('Switching off API, outside services and connection'); did('recovery', `Tried: ${(await recovery(browser, { ...DEVICES.desktop.options, ...options, serviceWorkers: 'block' }, start, site)).join(', ')}`); });
-  await part('memory', 'memory', async (say) => { say('Measuring memory'); const m = await memory(safe.ctx, start); if (m.skipped) none('memory', `Not measured, ${m.skipped}`); else did('memory', `${m.from} to ${m.to} MB in ${m.rounds} rounds`); });
+  await part('memory', 'memory', async (say) => { say('Measuring memory'); const m = await memory(safe.ctx, start); if (m.skipped) held('memory', `Not measured, ${m.skipped}`); else did('memory', `${m.from} to ${m.to} MB in ${m.rounds} rounds`); });
   await safe.ctx.close();
 
   if (!o.flows.length && on('journeys')) none('journeys', o.login ? 'Only the login steps were run' : 'No steps were written');
@@ -304,10 +307,18 @@ async function runTest(address, opts = {}) {
   } finally { await browser.close(); }
 
   const { pages, found, extra } = first;
+  // A test that broke off cannot say that all is well. What it found until then counts.
+  for (const [id, m] of chosen) {
+    const mine = m.on && !m.note ? pages.flatMap((p) => p.issues.filter((i) => i.method === id)) : [], broke = mine.find((i) => i.broke);
+    if (!broke) continue;
+    if (mine.some((i) => i.severity !== 'info')) { Object.assign(m, { blocked: true, note: `Not complete. ${broke.detail}` }); continue; }
+    chosen.set(id, { on: false, blocked: true, note: `Not finished. ${broke.detail}` });
+    for (const p of pages) p.issues = p.issues.filter((i) => i.method !== id);
+  }
   const report = {
     kind: 'web', target: address, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, finalUrl: found.site?.url,
     devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, ...extra, ...(again && { again }), manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),
-    pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions }) => ({ url, title, status, issues: issues.map(({ needs, ...i }) => i), screenshots, metrics, actions })),
+    pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions }) => ({ url, title, status, issues: issues.map(({ needs, broke, ...i }) => i), screenshots, metrics, actions })),
   };
   return finish(report, chosen, outDir, { opened: !found.dead, settings: opts });
 }

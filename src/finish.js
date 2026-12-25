@@ -37,7 +37,7 @@ const grade = (r) => Object.assign(r, summarize(r.pages, r.methods), r.opened ==
 function finish(report, chosen, outDir, { opened = true, settings = {} } = {}) {
   const list = METHODS[report.kind];
   Object.assign(report, { groups: GROUPS, opened });
-  report.methods = list.map((m) => ({ id: m.id, name: m.name, group: m.group, about: m.about, ran: chosen.get(m.id).on, note: chosen.get(m.id).note }));
+  report.methods = list.map((m) => ({ id: m.id, name: m.name, group: m.group, about: m.about, ran: chosen.get(m.id).on, note: chosen.get(m.id).note, ...(chosen.get(m.id).blocked && { blocked: true }) })); // blocked: something was in the way, so it did not run or is not complete
   let fine = [];
   try { fine = fineFor(report, settings.fine); } catch (e) { if (settings.fine) throw e; report.pages[0]?.issues.push({ method: 'regression', severity: 'info', title: 'What was marked as fine is shown again', detail: e.message, fix: '', site: true }); }
   applyFine(report, fine);

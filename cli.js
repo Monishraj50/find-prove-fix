@@ -46,7 +46,7 @@ Result
   --fine file             what was marked as fine in the dashboard. Copy the file fine.json
                           from the folder reports into your project, to use it elsewhere
   --new-look              the pictures of this run are the new standard for the next one
-  --fail-on major         end with code 2 from this level on: critical (normal), major, minor, never
+  --fail-on major         end with code 2 from this level on: critical (normal), major, minor, never. Code 1: a test could not run
   --seed 7                repeat the random tests of an earlier run
 
 Ends with 0 when all is well, 2 when problems were found, 1 when the test could not run.`;
@@ -82,15 +82,17 @@ const stop = (message) => { console.error(message); process.exit(1); };
   opts.onProgress = ({ message, percent = 0 }) => { const now = `${String(percent).padStart(3)}%  ${message}`; if (message && message !== 'Done' && now !== shown) console.log(shown = now); };
   const { report: r, outDir } = await TESTS[kind].run(where, opts);
 
+  const why = (list) => Object.entries(Object.groupBy(list, (m) => m.note || 'Switched off')).map(([text, l]) => `  ${text}\n    ${l.map((m) => m.name).join(', ')}`).join('\n'), gaps = r.methods.filter((m) => m.blocked);
   const place = (p) => { const [w] = p.where; return `${p.whole ? '' : `${w.page} `}${w.detail}`.trim().slice(0, 150); };
   console.log(`\n${r.target}: grade ${r.grade}, ${r.score} of 100 points`);
   for (const level of LEVELS) { const l = r.problems.filter((p) => p.severity === level); if (l.length) console.log(`\n${l.length} ${level}\n${l.slice(0, 12).map((p) => `  ${p.title}${p.pages > 1 ? ` (${p.pages} pages)` : ''}\n    ${place(p)}`).join('\n')}${l.length > 12 ? `\n  and ${l.length - 12} more in the report` : ''}`); }
   const short = (l) => `${l.slice(0, 6).map((p) => `  ${p.title}`).join('\n')}${l.length > 6 ? `\n  and ${l.length - 6} more in the report` : ''}`;
   if (r.unsure.length) console.log(`\n${r.unsure.length} seen only once, so not counted\n${short(r.unsure)}`);
   if (r.fine.length) console.log(`\n${r.fine.length} marked as fine\n${short(r.fine)}`);
-  const off = Object.entries(Object.groupBy(r.methods.filter((m) => !m.ran), (m) => m.note || 'Switched off'));
-  if (off.length) console.log(`\nNot run\n${off.map(([why, l]) => `  ${why}\n    ${l.map((m) => m.name).join(', ')}`).join('\n')}`);
+  const off = r.methods.filter((m) => !m.ran && !m.blocked);
+  if (off.length) console.log(`\nNot run\n${why(off)}`);
+  if (gaps.length) console.log(`\nCould not run, or not complete\n${why(gaps)}`);
   if (v.pdf) await require('./src/report').renderPdf(outDir);
   console.log(`\nReport: ${path.join(outDir, 'index.html')}`);
-  process.exitCode = failOn !== 'never' && LEVELS.slice(0, LEVELS.indexOf(failOn) + 1).some((l) => r.totals[l]) ? 2 : 0;
+  process.exitCode = failOn === 'never' ? 0 : LEVELS.slice(0, LEVELS.indexOf(failOn) + 1).some((l) => r.totals[l]) ? 2 : gaps.length ? 1 : 0; // a build must not pass because a test was missing
 })().catch((e) => stop(`The test could not run. ${firstLine(e)}${/^ERR_PARSE_ARGS/.test(e.code || '') ? '\nSee all settings with --help' : ''}`));

@@ -6,7 +6,7 @@ const { phoneLayout } = require('./people');
 const { launch, clearOverlays, explain, picture } = require('./browser');
 const { issue, attempt, pool } = require('../util');
 
-async function onDevices(browser, pages, names, { shotDir, options, log }) {
+async function onDevices(browser, pages, names, { shotDir, options, log, worked }) {
   let done = 0;
   await pool(names.filter((n) => n !== 'desktop'), 2, async (key) => {
     const { name, options: screen } = DEVICES[key], phone = key !== 'tablet';
@@ -20,7 +20,7 @@ async function onDevices(browser, pages, names, { shotDir, options, log }) {
         const shot = `p${p.index}-${key}.png`;
         await picture(page, path.join(shotDir, shot)).then(() => { p.screenshots[key] = `screenshots/${shot}`; log.picture?.(p.screenshots[key], p.url); }).catch(() => {});
         await clearOverlays(page);
-        await attempt('phones', found, () => phoneLayout(page, phone));
+        await attempt('phones', found, () => phoneLayout(page, phone), worked);
         if (key === 'mobile') await attempt('phones', found, async () => {
           const small = await checks.tapTargets(page);
           return small.length ? [issue('phones', 'minor', 'Buttons or links are hard to tap', `${small.length} smaller than 24 × 24 pixels or too close together: ${small.slice(0, 2).join(', ')}`, 'Make them at least 24 × 24 pixels, better 44 × 44, or add space around them (WCAG 2.5.8).')] : [];

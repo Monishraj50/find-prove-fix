@@ -11,10 +11,10 @@ const xml = (s) => String(s ?? '').replace(/[\0-\x08\x0b\x0c\x0e-\x1f]/g, '').re
 function toJUnit(r) {
   const cases = r.methods.map((m) => {
     const bad = r.problems.filter((p) => p.method === m.id && /critical|major/.test(p.severity));
-    const inside = !m.ran ? `<skipped message="${xml(m.note)}"/>` : bad.map((p) => `<failure type="${p.severity}" message="${xml(p.title)}">${xml(p.where.map((w) => `${w.page} ${w.detail}`).join('\n'))}</failure>`).join('');
+    const inside = !m.ran ? (m.blocked ? `<error message="Could not run. ${xml(m.note)}"/>` : `<skipped message="${xml(m.note)}"/>`) : bad.map((p) => `<failure type="${p.severity}" message="${xml(p.title)}">${xml(p.where.map((w) => `${w.page} ${w.detail}`).join('\n'))}</failure>`).join('');
     return { m, bad, text: `<testcase classname="${r.kind}" name="${xml(m.name)}">${inside}</testcase>` };
   });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites><testsuite name="${xml(r.target)}" tests="${cases.length}" failures="${cases.filter((c) => c.m.ran && c.bad.length).length}" skipped="${cases.filter((c) => !c.m.ran).length}" time="${(r.durationMs / 1000).toFixed(1)}" timestamp="${r.startedAt.slice(0, 19)}">\n${cases.map((c) => c.text).join('\n')}\n</testsuite></testsuites>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites><testsuite name="${xml(r.target)}" tests="${cases.length}" failures="${cases.filter((c) => c.m.ran && c.bad.length).length}" errors="${cases.filter((c) => !c.m.ran && c.m.blocked).length}" skipped="${cases.filter((c) => !c.m.ran && !c.m.blocked).length}" time="${(r.durationMs / 1000).toFixed(1)}" timestamp="${r.startedAt.slice(0, 19)}">\n${cases.map((c) => c.text).join('\n')}\n</testsuite></testsuites>\n`;
 }
 
 function save(report, outDir) {

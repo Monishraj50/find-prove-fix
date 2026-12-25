@@ -182,7 +182,7 @@ async function pwa(browser, site, pages, options) {
   try {
     const r = await get(ctx, address);
     let m;
-    try { m = JSON.parse(await r.text()); } catch { add('major', 'App manifest cannot be read', address, 'Correct the address or the JSON in the file.'); return { out }; }
+    try { m = JSON.parse(await r.text()); } catch { add('major', 'App manifest cannot be read', address, 'Correct the address or the JSON in the file.'); return { out, note: 'Only the manifest was tried' }; }
     const icons = m.icons || [], has = (n) => icons.some((i) => (i.sizes || '').split(/\s+/).some((s) => s === 'any' || parseInt(s, 10) >= n));
     if (!m.name && !m.short_name) add('major', 'App manifest has no name', address, 'Add "name" and "short_name".');
     if (!m.start_url) add('minor', 'App manifest has no start address', address, 'Add "start_url".');
@@ -200,7 +200,7 @@ async function pwa(browser, site, pages, options) {
       const ok = await page.reload({ waitUntil: 'load', timeout: 10000 }).then(() => page.evaluate(() => document.body.innerText.trim().length > 0)).catch(() => false);
       if (!ok) add('minor', 'App does not start offline', 'The service worker shows nothing without a connection', 'Answer page requests from the cache when the network fails.');
     }
-    return { out };
+    return { out, note: 'Manifest, icons and a start without a connection' };
   } finally { await ctx.close(); }
 }
 

@@ -29,9 +29,9 @@ const some = (list, n = 3) => list.slice(0, n).join(', ') + (list.length > n ? `
 const kb = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1000)} KB`);
 const firstLine = (e) => String(e?.message ?? e).split('\n')[0];
 
-/** Runs one check. A check that breaks says so and does not stop the others. */
-async function attempt(method, issues, fn) {
-  try { issues.push(...((await fn()) || [])); } catch (e) { issues.push(issue(method, 'info', 'This check could not finish', firstLine(e))); }
+/** Runs one check. A check that breaks says so and does not stop the others. Returns what went wrong, or null. worked: the names of the tests that got through are added here. */
+async function attempt(method, issues, fn, worked) {
+  try { issues.push(...((await fn()) || [])); worked?.add(method); return null; } catch (e) { const broke = { ...issue(method, 'info', 'This check could not finish', firstLine(e)), broke: true }; issues.push(broke); return broke; }
 }
 
 /** A setting that must be a number. Nothing means the normal value. */

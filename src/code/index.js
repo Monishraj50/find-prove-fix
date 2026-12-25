@@ -34,12 +34,13 @@ async function runCodeTest(folder, opts = {}) {
   for (const [i, [id, [run, note, none]]] of todo.entries()) {
     const percent = Math.round(5 + (90 * i) / todo.length), say = (message) => tell({ phase: 'file', message, percent, tests: [id] });
     say(`Checking: ${METHODS.code.find((m) => m.id === id).name}`);
-    await attempt(id, issues, async () => {
+    const broke = await attempt(id, issues, async () => {
       const r = await run(project, { outDir, say, single: opts.again === false });
-      if (r === null) { chosen.set(id, { on: false, note: none(project) }); return []; }
+      if (r === null) { chosen.set(id, { on: false, note: none(project), ...(project.whyNot && id === 'owntests' && { blocked: true }) }); return []; }
       chosen.get(id).note = note(project);
       return r;
     });
+    if (broke) { issues.pop(); chosen.set(id, { on: false, blocked: true, note: `Not finished. ${broke.detail}` }); } // no result, so no points either
   }
   const sizes = {};
   for (const f of project.files) { const l = LANGUAGES[f.name.split('.').pop().toLowerCase()]; if (l) sizes[l] = (sizes[l] || 0) + f.size; }

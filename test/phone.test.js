@@ -226,7 +226,17 @@ test('personas with a login: the newcomer has no account, one wrong password is 
   assert.equal(onPhone(r), '');
   assert.deepEqual(r.personas.people[0].results.map((c) => c.why), ['Has no account', 'Needs an account']); assert.equal(r.personas.people[1].results[0].state, 'reached');
 });
+test('when Android itself crashes, the app is not blamed, and the report says what is missing', async () => {
+  for (const mode of ['android-down', 'android-restart']) { // the system stays away, or it comes back and has closed every app
+    const r = await phone('clean', { mode }), of = (id) => { const { ran, blocked } = r.methods.find((m) => m.id === id); return [ran, blocked]; };
+    assert.equal(onPhone(r), '', mode); assert.match(r.note('monkey'), /^Not finished\. Android itself stopped working on the phone, while tapping "Products" on Main\. Restart the phone, then test again$/);
+    assert.deepEqual([of('monkey'), of('start'), of('security')], [[false, true], [true, undefined], [true, undefined]]); assert.equal(r.opened, true);
+  }
+  const r = await phone('buggy', { mode: 'android-late', only: ['start', 'clicking'] }); // what was found before that is true all the same
+  has(r, /App crashes: NullPointerException While tapping "menu" on Main/); assert.match(r.note('clicking'), /^Not complete\. Android itself stopped working/);
+});
 test('a phone that is still starting is not the fault of the app', async () => {
+  await assert.rejects(phone('clean', { mode: 'booting' }), /The phone is still starting\. Wait until you see its start screen/);
   const [a, b] = [await phone('clean', { only: ['start'], mode: 'starting' }), await phone('clean', { only: ['start'], mode: 'starting-long' })];
-  assert.match(a.note('start'), /^Started on/); assert.equal(onPhone(b), ''); assert.match(b.note('start'), /still starting/);
+  assert.match(a.note('start'), /^Started on/); assert.equal(onPhone(b), ''); assert.match(b.note('start'), /still starting/); assert.equal(b.methods.find((m) => m.id === 'start').blocked, true);
 });

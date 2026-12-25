@@ -160,7 +160,7 @@ function summaries() {
   return fs.readdirSync(REPORTS).map((id) => {
     try {
       const file = path.join(REPORTS, id, 'report.json'), time = fs.statSync(file).mtimeMs;
-      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick, picture: cover(r) } }); }
+      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick, held: r.methods.filter((m) => m.blocked && !m.ran).length, picture: cover(r) } }); }
       return known.get(id).summary; // reports of the first version have no groups and can only be opened as files
     } catch { return null; }
   }).filter(Boolean).sort((a, b) => b.startedAt.localeCompare(a.startedAt));

@@ -134,7 +134,7 @@ async function testPage(ctx, url, env) {
     Object.assign(rec, { title: dom.title, dom, headers: raw.headers, index: old ? old.index : env.count++, ...(old && { actions: old.actions, seed: old.seed, first: old }) });
     rec.links = dom.links.map((l) => ({ ...l, href: clean(l.href) || l.href })).filter((l) => /^https?:/i.test(l.href));
 
-    const add = (method, fn) => on(method) && attempt(method, rec.issues, fn);
+    const add = (method, fn) => on(method) && attempt(method, rec.issues, fn, env.worked);
     rec.metrics = await checks.readTimings(page);
     const shot = `p${rec.index}-desktop.png`;
     await page.screenshot({ path: path.join(env.shotDir, shot) }).then(() => { rec.screenshots.desktop = `screenshots/${shot}`; env.log.picture?.(rec.screenshots.desktop, url); }).catch(() => {});
@@ -165,8 +165,8 @@ async function testPage(ctx, url, env) {
  * Visits pages until the limit, choosing different kinds of pages first.
  * retry: pages that do not open get a second try. again: { site, pages } of the first look. Then only these pages are visited.
  */
-async function crawl(ctx, startUrl, { maxPages, shotDir, on, chosen = on, log, isApi = async () => false, retry, again }) {
-  const env = { on, chosen, log, shotDir, isApi, startUrl, site: again?.site || null, before: again && new Map(again.pages.map((p) => [p.url, p])), dead: false, bare: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
+async function crawl(ctx, startUrl, { maxPages, shotDir, on, chosen = on, worked, log, isApi = async () => false, retry, again }) {
+  const env = { on, chosen, worked, log, shotDir, isApi, startUrl, site: again?.site || null, before: again && new Map(again.pages.map((p) => [p.url, p])), dead: false, bare: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
   const pages = [], links = new Map(), status = new Map(), refused = [], queue = [], seen = new Set([startUrl]), tried = new Map();
   const enqueue = (u) => {
     if (!u || seen.has(u) || !env.site.has(u) || FILE.test(new URL(u).pathname) || isRiskyAddress(u)) return;

@@ -44,6 +44,10 @@ understand the page, is in the report as a checklist.
 does not come back is shown apart, as "Seen only once", and does not count. The test takes about a third longer because of
 this. Under "How the test runs", or with `--once`, you can switch it off.
 
+**What could not be tested is said at the top.** When the phone is not ready, a browser is missing or a check breaks off, the
+report names these tests and the reason. They get no points, so a good grade never hides a gap. When Android itself crashes on
+the phone, the app is not blamed for it.
+
 **"This is fine."** Some findings are wanted. Open the problem in the dashboard and press "This is fine", with a reason if you
 like. It leaves the list and no longer costs points, also in later tests. It comes back when it gets worse or turns up in
 another place, unless you choose "Everywhere". What was marked is listed below the problems and can be counted again there.
@@ -66,7 +70,7 @@ node cli.js --help
 ```
 
 The program ends with code 0 when all is well, 2 when there are critical problems (`--fail-on major` is stricter) and 1
-when the test could not run, so it can stop a build. Every report folder also has `junit.xml` for GitHub, GitLab and
+when the test or a part of it could not run, for example because the phone was not ready. So it can stop a build. Every report folder also has `junit.xml` for GitHub, GitLab and
 Jenkins, `problems.csv` for Excel, and `report.json`.
 
 **User journeys** are plain English, one step per line. They really send their data, so use a test account.

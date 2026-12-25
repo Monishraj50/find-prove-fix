@@ -15,8 +15,8 @@ function findAdb() {
 const run = (adb, args, { timeout = 60000, binary, signal } = {}) => new Promise((resolve, reject) => {
   execFile(adb, args, { timeout: Math.round(timeout), signal, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
     if (e?.name === 'AbortError') reject(new Error('Stopped'));
-    else if (e?.killed) reject(Object.assign(new Error('The phone did not answer in time'), { late: true }));
-    else if (e && /device .*not found|device offline|no devices|closed$/m.test(String(err))) reject(Object.assign(new Error('The connection to the phone was lost'), { lost: true }));
+    else if (e?.killed) reject(Object.assign(new Error('The phone did not answer in time. Restart it, then test again'), { late: true }));
+    else if (e && /device .*not found|device offline|no devices|closed$/m.test(String(err))) reject(Object.assign(new Error('The connection to the phone was lost. Check the cable, then test again'), { lost: true }));
     else resolve(binary ? out : `${out}${err}`); // many phone commands end with an error code although they worked
   });
 });
@@ -42,7 +42,8 @@ async function pickPhone(choice = true) {
     /** Through Wi-Fi, switching off the connection would also cut off this program. */
     wireless: /^[\d.]+:\d+$|_adb-tls-connect/.test(serial),
   };
-  const [release, sdk, emulator, abi] = (await phone.shell('getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.boot.qemu; getprop ro.product.cpu.abilist')).split('\n').map((l) => l.trim());
+  const [release, sdk, emulator, abi, started, installer] = (await phone.shell('getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.boot.qemu; getprop ro.product.cpu.abilist; getprop sys.boot_completed; service check package')).split('\n').map((l) => l.trim());
+  if (started !== '1' || /not found/.test(installer)) throw new Error('The phone is still starting. Wait until you see its start screen, then test again.');
   return Object.assign(phone, { sdk: Number(sdk), release, abis: (abi || '').split(','), emulator: emulator === '1' || /^emulator-/.test(serial), name: `${model}, Android ${release}${/^emulator-/.test(serial) ? ' (emulator)' : ''}` });
 }
 

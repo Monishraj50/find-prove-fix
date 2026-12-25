@@ -61,6 +61,7 @@ function tap(x, y) {
   const hit = screen().filter((n) => !n[5]?.scroll).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
   s.focus = null; s.toast = id === 'coupon';
   if (id === 'like') s.liked = !s.liked;
+  if (/^android-/.test(mode) && id === (mode === 'android-late' ? 'like' : 'products')) { s.system = 901; s.down = mode !== 'android-restart'; s.running = false; s.app = null; s.keyboard = false; return; } // Android crashes, and with it every app
   if (id === 'stock' || (id === 'coupon' && first('freeze'))) s.mute = 5; // busy: Android cannot read the screen for a while
   if (id === 'email' || id === 'password') s.keyboard = true;
   if (id === 'permission_deny_button') { s.ask = false; if (bad) crash('java.lang.SecurityException', 'camera not allowed', 'Camera.open(Camera.java:9)'); } else if (/^permission_allow/.test(id)) { s.ask = false; s.allowed = true; }
@@ -75,9 +76,13 @@ function tap(x, y) {
 function shell(cmd) {
   const w = cmd.trim().replace(/'/g, '').split(/\s+/), c = w.join(' ');
   let m;
+  if (/^echo \$\(pidof system_server\)$/.test(c)) return line(String(s.system || 900));
+  if (/^logcat -d -v threadtime /.test(c)) return log(true);
+  if (/^service check/.test(c)) return line(`Service ${w[2]}: ${mode === 'booting' ? 'not found' : 'found'}`);
+  if (s.down && /^(am|pm|cmd|settings|wm|input|dumpsys) /.test(c)) return line(`cmd: Can't find service: ${{ am: 'activity', pm: 'package', wm: 'window' }[w[0]] || w[0]}`); // Android itself has crashed
   if (/^\[ -n "\$p" \] && dumpsys meminfo \$\{p%% \*\}$/.test(c)) { if (!s.running) return undefined; const open = s.leaked + (s.closed || 0); s.closed = 0; return line(`        TOTAL PSS:    ${80000 + s.leaked * 4000}            TOTAL RSS:   150000\n\n Objects\n               Views:       47         ViewRootImpl:        1\n         AppContexts:        5           Activities: ${String(open).padStart(8)}`); } // closed screens are still counted once, as on the real Android 16
   if (mode === 'no-taps' && /^input/.test(c)) return line('java.lang.SecurityException: Injecting input events requires the caller (or the source of the instrumentation, if any) to have the INJECT_EVENTS permission.');
-  if (/^getprop/.test(c)) return line({ 'ro.build.version.release': old ? '8.0.0' : '16', 'ro.build.version.sdk': old ? '26' : '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a', 'persist.sys.timezone': s.zone || 'Europe/Berlin' }[w[1]] || '');
+  if (/^getprop/.test(c)) return line({ 'ro.build.version.release': old ? '8.0.0' : '16', 'ro.build.version.sdk': old ? '26' : '36', 'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a', 'persist.sys.timezone': s.zone || 'Europe/Berlin', 'sys.boot_completed': mode === 'booting' ? '' : '1' }[w[1]] || '');
   if (/^pm path/.test(c)) return s.installed ? line(`package:/data/app/${PKG}/base.apk`) : undefined;
   if (/^pm clear/.test(c)) { s.saved = null; Object.assign(s, { running: false, app: null, allowed: false, news: false, ask: false, session: false }); return line('Success'); }
   if ((m = c.match(/^settings get (\w+ \w+)/))) return line(s.set[m[1]] ?? 'null');
@@ -123,13 +128,14 @@ function shell(cmd) {
   return undefined; // wm dismiss-keyguard, svc, pkill, rm ...
 }
 
+const log = (few) => line(s.log.filter((l) => !few || /AndroidRuntime|ActivityManager|DEBUG/.test(l)).join('\n'));
 /** A small picture of the screen: every control that can be seen is a dark frame. */
 const drawing = () => { const p = Array.from({ length: 180 }, () => Array(90).fill(200)); if (mode === 'secret') return Buffer.concat(p.map((r, y) => Buffer.from([0, ...r.map((v) => (y < 6 ? v : 0))]))); for (const [, id, , , b, m] of [...(s.ask || s.app ? screen() : []), ...screen().flatMap(rows)]) { if (m?.unseen) continue; const [x0, y0, x1, y1] = b.map((v) => Math.round(v / 4)); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (p[y]?.[x] !== undefined && (y === y0 || x === x0 || (id === 'like' && s.liked))) p[y][x] = 60; } return Buffer.concat(p.map((r) => Buffer.from([0, ...r]))); };
 const PNG = () => { const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; }, part = (t, d) => { const h = Buffer.alloc(4), e = Buffer.alloc(4), b = Buffer.concat([Buffer.from(t), d]); h.writeUInt32BE(d.length); e.writeUInt32BE(crc(b)); return Buffer.concat([h, b, e]); }, head = Buffer.from([0, 0, 0, 90, 0, 0, 0, 180, 8, 0, 0, 0, 0]); return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('tEXt', Buffer.alloc(1200, 'x')), part('IDAT', zlib.deflateSync(drawing())), part('IEND', Buffer.alloc(0))]); };
 if (user[0] === 'devices') line(`List of devices attached\n${mode === 'none' ? '' : mode === 'unauthorized' ? 'R5CT1\tunauthorized usb:1-1 transport_id:1' : `${mode === 'emulator' ? 'emulator-5554' : 'R5CT1'}                  device usb:1-1 product:demo model:Pretend_Phone device:demo transport_id:1`}\n`);
 else if (user[0] === 'install' || user[0] === 'install-multiple') { if (/^starting/.test(mode) && (s.waits = (s.waits || 0) + 1) < (mode === 'starting' ? 3 : 99)) line("Performing Streamed Install\nadb: failed to install x.apk: cmd: Can't find service: package"); else if (mode === 'refuse') line('Performing Streamed Install\nadb: failed to install x.apk: Failure [INSTALL_PARSE_FAILED_NO_CERTIFICATES: Failed collecting certificates]'); else { s.installed = true; line('Performing Streamed Install\nSuccess'); } }
 else if (user[0] === 'uninstall') { s.installed = false; s.app = null; line('Success'); }
-else if (user[0] === 'logcat') { if (user[1] === '-c') s.log = []; else line(user.includes('*:S') ? s.log.filter((l) => /AndroidRuntime|ActivityManager|DEBUG/.test(l)).join('\n') : s.log.join('\n')); }
+else if (user[0] === 'logcat') { if (user[1] === '-c') s.log = []; else log(user.includes('*:S')); }
 else if (user[0] === 'exec-out') process.stdout.write(PNG());
 else if (user[0] === 'emu') { if (user[2] === 'speed') s.net = user[3]; line('OK'); }
 else if (user[0] === 'pull') line('1 file pulled');

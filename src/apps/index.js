@@ -67,12 +67,13 @@ async function runAppTest(file, opts = {}) {
   for (const [i, [id, [run, note, none]]] of todo.entries()) {
     tell({ phase: 'file', message: `Checking: ${METHODS[kind].find((m) => m.id === id).name}`, percent: Math.round(2 + (share * i) / todo.length), tests: [id] });
     await new Promise(setImmediate); // lets the dashboard show the progress
-    await attempt(id, issues, async () => {
+    const broke = await attempt(id, issues, async () => {
       const r = await run(app, { single: opts.again === false });
       if (r === null) { if (phone && id === 'accessibility') chosen.get(id).note = 'Checked on the phone'; else chosen.set(id, { on: false, note: none }); return []; }
       chosen.get(id).note = note(app);
       return r;
     });
+    if (broke && !(phone && id === 'accessibility')) { issues.pop(); chosen.set(id, { on: false, blocked: true, note: `Not finished. ${broke.detail}` }); } // no result, so no points either
   }
   const page = { url: 'App file', title: `${app.label} ${app.version}`, status: app.format, issues: issues.map((i) => ({ ...i, site: true })), screenshots: {}, metrics: {} }, pages = [page];
   if (phone) await runOnPhone(app, phone, { file, on, chosen, login, flows, people, page, pages, extra, outDir, seed, again: opts.again, screens: opts.maxPages, minutes, replace: opts.replace, signal: opts.signal, log: (message, part, tests) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part), tests }), show: (picture, page) => tell({ phase: 'phone', picture, page }) });
