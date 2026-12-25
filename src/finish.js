@@ -14,7 +14,7 @@ const reportsFolder = () => path.resolve(process.env.QA_REPORTS || path.join(__d
 /** Every run gets its own folder, named after its start time. */
 const newRun = (outDir, started = Date.now()) => {
   const runId = new Date(started).toISOString().replace(/[:.]/g, '-');
-  return { started, runId, outDir: outDir || path.join(reportsFolder(), runId) };
+  return { started, runId, outDir: path.resolve(outDir || path.join(reportsFolder(), runId)) };
 };
 
 // ---- the list of what is fine: one file next to the reports, { target: [entries] } ----

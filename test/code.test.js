@@ -95,3 +95,8 @@ test('tests of the project that fail by chance do not count, and the others are 
   assert.deepEqual([always.problems[0].twice, always.unsure.length, always.runs[0].again], [true, 0, 'failed']);
   assert.deepEqual([single.problems.length, single.runs[0].again], [1, undefined]);
 });
+test('a second run in the same folder is not compared with itself, however the folder is written', async () => {
+  const dir = project({ 'a.js': 'let x = 1;\n' }), out = tmp();
+  for (const way of [`${out}/same`, `${out}/same/`, `${out}//same`, `${out}/other/../same`]) assert.equal((await run(dir, { outDir: way })).comparison, null, way);
+  assert.notEqual((await run(dir, { outDir: `${out}/next` })).comparison, null);
+});
