@@ -271,7 +271,11 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
       const now = () => {
         shown = Date.now();
         const img = new Image();
-        img.onload = () => { live.hidden = false; $('live-picture').src = img.src; $('live-picture').className = img.naturalHeight > img.naturalWidth ? 'tall' : ''; $('live-page').textContent = e.page || ''; };
+        img.onload = () => {
+          const { naturalWidth: w, naturalHeight: h } = img;
+          live.hidden = false; $('live-picture').src = img.src; $('live-page').textContent = e.page || '';
+          $('live-picture').className = h > w ? 'tall' : w > 1.7 * h ? 'flat' : ''; // a phone, upright or sideways, gets a frame
+        };
         img.src = /^data:/.test(e.picture) ? e.picture : base + e.picture;
       };
       waiting = setTimeout(now, Math.max(0, 500 - (Date.now() - shown)));
