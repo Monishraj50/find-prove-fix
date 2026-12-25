@@ -59,6 +59,7 @@ function tap(x, y) {
   const entry = screen().flatMap(rows).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3);
   if (entry) { s.stack.pop(); return open(entry[2].split(' ')[0]); }
   const hit = screen().filter((n) => !n[5]?.scroll).find(([, , , , b]) => x >= b[0] * 3 && x <= b[2] * 3 && y >= b[1] * 3 && y <= b[3] * 3), id = hit?.[1];
+  if (/^lost-tap/.test(mode) && id === 'password' && (mode === 'lost-taps' || (s.missed = (s.missed || 0) + 1) % 2)) return; // busy phones miss a tap, and the cursor stays in the field before
   s.focus = null; s.toast = id === 'coupon';
   if (id === 'like') s.liked = !s.liked;
   if (/^android-/.test(mode) && id === (mode === 'android-late' ? 'like' : 'products')) { s.system = 901; s.down = mode !== 'android-restart'; s.running = false; s.app = null; s.keyboard = false; return; } // Android crashes, and with it every app

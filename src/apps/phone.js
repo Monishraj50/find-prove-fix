@@ -147,6 +147,23 @@ async function runOnPhone(app, phone, t) {
   const free = (n) => !!aim(n, edges), tap = (n, times = 1) => { const [a, b, c, d] = n.box, [x, y] = aim(n, edges) || [(a + c) / 2, (b + d) / 2]; return sh(Array(times).fill(`input tap ${Math.round(x)} ${Math.round(y)}`).join('; ')); };
   /** Android types "%s" as a space, so the two signs themselves are sent one after the other. Letters that wait for more than ten seconds get lost, so long texts are sent in pieces. */
   const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); for (const part of text.split(/(?<=%)(?=s)/).flatMap((x) => x.match(/.{1,90}/g))) await sh(`input text ${quote(part.replace(/ /g, '%s'))}`); };
+  /**
+   * Taps a field until it is selected. On a slow phone a tap can get lost, and then the letters would land in the field before.
+   * find: the same field on a new look at the screen. Some apps do not say which field is selected. There, two taps must do.
+   * Returns the field, or null when another one keeps the cursor.
+   */
+  const select = async (n, find) => {
+    for (let i = 0; ; i++) {
+      await tap(n);
+      await settle(300);
+      const ui = await look(), now = ui && find(ui), other = ui?.some((x) => x.field && x.focused);
+      if (!now || now.focused || (i && !other)) return now || n;
+      if (i === 3) return null;
+      n = now;
+    }
+  };
+  /** How to find the same field again: by its number among the fields, or by its id. */
+  const sameField = (n, ui) => { const all = ui.filter((x) => x.field), k = all.indexOf(n); return (now) => { const l = now.filter((x) => x.field); return l.length === all.length ? l[k] : (n.id && l.find((x) => x.id === n.id)) || null; }; };
   const clear = (n) => sh(`input keyevent 123${' 67'.repeat(Math.min(80, Math.max(20, n.text.length + 1)))}`); // to the end, then delete
   const picture = async () => { const png = await raw(['exec-out', 'screencap', '-p'], { binary: true, timeout: 40000 * Math.max(pace, 1) }); return png.toString('latin1', 1, 4) === 'PNG' ? png : null; };
   const shot = async (name) => { const file = `screenshots/${name}.png`, png = await picture(); if (!png) return null; fs.writeFileSync(path.join(outDir, file), png); t.show?.(file); return file; };
@@ -215,9 +232,8 @@ async function runOnPhone(app, phone, t) {
   const fillFields = async (ui) => {
     for (const n of ui.filter((x) => x.field && x.enabled && free(x) && (!x.text || x.text === x.hint || x.password || x.maybeHint)).slice(0, 6)) {
       const what = `${n.text} ${n.hint} ${n.desc} ${n.id}`.toLowerCase(), text = n.password ? SECRET : /mail/.test(what) ? 'test@example.com' : /phone|mobile/.test(what) ? '5551234567' : /number|amount|age|zip|quantity|pin/.test(what) ? '12' : 'Test';
-      await tap(n);
-      await settle(300);
-      if (n.password) typedSecret = true;
+      if (n.password) { if (!(await select(n, sameField(n, ui)))) continue; typedSecret = true; } // a password must not land in another field, where the app may write it down
+      else { await tap(n); await settle(300); }
       await type(text);
       // The old text is still there: it was no hint but real content. So the new letters are taken away again.
       if (n.maybeHint && !n.password && (await look())?.some((x) => x.field && x.id === n.id && x.text.length > text.length && x.text.includes(text))) await sh(`input keyevent${' 67'.repeat(text.length)}`);
@@ -613,7 +629,10 @@ async function runOnPhone(app, phone, t) {
     doing = 'turning the phone sideways';
     await fresh();
     let ui = await look(), field = ui?.find((n) => n.field && n.enabled && !n.password && n.pkg === app.pkg);
-    if (field) { await tap(field); await settle(400); await type('Turned42'); await hideKeyboard(); await settle(400); }
+    if (field) {
+      await tap(field); await settle(400); await type('Turned42'); await hideKeyboard(); await settle(400);
+      if (!(await look())?.some((n) => n.text.includes('Turned42'))) field = null; // it did not get there, so it cannot get lost
+    }
     await sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
     await settle(2000);
     if (!(await crashes('interruptions'))) {
@@ -811,7 +830,14 @@ async function runOnPhone(app, phone, t) {
     const typed = [], sender = (s) => /^(click|press)$/.test(s.action), problem = (id, detail) => { if (!r.problems.some((p) => p.id === id && p.detail === detail)) r.problems.push({ id, detail }); };
     const lastSend = steps.findLastIndex((s, n) => sender(s) && steps.slice(0, n).some((x) => x.action === 'fill')), restAt = lastSend >= 0 ? lastSend : steps.findLastIndex(sender);
     const where = async () => { const ui = await look(); return ui ? signature(await activity(), ui.filter((n) => n.pkg === app.pkg)) : ''; };
-    const enter = async (s, value) => { const n = await search((ui) => field(ui, s.target), missing(s.target)); await tap(n); await settle(300); if (n.text && n.text !== n.hint) await clear(n); if (value) await type(value); await hideKeyboard(); return n; };
+    const enter = async (s, value) => {
+      const find = (ui) => field(ui, s.target), n = await search(find, missing(s.target)), now = await select(n, find);
+      if (!now) throw new Error(`"${s.target}" could not be selected. Another field keeps the cursor`);
+      if (now.text && now.text !== now.hint) await clear(now);
+      if (value) await type(value);
+      await hideKeyboard();
+      return n;
+    };
     const tapOn = async (s, times) => { const n = await search((ui) => hit(ui, s.target), missing(s.target)), c = control(n) || n; await (times ? sh(((x) => `${x} & ${x}; wait`)(`input tap ${(aim(c, edges) || [(c.box[0] + c.box[2]) / 2, (c.box[1] + c.box[3]) / 2]).map(Math.round).join(' ')}`)) : tap(c)); return n; };
     const thereNow = (s, ui) => !!ui && (s.action === 'text' ? shows(ui, s.target) : s.action === 'fill' ? !!field(ui, s.target) : !!hit(ui, s.target));
     const lost = async () => { const ui = await look(); return typed.filter((x) => { const n = ui && field(ui, x.s.target); return n && (x.password ? !n.text || n.text === n.hint : !n.text.includes(x.value)); }); };
@@ -884,7 +910,7 @@ async function runOnPhone(app, phone, t) {
         if (s.action === 'open') { if (/^https?:|^\w+:\/\//.test(s.target)) await sh(`am start -W -a android.intent.action.VIEW -d ${quote(s.target)} ${quote(app.pkg)}`); else await start(); }
         else if (who && s.action === 'fill') { r.actions++; const f = await enter(s, s.value); if (has('keys') && !f.hint && !f.desc && !(f.text && f.maybeHint)) problem('nameless', `The field "${s.target}" has no spoken name`); typed.push({ s, value: s.value, password: f.password || s.secret }); }
         else if (who && s.action === 'click') await personClick(s, n);
-        else if (s.action === 'fill') { const n = await search((ui) => field(ui, s.target), missing(s.target)); await tap(n); await settle(300); if (n.text && n.text !== n.hint) await clear(n); await type(s.value); await hideKeyboard(); }
+        else if (s.action === 'fill') await enter(s, s.value);
         else if (s.action === 'choose') { for (const words of [s.value, s.target]) { const n = await search((ui) => hit(ui, words), missing(words)); await tap(control(n) || n); await settle(); } }
         else if (s.action === 'click') { const n = await search((ui) => hit(ui, s.target), missing(s.target)); await tap(control(n) || n); }
         else if (s.action === 'check' || s.action === 'uncheck') { const n = await search((ui) => { const h = hit(ui, s.target); return h && (h.checkable ? h : ui.slice(ui.indexOf(h)).find((x) => x.checkable) || null); }, missing(s.target)); if (n.checked !== (s.action === 'check')) await tap(n); }

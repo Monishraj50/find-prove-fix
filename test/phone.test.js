@@ -83,6 +83,14 @@ test('an app that crashes at the start, or cannot be installed, is named as such
   assert.equal(onPhone(blocked), ''); assert.match(blocked.note('clicking'), /does not let this program tap.*Security settings/); assert.equal(blocked.phone.installed, undefined, 'nothing is installed then');
   has(await phone('clean', { mode: 'refuse' }), /App cannot be installed The app is not signed correctly \(NO_CERTIFICATES\)/);
 });
+test('when a tap on a field gets lost, the letters do not land in the field before', async () => {
+  const flows = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com', r = await phone('clean', { mode: 'lost-tap', flows, everything: true, only: ['clicking', 'journeys', 'personas', 'security'], personas: ['impatient', 'careless'] });
+  assert.equal(onPhone(r), ''); assert.equal(r.flows[0].passed, true, r.flows[0].error); assert.deepEqual(r.personas.people.map((p) => p.results[0].state), ['reached', 'reached']);
+  assert.ok(!JSON.stringify(r).includes('exampleabc') && !JSON.stringify(r).includes('.comabc'), 'the password is in no other field');
+  // A field that never takes the cursor is a real problem, also for people.
+  const never = await phone('clean', { mode: 'lost-taps', flows, only: ['clicking', 'journeys'], again: false });
+  assert.match(never.flows[0].error, /^"Password" could not be selected\. Another field keeps the cursor$/); assert.ok(!JSON.stringify(never.phone.fields).includes('abc'), 'nothing was typed elsewhere');
+});
 test('an app with a login: the steps run first, then everything behind it is tested', async () => {
   const login = 'fill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com', only = ['clicking', 'journeys'], r = await phone('clean', { mode: 'login', login, flows: 'test: Shop\nclick Products\nexpect text Hat', only });
   assert.equal(onPhone(r), ''); assert.deepEqual([r.login.passed, r.flows[0].passed], [true, true], r.login.error || r.flows[0].error);
