@@ -38,7 +38,7 @@ const API = { openapi: '3.0.0', info: { title: 'Shop', version: '1' }, paths: { 
 const ORDERS = { 501: ['Mia Green', 'mia@example.com', '4 Garden Street', 'Monstera'], 502: ['Tom Brook', 'tom@example.com', '18 River Road', 'Peace lily'] };
 const visits = [];
 let busy = 0;
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const u = new URL(req.url.replace(/%(?![\da-f]{2})/gi, '%25'), 'http://x'), p = u.pathname, json = 'application/json', html = 'text/html; charset=utf-8';
   const send = (status, body, type = html, extra = {}) => { res.writeHead(status, { 'content-type': type, 'x-powered-by': 'Express 4.16', ...extra }); res.end(req.method === 'HEAD' ? undefined : body); };
   if (p === '/visit' && req.method === 'POST') {
@@ -82,4 +82,7 @@ http.createServer((req, res) => {
     send(404, `<h1>Not Found</h1>\n<p>The requested URL was not found on this server.</p>`);
   };
   setTimeout(answer, 4 + Math.max(0, busy - 8) * 16);
-}).listen(PORT, '127.0.0.1', () => console.log(`Demo shop on http://localhost:${PORT}`));
+}).on('error', (e) => { if (process.send && e.code === 'EADDRINUSE') server.listen(0, '127.0.0.1'); else throw e; }) // the dashboard takes any free port
+  .on('listening', () => { const { port } = server.address(); console.log(`Demo shop on http://localhost:${port}`); process.send?.(port); })
+  .listen(PORT, '127.0.0.1');
+process.on('disconnect', () => process.exit()); // it ends with the dashboard that started it

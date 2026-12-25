@@ -31,7 +31,7 @@
         </div>
         <p class="error" id="error" role="alert" hidden></p>
       </div>
-      <div data-for="app" id="phone-box" hidden></div>
+      <div data-for="android" id="phone-box" hidden></div>
       <label class="switch" data-for="web"><input type="checkbox" role="switch" id="allowed"><span><b>This is my website, or I may test it</b><small>Adds three tests that put it under pressure: load, stress and a security scan.</small></span></label>
       <label class="switch" data-for="code" hidden><input type="checkbox" role="switch" id="trusted"><span><b>Also run the project's own tests</b><small>This starts programs from the project. Only do this with code that you trust.</small></span></label>
       <fieldset class="depth" id="depth"><legend class="unseen">How much should be tested?</legend>
@@ -45,7 +45,7 @@
 
   <section class="band" id="own" hidden><div class="head"><h2>Choose the tests</h2><div class="row"><button type="button" id="all">Select all</button><button type="button" id="nothing">Select none</button></div></div><div id="choose"></div></section>
 
-  <details class="band more" id="more" data-for="web phone"><summary><span data-icon="sliders"></span><span><b>More settings</b><small id="more-info"></small></span><span data-icon="down" data-class="turn"></span></summary>
+  <details class="band more" id="more" data-for="web phone"><summary><span data-icon="sliders"></span><h2>More settings<small id="more-info"></small></h2><span data-icon="down" data-class="turn"></span></summary>
     <div class="settings">
       <section data-for="web"><h3><span data-icon="layers"></span>Pages and screens</h3>
         <div class="numbers"><label><span>At most this many pages</span><input id="most-pages" type="number" min="1" max="500" value="20"></label></div>

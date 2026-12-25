@@ -15,8 +15,9 @@ npx playwright install      # once: Chrome, Firefox and the engine of Safari
 npm start                   # then open http://localhost:3000
 ```
 
-To try it out, run `npm run demo` in a second window and test `http://localhost:4000`. This is a small shop with
-planted mistakes. `test/apps/bad.apk` is an app of the same kind, and `test/apps/shop-bad.apk` is one for a phone.
+To see a report right away, press "Test the sample shop" on the start page. This is a small shop with planted mistakes that runs
+on your computer. For the command line, `npm run demo` starts it at `http://localhost:4000`. `test/apps/bad.apk` is an app of
+the same kind, and `test/apps/shop-bad.apk` is one for a phone.
 
 It was developed and tested on Linux. Windows and Mac should work the same way, but nobody has tried it there yet.
 
@@ -36,6 +37,22 @@ secrets, and signs of neglect, and it can run the project's own tests (Node.js, 
 
 `node cli.js --list` shows every test with an explanation. What a computer cannot judge, such as whether people
 understand the page, is in the report as a checklist.
+
+## Only problems that are real
+
+**Every problem is checked a second time.** When a test finds something, it goes back to the same place and looks again. What
+does not come back is shown apart, as "Seen only once", and does not count. The test takes about a third longer because of
+this. Under "How the test runs", or with `--once`, you can switch it off.
+
+**"This is fine."** Some findings are wanted. Open the problem in the dashboard and press "This is fine", with a reason if you
+like. It leaves the list and no longer costs points, also in later tests. It comes back when it gets worse or turns up in
+another place, unless you choose "Everywhere". What was marked is listed below the problems and can be counted again there.
+
+**A new look** of a page is shown next to the old one, and the line between them can be moved. Press "The new look is right",
+and later tests compare with the new pictures. Until then the change is reported again each time, so that it cannot be missed.
+
+The list is in `reports/fine.json`. Copy it into your project to use it on another computer or in an automatic build:
+`--fine fine.json`. `--new-look` approves all new pictures of a run.
 
 ## Without the dashboard
 
@@ -121,8 +138,10 @@ the security holes. The project's code, the app and the reports stay with you. T
 |---|---|
 | `src/methods.js` | The list of all tests. The dashboard, command line and report follow it |
 | `src/web`, `src/apps`, `src/code` | The tests themselves |
+| `src/again.js`, `src/fine.js` | The second look, and what somebody marked as fine |
 | `src/scoring.js`, `src/finish.js` | Grade, comparison with the last run, saving |
 | `public/view.js`, `public/style.css` | The report. The same files draw it in the dashboard, in the saved file and in the prototype |
+| `public/icons.js`, `public/fonts` | Icons from [Lucide](https://lucide.dev) (ISC licence) and a shortened copy of the font [Mona Sans](https://github.com/github/mona-sans) (SIL Open Font License). They are included, so nothing is loaded from the internet |
 | `test` | `npm test`. Every check has a planted mistake that it must find and a clean page on which it must stay silent |
 | `data` | List of JavaScript libraries with known holes. `npm run update-data` fetches the newest one |
 | `prototype` | `qa-tester-prototype.html` shows the tool without installing it, with recorded results |

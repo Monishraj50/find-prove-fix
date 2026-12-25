@@ -46,16 +46,17 @@ Ordered by one question: will somebody fix a real problem sooner because of this
 | | Feature | Why | Needs |
 |---|---|---|---|
 | 0 | **Run the phone tests on phones in the hand** | The Android tests work on real Android systems in Google's emulator. Phones from Samsung, Xiaomi and others have their own windows and rules, and only a real phone shows real speed | An Android phone with a cable, or phones rented by the minute |
-| 1 | **Check every problem a second time** | A problem that does not come back is often chance. It is then shown as "unstable" instead of as a fact | Nothing |
-| 2 | **A button "This is fine"** | Hides a finding that is wanted, and approves a new look. Without it people stop reading the report | Nothing |
-| 3 | **Proof for every problem** | A picture with the place marked, the exact steps and the technical log, so that a developer can start at once | Nothing |
-| 4 | **Test by itself every night, and send a message only about new problems** | Problems are found before customers find them. It also shows whether the site was reachable | GitHub, or a computer that stays on |
-| 5 | **Spelling check** | Cheap, and everybody sees such mistakes | Word lists for each language |
-| 6 | **Record a journey** | Click through the site once, and the tool writes the steps | Nothing |
-| 7 | **Update an app over its older version** | Data and login must survive the update | Step 0, and the older app file |
-| 8 | **Connection for AI assistants (MCP)** | Claude or Cursor can start a test, read the report and repair the code | Nothing |
-| 9 | **Security check of source code** | Finds dangerous lines, such as a database question built from typed text | Nothing |
-| 10 | **AI help and AI personas** | Explains problems in simple words, writes journeys from one sentence, and looks for the way to a goal without written steps. Fixed rules keep deciding what counts as a problem | An AI account; costs a little per run |
+| 1 | **Proof for every problem** | A picture with the place marked, the exact steps and the technical log, so that a developer can start at once | Nothing |
+| 2 | **Test by itself every night, and send a message only about new problems** | Problems are found before customers find them. It also shows whether the site was reachable | GitHub, or a computer that stays on |
+| 3 | **Spelling check** | Cheap, and everybody sees such mistakes | Word lists for each language |
+| 4 | **Record a journey** | Click through the site once, and the tool writes the steps | Nothing |
+| 5 | **Update an app over its older version** | Data and login must survive the update | Step 0, and the older app file |
+| 6 | **Connection for AI assistants (MCP)** | Claude or Cursor can start a test, read the report and repair the code | Nothing |
+| 7 | **Security check of source code** | Finds dangerous lines, such as a database question built from typed text | Nothing |
+| 8 | **AI help and AI personas** | Explains problems in simple words, writes journeys from one sentence, and looks for the way to a goal without written steps. Fixed rules keep deciding what counts as a problem | An AI account; costs a little per run |
+
+Built since the research: the check between accounts, personas, a second look at every problem (what does not come back is shown
+apart and does not count), and "This is fine" for problems and for the new look of a page.
 
 Later, when other people use it: many real phones (rented by the minute), iPhone apps while they run (a Mac or rented
 phones), reports shared by link, accounts and teams. The last two need a server, and then the reports no longer stay on

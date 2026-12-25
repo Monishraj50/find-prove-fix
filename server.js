@@ -45,6 +45,16 @@ app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next
 
 // ---- What can be tested ----
 app.get('/api/methods', (req, res) => res.json({ groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') } }));
+/** A small shop with planted mistakes, to see a report without a product of your own. It starts when somebody asks for it. */
+let shop = null;
+const openShop = () => (shop ||= new Promise((ready, fail) => {
+  const p = fork(path.join(__dirname, 'demo-site', 'serve.js'), { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  p.on('message', (port) => ready(`http://localhost:${port}`));
+  p.on('exit', () => { shop = null; fail(new Error('The sample shop could not start')); });
+}));
+app.post('/api/sample', async (req, res) => {
+  try { const text = (name) => fs.readFileSync(path.join(__dirname, 'demo-site', `${name}.txt`), 'utf8'); res.json({ target: await openShop(), login: text('login'), flows: text('journeys'), api: text('api') }); } catch (e) { refuse(res, 500, firstLine(e)); }
+});
 app.get('/api/phones', async (req, res) => { try { res.json({ phones: await listPhones() }); } catch (e) { res.json({ phones: [], why: firstLine(e) }); } });
 
 // ---- Tests: one at a time, because speed and memory are only measured correctly on a quiet computer ----

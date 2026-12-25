@@ -1,5 +1,5 @@
 // Builds the prototype: the real dashboard with recorded runs of the real tool inside, all in one file.
-// Usage: node prototype/build.js <folder with web/, app/ and code/, each with recorded runs: report.json, events.json>
+// Usage: node prototype/build.js <folder with web/, app/ and code/, each with recorded runs: report.json, events.json (the progress) and settings.json (login, flows, api)>
 const fs = require('fs');
 const path = require('path');
 const { GROUPS, METHODS } = require('../src/methods');
@@ -26,10 +26,12 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
     }, [fs.readFileSync(at).toString('base64'), width]));
     return kept.get(at);
   };
-  const runs = [];
+  const runs = [], texts = {}, json = (...p) => (fs.existsSync(path.join(...p)) ? JSON.parse(fs.readFileSync(path.join(...p), 'utf8')) : {});
   for (const group of ['web', 'app', 'code']) for (const name of fs.existsSync(path.join(records, group)) ? fs.readdirSync(path.join(records, group)) : []) {
-    const dir = path.join(records, group, name), report = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8')), events = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8'));
-    runs.push({ id: `${group}-${name}`, group, dir, report, events: events.filter((e) => e.message !== 'Done').map(({ phase, message }) => ({ phase, message })) });
+    const dir = path.join(records, group, name), report = json(dir, 'report.json'), { login, flows, api } = json(dir, 'settings.json');
+    const shots = new Map(report.pages.flatMap((p, i) => Object.entries(p.screenshots).map(([screen, file]) => [file, [i, screen]]))); // a picture is named by its page and screen, so that it is in the file only once
+    if (login || flows || api) texts[group] = { login, flows, api };
+    runs.push({ id: `${group}-${name}`, group, dir, report, events: json(dir, 'events.json').filter((e) => (e.picture ? shots.has(e.picture) : e.ready || (e.message && e.message !== 'Done' && !e.plan))).map(({ phase, message, tests, ready, picture, page: at }) => ({ phase, message, tests, ready, ...(picture && { picture: shots.get(picture), page: at }) })) });
   }
   runs.sort((a, b) => a.report.startedAt.localeCompare(b.report.startedAt));
   for (const run of runs) {
@@ -38,7 +40,7 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
       const picture = newest || screen === 'desktop' ? await small(dir, file, WIDTH[screen] || 300) : null; // older runs only keep one picture per page
       if (picture) p.screenshots[screen] = picture; else delete p.screenshots[screen];
     }
-    for (const v of r.comparison?.visual || []) { v.now = await small(dir, v.now, WIDTH[v.screen] || 300); v.diff = await small(dir, v.diff, v.screen === 'desktop' ? 560 : 240); }
+    for (const v of r.comparison?.visual || []) { for (const side of ['now', 'before']) if (v[side]) v[side] = await small(dir, v[side], WIDTH[v.screen] || 300); v.diff = await small(dir, v.diff, v.screen === 'desktop' ? 560 : 240); }
     for (const f of [...(r.flows || []), r.login, ...(r.personas?.people || []).flatMap((p) => p.results)].filter(Boolean)) {
       if (f.state && f.state !== 'stuck') { delete f.screenshot; delete f.video; continue; } // the report shows only where people were stuck
       if (f.screenshot) f.screenshot = await small(dir, f.screenshot, 640);
@@ -51,15 +53,15 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
   await browser.close();
 
   const inside = (js) => js.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-  const sample = { info: { groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') } }, runs };
+  const sample = { info: { groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') } }, texts, runs };
   const module = (name) => `Object.assign(window.QA_SAMPLE, (function () { const module = { exports: {} };\n${read('src', name)}return module.exports; }()));`; // the real rules, unchanged
-  const day = new Date(runs.at(-1).report.startedAt).toLocaleDateString('en-GB', { dateStyle: 'long' });
-  const note = `<p class="note">This is a prototype. The pages are those of the real tool, and the results were recorded from real test runs on ${day}: a sample shop, a small app with and without planted mistakes, two public practice apps and a sample project. The small app was used on Google's Android emulator, and the personas used it there in a run of their own. A test that really takes minutes is shown in a few seconds.</p>`;
+  const day = new Date(runs.at(-1).report.startedAt).toLocaleDateString('en-GB', { dateStyle: 'long' }), phone = runs.find((r) => r.group === 'app' && r.report.devices.length)?.report.devices[0].match(/Android \d+/)?.[0] || 'Android';
+  const note = `<aside class="note" aria-label="About this prototype"><details><summary>Prototype with recorded results</summary><p>The pages and the rules are those of the real tool, and all results come from real test runs on ${day}: a sample shop, a small app with and without planted mistakes on Google's virtual phone (${phone}), two public practice apps and a sample project. A test that takes minutes is shown in ten seconds. The real tool tests anything you enter, and also saves its reports as PDF, ZIP and CSV.</p></details></aside>`;
   const html = read('public', 'index.html')
-    .replace('<title>QA Tester</title>', `<title>QA Tester prototype</title>\n<meta name="claude:search" content="Clickable prototype of QA Tester, a tool that tests websites, Android and iPhone apps and source code, and gives a report with a grade, the problems and how to fix them. A person picks a sample, chooses the tests, watches them run and reads the report. White or dark pages with yellow blocks and coloured marks. Similar to a test lab, website checker or app scanner.">`)
+    .replace('<title>QA Tester</title>', `<title>QA Tester prototype</title>\n<meta name="claude:search" content="Clickable prototype of QA Tester, a tool that tests websites, Android and iPhone apps and source code, and gives a report with a grade, the problems and how to fix them. A person picks a sample, chooses the tests, watches them run, reads the report and marks problems as fine. Wide blue fields with large white text, white or dark pages below, one pink button and rows of small coloured marks. Similar to a test lab, website checker or app scanner.">`)
     .replace('<link rel="stylesheet" href="style.css">', () => `<style>${CSS}</style>`)
-    .replace('<p id="news"', () => `${note}\n<p id="news"`)
-    .replace('<script src="view.js"></script>\n<script src="app.js"></script>', () => `<script>window.QA_SAMPLE = ${inside(JSON.stringify(sample))};\n${module('methods.js')}\n${module('scoring.js')}</script>\n${[read('prototype', 'api.js'), read('public', 'view.js'), read('public', 'app.js')].map((js) => `<script>\n${inside(js)}</script>`).join('\n')}`);
+    .replace('<body>', () => `<body>\n${note}`)
+    .replace(/<script src="icons\.js">[^]*<script src="app\.js"><\/script>/, () => `<script>window.QA_SAMPLE = ${inside(JSON.stringify(sample))};\n${['methods.js', 'scoring.js', 'fine.js'].map(module).join('\n')}</script>\n${[read('public', 'icons.js'), read('prototype', 'api.js'), read('public', 'view.js'), read('public', 'app.js')].map((js) => `<script>\n${inside(js)}</script>`).join('\n')}`);
   const out = path.join(__dirname, 'qa-tester-prototype.html');
   // keep-input.html: when the page is published on claude.ai, a new version puts back what people typed. It does nothing elsewhere.
   fs.writeFileSync(out, html.replace('</body>', () => `${read('prototype', 'keep-input.html')}</body>`));

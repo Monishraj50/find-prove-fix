@@ -15,7 +15,7 @@
   const send = (path, body) => ask(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const api = window.QA_API || {
     methods: () => ask('/api/methods'), phones: () => ask('/api/phones'), running: () => ask('/api/tests'), start: (settings) => send('/api/tests', settings), stop: (id) => send(`/api/tests/${id}/stop`, {}),
-    reports: () => ask('/api/reports'), report: (id) => ask(`/api/reports/${id}`), remove: (id) => ask(`/api/reports/${id}`, { method: 'DELETE' }), folder: (id) => `/reports/${id}/`,
+    reports: () => ask('/api/reports'), report: (id) => ask(`/api/reports/${id}`), remove: (id) => ask(`/api/reports/${id}`, { method: 'DELETE' }), sample: () => send('/api/sample', {}), folder: (id) => `/reports/${id}/`,
     fine: (id, what) => send(`/api/reports/${id}/fine`, what), unfine: (id, entry) => ask(`/api/reports/${id}/fine/${entry}`, { method: 'DELETE' }), look: (id, what) => send(`/api/reports/${id}/look`, what),
     downloads: (id) => [['Save as PDF', `/api/reports/${id}/pdf`, 'pdf'], ['Everything (ZIP)', `/api/reports/${id}/zip`, 'zip'], ['List (CSV)', `/api/reports/${id}/csv`, 'table']],
     upload: (file, onPart) => new Promise((resolve, reject) => {
@@ -37,6 +37,7 @@
 
   /** A short message at the bottom of the page. action: [text, what happens]. */
   let quiet;
+  const hush = () => { clearTimeout(quiet); $('news').className = 'unseen'; $('news').textContent = ''; };
   function toast(text, action) {
     const box = $('news');
     clearTimeout(quiet);
@@ -44,7 +45,7 @@
     const line = document.createElement('span');
     line.textContent = text; box.append(line);
     if (action) { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: action[0] }); b.addEventListener('click', () => { hush(); action[1](); }); box.append(b); }
-    const hush = () => { clearTimeout(quiet); box.className = 'unseen'; box.textContent = ''; }, later = () => { quiet = setTimeout(() => (box.matches(':hover,:focus-within') ? later() : hush()), action ? 12000 : 5000); };
+    const later = () => { quiet = setTimeout(() => (box.matches(':hover,:focus-within') ? later() : hush()), action ? 12000 : 5000); };
     later();
   }
 
@@ -55,13 +56,13 @@
   const depth = () => document.querySelector('[name=depth]:checked').value;
   const list = () => (kind === 'app' ? (/\.ipa$/i.test($('sample')?.value || $('file')?.files[0]?.name || '') ? 'ios' : 'android') : kind);
   const allowed = () => $(kind === 'code' ? 'trusted' : 'allowed').checked;
-  const phone = () => $('phone')?.value || '';
+  const phone = () => (list() === 'android' && $('phone')?.value) || '';
   /** Why a test cannot run with the present settings, or ''. */
   const blocked = (m) => (m.mac ? 'Needs a Mac with Xcode. Not possible yet' : m.phone && !phone() ? 'Needs a connected Android phone' : m.permission && !allowed() ? `Switch on "${kind === 'code' ? 'Also run the project\'s own tests' : 'This is my website'}" for this test` : '');
   const TIME = { web: ['2 to 5 minutes', '1 minute'], android: ['a few seconds', 'a few seconds'], ios: ['a few seconds', 'a few seconds'], code: ['under a minute', 'a few seconds'] };
 
   function refresh() {
-    const l = list(), every = known.methods[l], possible = every.filter((m) => !blocked(m)), quick = possible.filter((m) => m.quick || (m.phone && !m.long)), own = depth() === 'own', now = [kind, phone() && 'phone'];
+    const l = list(), every = known.methods[l], possible = every.filter((m) => !blocked(m)), quick = possible.filter((m) => m.quick || (m.phone && !m.long)), own = depth() === 'own', now = [kind, l, phone() && 'phone'];
     all('[data-for]').forEach((e) => { e.hidden = !e.dataset.for.split(' ').some((k) => now.includes(k)); });
     all('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === kind));
     $('login').placeholder = `${kind === 'web' ? 'open /login\n' : ''}fill Email with me@example.com\nfill Password with my-password\nclick Log in`;
@@ -110,9 +111,9 @@
     html($('phone-box'), '<p class="soft">Looking for a connected phone …</p>');
     const { phones: found, why } = await api.phones().catch((e) => ({ phones: [], why: e.message }));
     phones = found;
-    const ready = found.filter((p) => p.state === 'device');
-    html($('phone-box'), ready.length ? `<label class="field"><span>Where to test</span><select id="phone" class="sheet"><option value="">Only the app file</option>${ready.map((p) => `<option value="${esc(p.serial)}">The app file and this ${/^emulator-/.test(p.serial) ? 'virtual phone' : 'phone'}: ${esc(p.model)}${ready.some((x) => x !== p && x.model === p.model) ? ` (${esc(p.serial)})` : ''}</option>`).join('')}</select></label>`
-      : `<details class="phone-help"><summary>${icon('phone')}<span><b>${found.length ? `${esc(found[0].model)} is connected but not ready (${esc(found[0].state)})` : 'Also use the app on an Android phone'}</b><small>${found.length ? 'Open this to see what to do' : 'None is connected. Open this to see how'}</small></span>${icon('down', 'turn')}</summary><p>${why ? esc(why) : 'On the phone, switch on "USB debugging" in the developer options. Connect it with a cable, unlock it and tap "Allow". Best use a phone without private data: the app is installed, used at random and removed again. No phone? A virtual phone from Google\'s free Android Studio works too.'}</p><p><button type="button" id="look">${icon('again')}Look again</button></p></details>`);
+    const ready = found.filter((p) => p.state === 'device'), virtual = (p) => /^emulator-/.test(p.serial), called = (p) => p.name || (virtual(p) ? 'this virtual phone' : `this phone: ${p.model}`);
+    html($('phone-box'), ready.length ? `<label class="field"><span>Where to test</span><select id="phone" class="sheet"><option value="">Only the app file</option>${ready.map((p) => `<option value="${esc(p.serial)}">The app file and ${esc(called(p))}${ready.some((x) => x !== p && called(x) === called(p)) ? ` (${esc(p.serial)})` : ''}</option>`).join('')}</select></label>`
+      : `<details class="phone-help"><summary>${icon('phone')}<span><b>${found.length ? `${virtual(found[0]) ? 'A virtual phone' : esc(found[0].model)} is connected but not ready (${esc(found[0].state)})` : 'Also use the app on an Android phone'}</b><small>${found.length ? 'Open this to see what to do' : 'None is connected. Open this to see how'}</small></span>${icon('down', 'turn')}</summary><p>${why ? esc(why) : 'On the phone, switch on "USB debugging" in the developer options. Connect it with a cable, unlock it and tap "Allow". Best use a phone without private data: the app is installed, used at random and removed again. No phone? A virtual phone from Google\'s free Android Studio works too.'}</p><p><button type="button" id="look">${icon('again')}Look again</button></p></details>`);
     $('phone')?.addEventListener('change', refresh);
     $('look')?.addEventListener('click', lookForPhones);
     refresh();
@@ -145,8 +146,9 @@
         if (!file) throw new Error('Choose an app file first');
         s.target = await api.upload(file, (part) => { $('go').textContent = `Sending ${part}%`; });
       }
-      const { id } = await api.start(s);
+      const { id, note } = await api.start(s);
       location.hash = `run-${id}`;
+      if (note) toast(note);
     } catch (e) { complain(e.message); } finally { $('go').disabled = false; $('go').textContent = 'Start test'; }
     return undefined;
   });
@@ -158,14 +160,34 @@
     const x = (i) => 5 + (i * 138) / (scores.length - 1), y = (v) => 46 - (v * 40) / 100, line = `M${scores.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L')}`;
     return `<svg class="spark" viewBox="0 0 150 52" role="img" aria-label="Points in the last tests: ${scores.join(', ')}"><path class="under" d="${line}L143 49L5 49z"/><path d="${line}"/><circle cx="143" cy="${y(scores.at(-1))}" r="5"/></svg>`;
   }
+  let later;
+  const doing = (j) => (j.status === 'waiting' ? '<span class="soft">Waiting for its turn</span>' : `<progress max="100" value="${j.percent}" aria-label="Progress of ${esc(j.name)}"></progress><span>${j.percent}%</span>`);
+  /** Keeps "Running now" up to date. When a test starts or ends, everything is drawn again. */
+  function keepUp(before) {
+    clearTimeout(later);
+    if (before.length) later = setTimeout(async () => {
+      if ($('start').hidden) return;
+      const now = await api.running().catch(() => before), same = now.length === before.length && now.every((j, i) => j.id === before[i].id);
+      if (!same) { earlier().catch((e) => complain(e.message)); return; }
+      now.forEach((j) => html(document.querySelector(`[data-job="${j.id}"]`), doing(j)));
+      keepUp(now);
+    }, 2000);
+  }
   async function earlier() {
     const [reports, running] = await Promise.all([api.reports(), api.running()]), box = $('earlier'), products = new Map();
     for (const r of reports) { const key = `${r.kind}|${r.key}`; if (!products.has(key)) products.set(key, []); products.get(key).push(r); }
-    box.hidden = !reports.length && !running.length; $('to-earlier').hidden = box.hidden;
+    const none = !reports.length && !running.length;
+    box.hidden = none && !api.sample; $('to-earlier').hidden = none;
+    if (none) {
+      html(box, `<div class="first"><img src="sample-shop.webp" alt="" width="840" height="525"><div><h2>See a report right away</h2><p class="soft">Test the sample shop, a small website with planted mistakes. It runs on this computer. Your own reports will be here too.</p><button type="button" id="try">${icon('shop')}Test the sample shop</button></div></div>`);
+      $('try').addEventListener('click', trySample);
+      return;
+    }
     const bin = (r) => `<button type="button" class="bin" data-remove="${esc(r.id)}" aria-label="Delete the report of ${esc(r.target)}, ${esc(when(r.startedAt))}">${icon('trash')}</button>`, totals = (r) => `<ul class="counts small">${counts({ ...r.totals, info: 0 })}</ul>`;
     const row = ([r, ...older]) => `<li><a class="thumb${r.kind === 'web' ? '' : ' upright'}" href="#report-${esc(r.id)}" tabindex="-1" aria-hidden="true">${r.picture ? `<img src="${esc(api.folder(r.id) + r.picture)}" alt="" loading="lazy">` : icon(r.onlyApi ? 'api' : KIND[r.kind])}</a><div><h3><a class="wrap" href="#report-${esc(r.id)}">${esc(r.target)}</a></h3><p class="soft small">${r.onlyApi ? 'API' : KINDS[r.kind]}${r.quick ? ', quick test' : ''}, ${esc(when(r.startedAt))}</p>${totals(r)}</div><p class="result"><b>${r.score}</b><span>points, grade ${esc(r.grade)}</span></p><div class="trend">${trend([r, ...older].filter((o) => o.quick === r.quick).slice(0, 10).map((o) => o.score).reverse())}</div>${bin(r)}${older.length ? `<details class="older small"><summary>${many(older.length, 'older test')}</summary><ul>${older.map((o) => `<li><a href="#report-${esc(o.id)}">${esc(when(o.startedAt))}</a><span>${many(o.score, 'point')}, ${esc(o.grade)}</span>${totals(o)}${bin(o)}</li>`).join('')}</ul></details>` : ''}</li>`;
-    html(box, `${running.length ? `<div class="head"><h2>Running now</h2></div><ul class="live">${running.map((j) => `<li><a class="wrap" href="#run-${esc(j.id)}"><b>${esc(j.name)}</b></a>${j.status === 'waiting' ? '<span class="soft">Waiting for its turn</span>' : `<progress max="100" value="${j.percent}" aria-label="Progress of ${esc(j.name)}"></progress><span>${j.percent}%</span>`}</li>`).join('')}</ul>` : ''}
+    html(box, `${running.length ? `<div class="head"><h2>Running now</h2></div><ul class="live">${running.map((j) => `<li><a class="wrap" href="#run-${esc(j.id)}"><b>${esc(j.name)}</b></a><span data-job="${esc(j.id)}">${doing(j)}</span></li>`).join('')}</ul>` : ''}
 ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports</h2><p class="soft">${many(reports.length, 'test')} of ${many(products.size, 'product')}</p></div><ul class="tested">${[...products.values()].map(row).join('')}</ul>` : ''}`);
+    keepUp(running);
     all('[data-remove]', box).forEach((b) => {
       const plain = b.innerHTML;
       b.addEventListener('click', async () => {
@@ -174,6 +196,18 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
       });
       b.addEventListener('blur', () => { delete b.dataset.sure; b.innerHTML = plain; });
     });
+  }
+
+  /** For the first minute with the tool: a complete test, without a product of your own. */
+  async function trySample(e) {
+    e.currentTarget.disabled = true;
+    try {
+      const s = await api.sample();
+      choose('web');
+      $('address').value = s.target; $('login').value = s.login; $('flows').value = s.flows; $('api').value = s.api; $('allowed').checked = true;
+      refresh();
+      $('form').requestSubmit();
+    } catch (x) { toast(x.message); $('try').disabled = false; }
   }
 
   // ---- a running test ----
@@ -208,7 +242,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
       }
       if (e.picture) show(e);
       const p = Math.max(Number($('track').getAttribute('aria-valuenow')) || 0, e.percent || 0), text = `${p}%`;
-      if ($('percent').textContent !== text) { $('percent').textContent = text; $('track').setAttribute('aria-valuenow', p); $('track').firstElementChild.style.width = text; }
+      if ($('percent').textContent !== text) { $('percent').textContent = text; $('track').setAttribute('aria-valuenow', p); $('track').firstElementChild.style.width = text; document.title = `${text} ${$('run-target').textContent}`; }
       const before = $('now-doing').textContent;
       if (!e.message || e.message === 'Done' || e.message === before) return;
       $('now-doing').textContent = e.message;
@@ -217,15 +251,16 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     $('run-name').textContent = 'The test is running'; $('now-doing').textContent = ''; $('track').setAttribute('aria-valuenow', 0); $('stop').hidden = false; $('stop').disabled = false;
     $('log').replaceChildren(); live.hidden = true; $('live-picture').removeAttribute('src'); $('run-target').textContent = ''; html($('run-kind'), ''); html($('run-board'), '');
     say({ message: 'Starting', percent: 0 });
-    unwatch = api.watch(id, (e) => {
+    const leave = api.watch(id, (e) => {
       say(e);
       if (!/^(done|error|stopped)$/.test(e.phase)) return;
       unwatch?.(); unwatch = null; clearTimeout(waiting);
       if (e.phase === 'done') { location.replace(`#report-${id}`); return; }
       busy.clear(); board();
-      $('run-name').textContent = e.phase === 'stopped' ? 'The test was stopped' : 'The test could not finish';
+      $('run-name').textContent = document.title = e.phase === 'stopped' ? 'The test was stopped' : 'The test could not finish';
       $('stop').hidden = true;
     });
+    unwatch = () => { clearTimeout(waiting); leave(); };
     $('stop').onclick = async () => { $('stop').disabled = true; $('now-doing').textContent = 'Stopping …'; try { await api.stop(id); } catch (e) { $('now-doing').textContent = e.message; } };
   }
 
@@ -294,20 +329,24 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     (goal.tagName === 'DETAILS' ? goal.firstElementChild : goal).focus({ preventScroll: true });
   });
 
-  /** The prototype has recorded results of a few targets. They take the place of the file, and are filled in already. */
-  function offerSamples({ web, app, code }) {
+  /** The prototype has recorded results of a few targets. They take the place of the file, and the settings they were recorded with are filled in. */
+  function offerSamples({ web, app, code, texts }) {
     const pick = document.createElement('select');
     pick.id = 'sample'; pick.dataset.for = 'app'; pick.setAttribute('aria-label', 'Sample app');
     html(pick, app.map((name) => `<option>${esc(name)}</option>`).join(''));
     $('file').parentElement.replaceWith(pick);
     pick.addEventListener('change', refresh);
     [$('address').value] = web; [$('folder').value] = code;
+    const fill = () => { for (const id of ['login', 'flows', 'api']) $(id).value = texts[kind]?.[id] || ''; };
+    all('[data-kind]').forEach((b) => b.addEventListener('click', fill));
+    fill();
   }
 
   // ---- moving between the parts ----
   async function show() {
     const [, part, id] = location.hash.match(/^#(run|report)-([\w-]+)$/) || [0, 'start'];
     unwatch?.(); unwatch = null;
+    if ($('news').querySelector('button')) hush(); // "Undo" belongs to the page on which it was offered
     for (const p of ['start', 'run', 'report']) $(p).hidden = p !== part;
     document.title = 'QA Tester';
     if (part !== 'start') $('to-earlier').hidden = false;

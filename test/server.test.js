@@ -40,7 +40,7 @@ test('command line: exit codes, choice of tests and output folder', async () => 
 /** Starts the dashboard on its own port and with its own folder of reports. */
 async function dashboard(use) {
   const port = 3900 + Math.floor(Math.random() * 90), dir = tmp(), base = `http://localhost:${port}`;
-  const program = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: port, QA_REPORTS: dir, ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: path.join(dir, '..', path.basename(dir) + '-phone') } });
+  const program = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: port, QA_REPORTS: dir, DEMO_PORT: 0, ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: path.join(dir, '..', path.basename(dir) + '-phone') } });
   const get = async (p, o) => { const r = await fetch(base + p, o); return { status: r.status, type: r.headers.get('content-type'), text: await r.text(), get json() { return JSON.parse(this.text); } }; };
   const post = (p, b) => get(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
   const events = async (id) => (await get(`/api/tests/${id}/events`)).text.trim().split('\n\n').map((e) => JSON.parse(e.slice(e.indexOf('data: ') + 6)));
@@ -110,6 +110,20 @@ test('dashboard: runs tests one after the other, shows progress, stops them and 
     assert.deepEqual((await get('/api/reports')).json.map((r) => r.id), [second]);
   } finally { await site.close(); }
 }));
+test('dashboard: the sample shop starts when somebody asks for it, and ends with the dashboard', async () => {
+  let shop;
+  await dashboard(async ({ get, post }) => {
+    const [one, two] = await Promise.all([post('/api/sample', {}), post('/api/sample', {})]);
+    assert.equal(one.status, 200, one.text); assert.equal(one.text, two.text, 'there is only one shop');
+    shop = one.json;
+    assert.match(await (await fetch(shop.target)).text(), /Fern &amp; Fig/);
+    // What comes with it is accepted by the tests, so that one click is enough.
+    const { id } = (await post('/api/tests', { kind: 'web', target: shop.target, login: shop.login, flows: shop.flows, api: shop.api, authorized: true })).json;
+    assert.ok(id); assert.equal((await post(`/api/tests/${id}/stop`, {})).status, 200);
+    assert.equal((await get('/sample-shop.webp')).status, 200);
+  });
+  await assert.rejects(fetch(shop.target), 'the shop still runs');
+});
 test('dashboard and command line: "This is fine", and taking it back', () => dashboard(async ({ dir, get, post, send, events }) => {
   const app = (await send(path.join(APPS, 'bad.apk'))).json.id, id = (await post('/api/tests', { kind: 'app', target: app, again: false })).json.id, one = async () => (await get('/api/reports')).json[0];
   assert.equal((await events(id)).at(-1).phase, 'done');

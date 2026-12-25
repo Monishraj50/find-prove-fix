@@ -36,6 +36,8 @@
   const faces = (r) => { const list = (r.pages || []).filter((p) => pictures(p).length), screens = list.filter((p) => p.screenshots.phone); return (screens.length ? screens : list).map((p) => [p, pictures(p)[0]]); };
   /** The picture that stands for the whole report. */
   const cover = (r) => faces(r)[0]?.[1][1] || '';
+  /** The name of a virtual phone, such as "Android SDK built for x86 64", says nothing to most people. */
+  const called = (device) => device.replace(/^.*, (Android [\w.]+) \(emulator\)$/, 'virtual phone, $1');
   const counts = (totals, none = 'No problems') => SEV.filter((s) => totals[s]).map((s) => `<li>${mark(s)}<b>${totals[s]}</b> ${s === 'info' ? (totals[s] === 1 ? 'note' : 'notes') : s}</li>`).join('') || `<li>${mark('ok')}${none}</li>`;
 
   /** Values over a few steps. Drawn at the real width, so that the texts stay readable on a phone. */
@@ -66,7 +68,7 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
     const web = r.kind === 'web', file = (f) => esc(/^(data|blob):/.test(f) ? f : base + f), method = new Map(r.methods.map((m) => [m.id, m])), place = new Map(r.pages.map((p, i) => [p.url, i + 1])), ran = r.methods.filter((m) => m.ran), c = r.comparison;
     const origin = (() => { try { return new URL(r.finalUrl || r.target).origin; } catch { return ''; } })(), short = (u) => (origin && u.startsWith(origin) ? u.slice(origin.length) || '/' : u);
     const title = (u) => { const p = r.pages[place.get(u) - 1], t = !web && p?.title; return !t ? (short(u) === '/' ? 'Start page' : short(u)) : r.pages.some((x) => x !== p && x.title === t) ? `${t}, ${u}` : t; }; // people know a screen by its title, not by its name in the code
-    const spot = (w) => (web || place.get(w.page) > 1 ? `<a href="#page-${place.get(w.page)}">${esc(title(w.page))}</a>${w.device ? ` <span class="soft">${esc(w.device)}</span>` : ''} ` : '');
+    const spot = (w) => (web || place.get(w.page) > 1 ? `<a href="#page-${place.get(w.page)}">${esc(title(w.page))}</a>${w.device ? ` <span class="soft">${esc(called(w.device))}</span>` : ''} ` : '');
     const whole = (p) => p.whole || r.onlyApi, unit = web ? 'page' : 'screen';
     const looks = r.pages.filter((p) => (web && !r.onlyApi && r.opened !== false) || pictures(p).length), shown = faces(r);
     const shot = ([name, f], alt, cls = '') => `<a class="pic${cls && ` ${cls}`}" href="${file(f)}"><img src="${file(f)}" alt="${esc(alt)}, ${esc(name)}" loading="lazy"></a>`;
@@ -132,7 +134,7 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
     const open = (c?.visual || []).filter((v) => !v.fine).length;
     const changes = c && `<div class="two"><div><h3>${c.added.length ? `New: ${c.added.length}` : 'Nothing new'}</h3><ul class="plain">${c.added.map(item()).join('')}</ul></div><div><h3>${c.fixed.length ? `Fixed: ${c.fixed.length}` : 'Nothing fixed'}</h3><ul class="plain">${c.fixed.map(item('ok')).join('')}</ul></div></div>
 ${c.visual.length ? `<div class="head sub"><h3>${web ? 'Pages' : 'Screens'} that look different: ${c.visual.length}</h3>${live && open > 1 ? `<button type="button" data-look="all">${icon('check')}All new looks are right</button>` : ''}</div><p class="soft">${c.visual.some((v) => v.before) ? 'Before on the left, now on the right. <span class="moves">Move the line to compare.</span> ' : ''}Red marks the differences.${live ? ' A look that is right becomes the picture that the next test compares with.' : ''}</p><div class="looks">${c.visual.map(look).join('')}</div>` : ''}${past.length > 1 ? `<h3 class="sub">Points in the last ${past.length + 1} tests</h3><div class="narrow">${figure({ top: 100, points: [...past, r].map((x) => ({ x: new Date(x.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), y: x.score, more: when(x.startedAt) })) })}</div>` : ''}`;
-    const facts = r.onlyApi ? ['API without web pages'] : web ? [many(r.pagesTested, 'page'), r.linksChecked && many(r.linksChecked, 'link'), r.browsers?.length > 1 && names(r.browsers)] : r.kind === 'code' ? [many(r.app.Files, 'file')] : [r.app.Format || 'iPhone app', r.app.Size, r.devices[0]];
+    const facts = r.onlyApi ? ['API without web pages'] : web ? [many(r.pagesTested, 'page'), r.linksChecked && many(r.linksChecked, 'link'), r.browsers?.length > 1 && names(r.browsers)] : r.kind === 'code' ? [many(r.app.Files, 'file')] : [r.app.Format || 'iPhone app', r.app.Size, r.devices[0] && called(r.devices[0])];
     const tests = groups.map(({ g, name, list }) => `<section class="tests"><h3>${icon(g)}${esc(name)}</h3><ul>${list.map((m) => `<li${m.ran ? '' : ' class="soft"'}>${m.ran ? mark(state(m)) : '<i class="off"></i>'}<div><b>${esc(m.name)}</b><p class="small soft">${esc(m.about)}</p></div>${!m.ran ? '<span>Not tested</span>' : m.id === 'regression' ? `<span>${c.added.length} new, ${c.fixed.length} fixed</span>` : `<span class="points ${state(m)}"><b>${m.score}</b><i><u style="width:${m.score}%"></u></i></span>`}<p class="small soft wrap">${esc(m.note)}</p></li>`).join('')}</ul></section>`).join('');
 
     const sections = [
