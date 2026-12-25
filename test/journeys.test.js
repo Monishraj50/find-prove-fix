@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const { good, check, has, tmp } = require('./helpers');
+const { good, check, has, show, tmp } = require('./helpers');
 const { parseFlows } = require('../src/web/journeys');
 const { sentence } = require('../src/steps');
 
@@ -20,6 +20,14 @@ test('journeys: every kind of step works, failures are explained, passwords stay
 test('a step that fails on an error page names this page', async () => {
   const r = await check({ '/': good('<p><a href="/broken">Cactus</a> <a href="/gone">Fern</a> <a href="/shut">Palm</a> <a href="/fine">Lily</a></p>'), '/broken': { status: 500, body: 'Internal Server Error', headers: { 'content-type': 'text/plain' } }, '/gone': { ...good('<p>Sorry</p>'), status: 404 }, '/shut': { ...good('<p>Sorry</p>'), status: 403 }, '/fine': good('<p>Lily</p>') }, { only: ['journeys'], patience: 1200, flows: ['Cactus', 'Fern', 'Palm', 'Lily'].map((x) => `test: ${x}\nclick ${x}\nclick Put in cart`).join('\n') });
   assert.deepEqual(r.flows.map((f) => f.error), ['"Put in cart" was not found. The page /broken has a server error (HTTP 500)', '"Put in cart" was not found. The page /gone does not exist (HTTP 404)', '"Put in cart" was not found. The page /shut was refused (HTTP 403)', '"Put in cart" was not found']);
+});
+test('the next step waits for what the click before it has called', async () => {
+  const later = (r) => new Promise((done) => { setTimeout(done, 500, r); }), steps = (last) => `open /\nclick Log in\n${last}\nexpect text Hello mia`;
+  const r = await check({
+    '/': good(`<p>Welcome</p><p><a href="/account">Account</a></p><button type="button" onclick="fetch('/login', { method: 'POST' }).then(() => { location.href = '/home' })">Log in</button>`), '/home': good('<p>Your start page</p><p><a href="/account">Account</a></p>'),
+    '/login': () => later({ headers: { 'set-cookie': 'who=mia; Path=/' }, body: 'ok' }), '/account': (q) => good(/who=mia/.test(q.headers.cookie) ? '<p>Hello mia</p>' : '<p>Please log in</p>'),
+  }, { only: ['journeys'], flows: `test: By address\n${steps('open /account')}\n\ntest: By link\n${steps('click Account')}` });
+  assert.deepEqual(r.flows.map((f) => [f.name, f.passed]), [['By address', true], ['By link', true]], show(r.pages[0].issues));
 });
 test('login steps open the pages behind the login for all tests', async () => {
   const r = await check(login, { only: ['functional', 'clicking'], login: 'open /\nfill User with bob\nfill Password with x\nclick Log in\nexpect text Welcome' }, { start: '/home' });

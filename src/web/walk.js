@@ -3,12 +3,12 @@
 const path = require('path');
 const fs = require('fs');
 const DEVICES = require('../devices');
-const { guardedContext, clearOverlays, steady } = require('./browser');
+const { guardedContext, clearOverlays, steady, reopen } = require('./browser');
 const { onlyReads } = require('./safety');
 const { snap, inside } = require('./pictures');
 const { HIDE } = require('../settings');
 const { sentence } = require('../steps');
-const { firstLine } = require('../util');
+const { firstLine, wait } = require('../util');
 
 const MINUTES = 5;
 class Stuck extends Error {}
@@ -147,18 +147,20 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
 
   // ---- what happens around the page ----
   const film1 = page.video(), writes = [], dialogs = [];
-  let fresh = null, now = 0, answer = null; // answer: how the server answered when the page was opened
+  const called = new Set(); // pages and data that are on their way
+  let fresh = null, now = 0, answer = null, pressed = false; // answer: how the server answered when the page was opened
   const attach = async (p) => {
     p.setDefaultTimeout(limit);
     p.on('dialog', (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
     p.on('pageerror', (e) => r.errors.push(String(e.message).slice(0, 300)));
     p.on('response', (x) => { try { if (x.request().isNavigationRequest() && x.frame() === p.mainFrame()) answer = { url: x.url().split('#')[0], status: x.status() }; } catch { /* the page is just closing */ } });
     p.on('request', (q) => {
+      if (/^(document|fetch|xhr)$/.test(q.resourceType())) called.add(q);
       if (q.method() !== 'POST' || onlyReads(q) || !samePlace(q.url(), startUrl)) return;
       const body = q.postData() || '', u = new URL(q.url());
       writes.push({ step: now, where: u.origin + u.pathname, path: u.pathname, request: q, login: /pass(word|wort)?["=]/i.test(body), safe: /idempoten/i.test(JSON.stringify(q.headers()) + body) });
     });
-    const done = (q) => { const w = writes.find((x) => x.request === q); if (w) w.done = true; };
+    const done = (q) => { called.delete(q); const w = writes.find((x) => x.request === q); if (w) w.done = true; };
     p.on('requestfinished', done); p.on('requestfailed', done);
     if (has('slow')) { const cdp = await ctx.newCDPSession(p); await cdp.send('Network.enable'); await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 200000, uploadThroughput: 100000 }); }
   };
@@ -419,7 +421,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
 
   // ---- the steps ----
   const open = async (url, strict) => {
-    const res = await page.goto(url, has('slow') ? { waitUntil: 'commit', timeout: limit * 2 } : {});
+    const res = await reopen(page, url, has('slow') ? { waitUntil: 'commit', timeout: limit * 2 } : {});
     if (strict && res && res.status() >= 400) throw new Stuck(`The page answers with HTTP ${res.status()}`);
     if (has('slow')) await page.waitForLoadState('load', { timeout: limit }).catch(() => {}); // a person waits until something can be seen, but not forever
     typed.length = 0;
@@ -427,14 +429,22 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   const press = async (s, i, send) => {
     const from = { url: page.url(), left: [...typed], shown: has('keys') && (await ready(flow.steps[i + 1])) };
     if (has('mistakes') && !r.erred && typed.length && (s.action === 'press' ? /^enter$/i.test(s.target) : await (await find(s)).evaluate(sendsForm)) && (await errFirst(send, i))) { typed.length = 0; return; }
-    r.actions++;
+    r.actions++; called.clear();
     await send();
-    r.new = !from.shown;
+    pressed = true; r.new = !from.shown;
     if (has('back') && !went && (i < lastAction || flow.auto) && (everTyped || !fills)) leaving = from;
     if (typed.length && page.url() !== from.url) typed.length = 0;
   };
+  /** A person looks at what a click did before doing the next thing. So everything that the click called arrives first, unless it takes very long. */
+  const arrived = async () => {
+    pressed = false;
+    for (let quiet = 0, end = Date.now() + 5000; quiet < 4 && Date.now() < end; quiet = called.size ? 0 : quiet + 1) await wait(50);
+    await follow();
+    await page.waitForLoadState('domcontentloaded', { timeout: 2000 }).catch(() => {});
+  };
   const act = async (s, i) => {
     now = i;
+    if (pressed && /^(open|click|fill|choose|check|uncheck|press)$/.test(s.action)) await arrived();
     if (leaving && !went) {
       for (const end = Date.now() + limit; Date.now() < end && !(await ready(s)) && /^(text|url|title|click|fill|choose|check|uncheck)$/.test(s.action);) await page.waitForTimeout(100);
       if (page.url() !== leaving.url) await backAndForth();

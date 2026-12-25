@@ -39,6 +39,22 @@ secrets, and signs of neglect, and it can run the project's own tests (Node.js, 
 `node cli.js --list` shows every test with an explanation. What a computer cannot judge, such as whether people
 understand the page, is in the report as a checklist.
 
+## Proof for every problem
+
+![A problem with its proof: the button in the picture has a ring around it, beside it are the steps, below it the answer of the server](docs/proof.png)
+
+Open a problem in the report. It shows
+
+- **the place**: a picture with a ring around it, the lines of code, or the answer of the server. Press the picture to see the
+  whole screen. When the problem is in several places, the first three are shown,
+- **how to see it**: the steps from opening the page or the app to the moment when it goes wrong, and what happens then,
+- **technical details**: the element, the answer of the server, the error in the console, the crash log, or a command that
+  repeats the request,
+- **"Copy for the developer"**: all of this as text, for a ticket, an e-mail or a chat.
+
+The PDF contains the same, and `problems.csv` and `junit.xml` have the steps too. In the texts, passwords and keys are replaced by
+dots. The pictures show the pages as they were, so look at them before you send a report to somebody else.
+
 ## Only problems that are real
 
 **Every problem is checked a second time.** When a test finds something, it goes back to the same place and looks again. What
@@ -151,6 +167,7 @@ the security holes. The project's code, the app and the reports stay with you. T
 |---|---|
 | `src/methods.js` | The list of all tests. The dashboard, command line and report follow it |
 | `src/web`, `src/apps`, `src/code` | The tests themselves |
+| `src/proof.js`, `src/steps.js`, `src/web/pictures.js` | The proof of a problem: code lines, steps, pictures and the marked place |
 | `src/again.js`, `src/fine.js` | The second look, and what somebody marked as fine |
 | `src/settings.js` | What a report keeps of the settings, for "Test again". Passwords are left out |
 | `src/scoring.js`, `src/finish.js` | Grade, comparison with the last run, saving |
@@ -159,6 +176,11 @@ the security holes. The project's code, the app and the reports stay with you. T
 | `test` | `npm test`. Every check has a planted mistake that it must find and a clean page on which it must stay silent |
 | `data` | List of JavaScript libraries with known holes. `npm run update-data` fetches the newest one |
 | `prototype` | `qa-tester-prototype.html` shows the tool without installing it, with recorded results |
+
+The look was checked with the design rules of [Hallmark](https://github.com/nutlope/hallmark) (MIT),
+[Astryx](https://github.com/meta/astryx) (MIT) and [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0).
+The pile on the start page is drawn in the manner of [Hairline](https://github.com/lucasmarkes/hairline) (MIT). No code of these
+projects is included.
 
 Settings: `PORT` for the dashboard, `QA_REPORTS` for the folder of the reports, `QA_PROXY` for a network proxy,
 `CHROMIUM_PATH` for your own Chrome, `ADB_PATH` for your own adb.

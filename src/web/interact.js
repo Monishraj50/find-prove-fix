@@ -1,7 +1,7 @@
 // Uses pages like a curious visitor: clicks controls, tries forms, and does random things.
 // Nothing is changed on the server: guardedContext (browser.js) stops every request that could write.
 const { RISKY_LABEL } = require('./safety');
-const { clearOverlays } = require('./browser');
+const { clearOverlays, reopen } = require('./browser');
 const { caught } = require('./pictures');
 const { errorProof } = require('./page-checks');
 const { answered } = require('../proof');
@@ -44,11 +44,41 @@ const lineOf = (r) => `HTTP ${r.status()} ${r.url()}`;
 /** Clicks each control once. `tried` is shared by all pages, so the same menu is not clicked on every page. Returns how many were left out. */
 async function explore({ ctx, blocked, book }, p, tried, max = 40) {
   const page = await ctx.newPage(), seen = watch(page), issues = [], actions = [];
-  let left = 0;
+  let left = 0, changed = false, home = '', broke = 0;
   const add = async (sev, title, detail, fix, proof, places) => issues.push(await caught(page, places && book, issue('clicking', sev, title, detail, fix, proof), places));
-  const openPage = async () => { await page.goto(p.url, { waitUntil: 'load', timeout: 30000 }); await page.waitForTimeout(250); await clearOverlays(page); };
+  const address = () => page.url().split('#')[0], openPage = async () => { await reopen(page, p.url); await page.waitForTimeout(250); await clearOverlays(page); home = address(); changed = false; };
   // The focus counts as a reaction only when it moves away from the clicked control.
   const state = (index) => page.evaluate(([selector, n]) => [location.href, document.documentElement.outerHTML, scrollY, document.activeElement === document.querySelectorAll(selector)[n] || document.activeElement === document.body ? '' : document.activeElement?.outerHTML, [...document.querySelectorAll('input,select,textarea')].map((e) => e.value + e.checked).join()].join('\n'), [CONTROLS, index]).catch(() => 'left the page');
+  const find = async (c) => { const list = await page.evaluate(listControls, CONTROLS); return list.find((x) => x.id === c.id && x.nth === c.nth) || (!c.label && list.find((x) => x.index === c.index && !x.label)); };
+  const one = async (c, label, note) => {
+    if (changed || address() !== home) await openPage(); // one click must not influence the next, also when its page arrives late
+    let now = await find(c);
+    if (!now) { await openPage(); now = await find(c); }
+    if (!now) return;
+    const el = page.locator(CONTROLS).nth(now.index), before = await state(now.index), writes = blocked(page), handle = await el.elementHandle().catch(() => null), did = [c.kind === 'select' ? `Choose the last entry of "${label}"` : `Click "${label}"`];
+    seen.reset();
+    try {
+      if (c.kind === 'select') { if (c.options < 2) return; await el.selectOption({ index: c.options - 1 }, { timeout: 2500 }); } else await el.click({ timeout: 2500 });
+    } catch (e) {
+      const cover = String(e.message).match(/(<[^>]{1,80}>)[^\n]*intercepts pointer events/);
+      if (cover) await add('major', 'Control cannot be clicked', `"${label}" is covered by ${cover[1]}`, 'Move or close the element on top of it, or give it pointer-events: none.', { did, see: 'Nothing happens, because something else lies on top of it', log: [['On top of it', cover[1]]] }, [handle]);
+      else await add('minor', 'Control does not react to a click', `"${label}" keeps moving, or is outside the screen`, 'Try the control by hand on this page.', { did }, [handle]);
+      return note('cannot be clicked');
+    }
+    for (const ms of [400, 800]) { // a page that has shown nothing at all gets a little more time
+      await page.waitForTimeout(ms);
+      changed = (await state(now.index)) !== before;
+      if (changed || seen.activity || seen.errors.length || blocked(page) > writes) break;
+    }
+    if (blocked(page) > writes) { changed = true; return note('stopped, it would have changed something'); } // errors may come from our own stop
+    const errors = seen.errors.filter((e) => !(p.known || []).includes(e));
+    if (errors.length) await add('major', 'Clicking causes a script error', `"${label}": ${errors[0]}`, 'Click this control with the browser console open and fix the script named here.', { console: true, did, see: 'The console shows this error', ...(await errorProof(errors[0], seen.stacks.get(errors[0]), p.code)) }, [handle]);
+    for (const r of seen.server.slice(0, 2)) await add('critical', 'Clicking causes a server error', `"${label}": ${lineOf(r)}`, 'Check the server log for this address.', { did, see: `The server answers with HTTP ${r.status()}`, ...(await answered(r)) }, [handle]);
+    const dead = !changed && !seen.activity && !errors.length;
+    if (dead) await add('info', 'Control does nothing visible', `"${label}"`, 'Try it by hand. It may be a dead button.', { did, see: 'Nothing on the page changes' });
+    if (seen.activity) changed = true;
+    note(errors.length || seen.server.length ? 'error' : dead ? 'no effect' : 'works');
+  };
   try {
     await openPage();
     const todo = [];
@@ -59,38 +89,18 @@ async function explore({ ctx, blocked, book }, p, tried, max = 40) {
       tried.set(c.id, before + 1);
       todo.push(c);
     }
-    let changed = false;
     const begin = Date.now();
     for (const [i, c] of todo.entries()) {
       if (Date.now() - begin > 60000) { left += todo.length - i; break; } // a minute per page is enough
-      const label = c.label || `(no label${c.code ? `, ${c.code}` : ''})`, note = (result) => actions.push({ label, result });
+      const label = c.label || `(no label${c.code ? `, ${c.code}` : ''})`, note = (result) => { actions.push({ label, result }); };
       if (RISKY_LABEL.test(c.label)) { note('skipped, could change something'); continue; }
       if (c.kind === 'submit') { note('checked under Forms'); continue; }
-      if (changed) await openPage(); // one click must not influence the next
-      changed = false;
-      const list = await page.evaluate(listControls, CONTROLS), now = list.find((x) => x.id === c.id && x.nth === c.nth) || (!c.label && list.find((x) => x.index === c.index && !x.label));
-      if (!now) continue;
-      const el = page.locator(CONTROLS).nth(now.index), before = await state(now.index), writes = blocked(page), handle = await el.elementHandle().catch(() => null), did = [c.kind === 'select' ? `Choose the last entry of "${label}"` : `Click "${label}"`];
-      seen.reset();
-      try {
-        if (c.kind === 'select') { if (c.options < 2) continue; await el.selectOption({ index: c.options - 1 }, { timeout: 2500 }); } else await el.click({ timeout: 2500 });
-      } catch (e) {
-        const cover = String(e.message).match(/(<[^>]{1,80}>)[^\n]*intercepts pointer events/);
-        if (cover) await add('major', 'Control cannot be clicked', `"${label}" is covered by ${cover[1]}`, 'Move or close the element on top of it, or give it pointer-events: none.', { did, see: 'Nothing happens, because something else lies on top of it', log: [['On top of it', cover[1]]] }, [handle]);
-        else await add('minor', 'Control does not react to a click', `"${label}" keeps moving, or is outside the screen`, 'Try the control by hand on this page.', { did }, [handle]);
-        note('cannot be clicked');
-        continue;
+      // The page may leave in the middle of it, because of the click before. Then this control is tried once more.
+      for (let again = true; ; again = false) try { await one(c, label, note); break; } catch (e) {
+        changed = true;
+        if (seen.crashed || page.isClosed() || (!again && ++broke > 2)) throw e;
+        if (!again) { note('could not be tried'); break; }
       }
-      await page.waitForTimeout(400);
-      changed = (await state(now.index)) !== before;
-      if (blocked(page) > writes) { changed = true; note('stopped, it would have changed something'); continue; } // errors may come from our own stop
-      const errors = seen.errors.filter((e) => !(p.known || []).includes(e));
-      if (errors.length) await add('major', 'Clicking causes a script error', `"${label}": ${errors[0]}`, 'Click this control with the browser console open and fix the script named here.', { console: true, did, see: 'The console shows this error', ...(await errorProof(errors[0], seen.stacks.get(errors[0]), p.code)) }, [handle]);
-      for (const r of seen.server.slice(0, 2)) await add('critical', 'Clicking causes a server error', `"${label}": ${lineOf(r)}`, 'Check the server log for this address.', { did, see: `The server answers with HTTP ${r.status()}`, ...(await answered(r)) }, [handle]);
-      const dead = !changed && !seen.activity && !errors.length;
-      if (dead) await add('info', 'Control does nothing visible', `"${label}"`, 'Try it by hand. It may be a dead button.', { did, see: 'Nothing on the page changes' });
-      if (seen.activity) changed = true;
-      note(errors.length || seen.server.length ? 'error' : dead ? 'no effect' : 'works');
     }
     p.metrics.inp = await page.evaluate(() => window.__qa?.slowest || 0).catch(() => 0);
   } catch (e) { await add('info', 'Clicking stopped early', firstLine(e)); }
@@ -114,7 +124,7 @@ async function tryForms({ ctx, blocked, book }, p, tried) {
     const name = f.label ? `"${f.label}"` : f.action, press = `Press "${f.label || 'the send button'}"`, add = (sev, title, detail, fix, proof) => p.issues.push(issue('forms', sev, title, detail, fix, proof)), field = (x) => `"${x.hint || x.name || x.type}"`;
     const now = async (sev, title, detail, fix, proof) => p.issues.push(await caught(page, book, issue('forms', sev, title, detail, fix, proof))), stopped = 'The form is sent and nobody says that something is wrong. This test stopped it before it reached your server';
     const submit = async (values) => {
-      await page.goto(p.url, { waitUntil: 'load', timeout: 30000 });
+      await reopen(page, p.url);
       await page.waitForTimeout(200);
       await clearOverlays(page);
       const form = page.locator('form').nth(f.index), fields = form.locator('input:not([type=submit]):not([type=button]):not([type=image]):not([type=reset]),select,textarea');
@@ -164,7 +174,7 @@ async function monkey({ ctx, blocked, book }, p, { seed, actions = 60 }) {
   /** The error as it is now. Whether it counts is known only at the end. */
   const errorIn = async (e) => { const { did: acts, log } = steps(), proof = await errorProof(e, seen.stacks.get(e), p.code); return caught(page, book, { ...looks, proof: { console: true, did: acts, see: 'The console shows this error', ...proof, log: [...proof.log, ...log] } }); };
   const openPage = async () => {
-    for (let left = 3; ; left--) try { await page.goto(p.url, { waitUntil: 'load', timeout: 30000 }); break; } catch (e) { if (!left || !/interrupted|ERR_ABORTED/.test(e.message)) throw e; await page.waitForTimeout(150); }
+    await reopen(page, p.url);
     await clearOverlays(page);
     leaving = false; before.length = 0; gone = Infinity; read = seen.errors.length;
   };

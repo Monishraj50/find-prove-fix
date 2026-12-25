@@ -1,7 +1,7 @@
 // Clicking, forms, random use and journeys. Nothing may be changed on the server unless the user wrote the step.
 const test = require('node:test');
 const assert = require('node:assert');
-const { launch } = require('../src/web/browser');
+const { launch, reopen } = require('../src/web/browser');
 const { explore } = require('../src/web/interact');
 const { good, check, find, show, has, none } = require('./helpers');
 const click = { only: ['clicking'] };
@@ -24,6 +24,18 @@ test('a page with very many controls: the first ones are tried, and the others a
     assert.equal(await explore({ ctx: await browser.newContext(), blocked: () => 0 }, p, new Map(), 3), 2);
     assert.deepEqual(p.actions, ['One', 'Two', 'Three'].map((label) => ({ label, result: 'works' })));
   } finally { await browser.close(); }
+});
+test('buttons that react late are all tried, and only the one without any effect is called dead', async () => {
+  const late = [380, 395, 410, 425, 440, 455, 470, 900], r = await check({ '/': good(`${late.map((ms, i) => `<button type="button" onclick="setTimeout(() => { location.href = '/next?${i}' }, ${ms})">Go ${i}</button>`).join(' ')} <button type="button">Nothing</button>`), '/next': good('<p>Next page</p>') }, click);
+  assert.deepEqual(r.pages[0].actions, [...late.map((_, i) => ({ label: `Go ${i}`, result: 'works' })), { label: 'Nothing', result: 'no effect' }]);
+  assert.equal(show(find(r, /^clicking/)), show(find(r, /nothing visible "Nothing"/)));
+});
+test('a page is opened again with patience when another one still gets in the way', async () => {
+  const page = (...errors) => { const p = { rests: [], goto: async () => { const e = errors.shift(); if (e) throw new Error(e); return 'open'; }, waitForTimeout: async (ms) => { p.rests.push(ms); } }; return p; };
+  const other = 'page.goto: Navigation to "http://a/" is interrupted by another navigation to "http://a/b"', soon = page(other, 'page.goto: net::ERR_ABORTED at http://a/', other), never = page(...Array(9).fill(other));
+  assert.deepEqual([await reopen(soon, 'http://a/'), soon.rests], ['open', [100, 400, 900]]);
+  await assert.rejects(reopen(never, 'http://a/'), /interrupted/); assert.equal(never.rests.length, 4);
+  await assert.rejects(reopen(page('page.goto: net::ERR_CONNECTION_REFUSED'), 'http://a/'), /REFUSED/);
 });
 test('clicking never changes data and never touches risky buttons', async () => {
   const r = await check({ '/': good(`<button onclick="fetch('/save',{method:'POST'})">Save</button><button onclick="fetch('/x?del')">Delete account</button><button onclick="fetch('/me?action=delete')">Tidy up</button><form action="/order" method="post"><button>Go</button></form><form action="/find"><input aria-label="q" name="colour"><button>Find</button></form><button onclick="fetch('/graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:'query { a }'})})">Filter</button><button onclick="fetch('/graphql',{method:'POST',body:JSON.stringify({query:'mutation { a }'})})">Like</button>`), '/graphql': { type: 'application/json', body: '{}' } }, { only: ['clicking', 'forms', 'monkey'] });

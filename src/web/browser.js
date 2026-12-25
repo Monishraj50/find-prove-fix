@@ -109,6 +109,17 @@ async function visit(ctx, url, fn, { settle = 250, timeout = 30000 } = {}) {
   } finally { await page.close().catch(() => {}); }
 }
 
+/**
+ * Opens an address on a page that was just in use. What a click called may arrive only now and break off this one.
+ * So it is tried again, each time after a longer rest.
+ */
+async function reopen(page, url, options = { waitUntil: 'load', timeout: 30000 }) {
+  for (let i = 1; ; i++) try { return await page.goto(url, options); } catch (e) {
+    if (i === 5 || !/interrupted by|_ABORTED/.test(e.message)) throw e;
+    await page.waitForTimeout(100 * i * i);
+  }
+}
+
 // What visitors press on a banner, best choice first. Banners often come in the language of the country.
 const word = (list) => new RegExp(`^(${list})(?!\\p{L})`, 'iu');
 const NO = word('reject|decline|refuse|deny|disagree|no,? thanks|not now|(only|use|allow) (strictly )?(necessary|essential)|(strictly )?(necessary|essential)( cookies)? only|continue without'
@@ -175,4 +186,4 @@ async function steady(page, { path: file, ...options }) {
   fs.writeFileSync(file, seen.reduce((a, b) => (b.length > a.length ? b : a)));
 }
 
-module.exports = { launch, recordMetrics, steady, guardedContext, visit, clearOverlays, NO, YES, explain, picture, repeats };
+module.exports = { launch, recordMetrics, steady, guardedContext, visit, reopen, clearOverlays, NO, YES, explain, picture, repeats };

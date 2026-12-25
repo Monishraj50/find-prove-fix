@@ -88,6 +88,9 @@ async function boxOf(e, words, full) {
   return b && (c ? [b.x + c[0], b.y + c[1], c[2], c[3]] : [b.x, b.y, b.width, b.height]);
 }
 
+/** Runs in the page: waits for the images in the window, at most 1.5 seconds. */
+const loaded = () => Promise.race([new Promise((r) => { setTimeout(r, 1500); }), Promise.all([...document.images].filter((i) => { const b = i.getBoundingClientRect(); return !i.complete && b.bottom > 0 && b.top < innerHeight; }).map((i) => new Promise((r) => { i.addEventListener('load', r); i.addEventListener('error', r); })))]);
+
 const round = (n) => Math.round(n * 10) / 10;
 /** The part of a box that is inside the picture, or null. A mark around nearly everything would say nothing. */
 function inside([x, y, w, h], [W, H]) {
@@ -134,21 +137,30 @@ async function caught(page, book, i, places, wide) {
 /** Opens one page and takes the pictures for a list of findings that look the same way: the same screen and scene. */
 async function onePage(ctx, { url, scene, list }, book) {
   const page = await ctx.newPage(), focus = scene === FOCUS;
+  /** The place of one finding on the page as it is now. */
+  const spot = async (i) => {
+    const places = [];
+    for (const place of i.proof.at.slice(0, MARKS)) { const e = await find(page, place).catch(() => null), m = e && await e.evaluate(measure, place.words).catch(() => null); if (m) places.push({ e, words: place.words, m }); }
+    if (!places.length) return null;
+    const all = (key, max) => [...new Set(places.map(({ m }) => cut(m[key], max)))].filter(Boolean).slice(0, 5).join('\n'), whole = /^(body|html)$/.test(places[0].m.way); // the whole page is meant, so nothing is marked
+    if (!whole) i.proof.log = [['Element', all('code', 400)], ...(i.proof.log || []).filter(([name]) => name !== 'Element'), ['Place in the page', all('way', 200)]];
+    return { i, places, whole, y: places[0].m.y };
+  };
   const locate = async () => {
     const jobs = [];
-    for (const i of list) {
-      const places = [];
-      for (const place of i.proof.at.slice(0, MARKS)) { const e = await find(page, place).catch(() => null), m = e && await e.evaluate(measure, place.words).catch(() => null); if (m) places.push({ e, words: place.words, m }); }
-      if (!places.length) continue;
-      const all = (key, max) => [...new Set(places.map(({ m }) => cut(m[key], max)))].filter(Boolean).slice(0, 5).join('\n'), whole = /^(body|html)$/.test(places[0].m.way); // the whole page is meant, so nothing is marked
-      if (!whole) i.proof.log = [['Element', all('code', 400)], ...(i.proof.log || []).filter(([name]) => name !== 'Element'), ['Place in the page', all('way', 200)]];
-      jobs.push({ i, places, whole, y: places[0].m.y });
+    let left = list;
+    for (const pause of [0, 800, 1700]) { // many pages build a part of themselves only after loading
+      if (!left.length) break;
+      if (pause) await page.waitForTimeout(pause);
+      const missing = [];
+      for (const i of left) { const job = await spot(i); if (job) jobs.push(job); else missing.push(i); }
+      left = missing;
     }
     return jobs.sort((a, b) => a.y - b.y);
   };
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 30000 });
-    await page.waitForTimeout(400);
+    await page.goto(url, { waitUntil: 'load', timeout: 20000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; }); // a page that never finishes is shown as far as it came
+    await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
     let jobs = scene === 'long' ? await locate() : null; // the code is written down before its text becomes longer
     await SCENES[scene]?.(page);
     jobs ||= await locate();
@@ -156,7 +168,7 @@ async function onePage(ctx, { url, scene, list }, book) {
     let shot = null, cleared = false; // shot: the last picture, as long as nothing has moved since
     for (const { i, places, whole } of jobs) {
       const { e, words } = places[0], look = async () => ({ ...(await e.evaluate(measure, words)), box: (await boxOf(e, words)) || [0, 0, 0, 0] });
-      const aim = async () => { await e.evaluate((x) => x.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })); await page.waitForTimeout(150); shot = null; return look(); };
+      const aim = async () => { await e.evaluate((x) => x.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })); await page.waitForTimeout(150); await page.evaluate(loaded).catch(() => {}); shot = null; return look(); };
       for (const [place, value] of i.proof.type || []) { shot = null; await page.locator(place).first().fill(value, { timeout: 1500 }).catch(() => {}); }
       if (focus) { await page.keyboard.press('Tab'); await e.focus().catch(() => {}); shot = null; await page.waitForTimeout(100); }
       let m = await look();
@@ -188,4 +200,4 @@ async function takePictures(browser, pages, book, { options, say = () => {}, pat
   });
 }
 
-module.exports = { album, snap, caught, takePictures, inside, taken };
+module.exports = { album, snap, caught, takePictures, inside };

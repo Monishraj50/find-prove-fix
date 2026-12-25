@@ -57,6 +57,17 @@ test('the ring lies around the words that people see, not around the whole colum
   const p = proofOf(await check({ '/': good('<p style="color:#ccc">Pale words</p><p style="color:#ccc;background:#f8f8f8">Pale words</p>') }, { only: ['accessibility'] }), /Text is hard to read/), [words, box] = p.marks;
   assert.ok(words[2] < 120 && words[3] < 40 && box[2] > 600 && words[0] === box[0], JSON.stringify(p.marks));
 });
+test('a page that builds itself after loading gets its pictures too, with images that load late', async () => {
+  const dir = tmp(), late = `<div style="height:2200px"></div><img src="/red.svg" loading="lazy" width="300" height="100" alt=""><button style="${RED};width:90px;height:40px"></button>`;
+  try {
+    const r = await check({
+      '/': good('<div id="shop">Loading</div><script>fetch("/shop").then((a)=>a.text()).then((t)=>{shop.innerHTML=t})</script>'), '/shop': { delay: 1200, body: late },
+      '/red.svg': { delay: 900, type: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="#e00"/></svg>' },
+    }, { only: ['accessibility'] }, { keep: dir }), p = proofOf(r, /Buttons without a name/);
+    await marksAreRed(dir, r, [p]);
+    assert.deepEqual(await colours(dir, r, [[p, p.marks[0][0] - 50, p.marks[0][1] + 5]]), ['red'], 'the image beside it has loaded');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('zoomed, sideways and on phones the picture shows the page as it was, with the edge of the screen', async () => {
   const dir = tmp();
   try {

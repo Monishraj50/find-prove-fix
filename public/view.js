@@ -271,8 +271,8 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
     $('#by-text')?.addEventListener('input', (e) => { f.t = e.target.value.trim().toLowerCase(); apply(); });
     all('[data-method]').forEach((a) => a.addEventListener('click', () => only(a.dataset.method)));
     if ($('#by-method')) { $('#by-method').value = f.m; $('#by-text').value = f.t; }
-    // The first problem is open, to show that there is more to read.
-    if (!keep.seen && rows[0]) open.add(rows[0].dataset.k);
+    // One of the gravest problems is open, to show that there is more to read. If possible, it is one with a picture.
+    if (!keep.seen && rows[0]) open.add((rows.find((p) => p.dataset.s === rows[0].dataset.s && p.querySelector('.pic')) || rows[0]).dataset.k);
     keep.seen = true;
     levels.forEach((s) => s.firstElementChild.addEventListener('click', () => shut[s.open ? 'add' : 'delete'](s.dataset.level)));
     root.onbeforeprint = () => levels.forEach((s) => { s.open = true; });
