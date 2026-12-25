@@ -60,12 +60,12 @@ async function runOnPhone(app, phone, t) {
   const settle = (ms = 700) => wait(ms * pace), key = (k) => sh(`input keyevent ${k}`);
   /** Closes the keyboard, if it is open. "Back" does this on every Android, but only while the keyboard itself says that it can be seen. Otherwise it would leave the screen. Escape does nothing on Android 11. */
   const hideKeyboard = async () => {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       const said = await sh("dumpsys input_method | grep -oE 'mInputShown=true|m(Window|DecorView)Visible=[a-z]+'");
       if (!/mInputShown/.test(said)) return false;
       if (/Visible=true/.test(said)) { await key(4); return true; }
       if (!/Visible=/.test(said)) { await key(111); return true; } // a keyboard that says nothing about itself
-      await settle(400); // it is only just opening
+      await settle(300); // it is only just opening
     }
     return false;
   };
