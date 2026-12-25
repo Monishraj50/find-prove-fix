@@ -172,9 +172,9 @@ function seo(dom, raw, covered) {
   if (!dom.description) add('minor', 'Page has no description', '', 'Add a meta description of one or two sentences.');
   if (dom.h1 === 0) add('minor', 'Page has no main heading', '', 'Add one <h1> heading.');
   if (dom.h1 > 1) add('info', 'Page has several main headings', `${dom.h1} <h1> headings`, 'Keep one <h1> and use <h2> for the rest.');
-  if (!dom.canonical) add('info', 'No canonical address', '', 'Add <link rel="canonical"> so copies of the page are not ranked separately.');
+  if (!dom.canonical) add('info', 'Main address of the page is not named', 'No <link rel="canonical">', 'Add it, so that search engines do not list copies of the page separately.');
   if (/noindex/i.test(dom.robots + (raw.headers['x-robots-tag'] || ''))) add(raw.start ? 'major' : 'info', raw.start ? 'Start page is hidden from search engines' : 'Page is hidden from search engines', 'noindex is set', 'Remove noindex if people should find this page.');
-  if (dom.structured.length) add('minor', 'Structured data cannot be read', dom.structured[0], 'Fix the JSON in the application/ld+json block.');
+  if (dom.structured.length) add('minor', 'Extra data for search engines cannot be read', dom.structured[0], 'Fix the JSON in the application/ld+json block.');
   if (!dom.openGraph) add('info', 'No preview for shared links', '', 'Add og:title, og:description and og:image.');
   return out;
 }
@@ -203,12 +203,12 @@ function security(raw, dom, url, sameSite) {
   const h = raw.headers, csp = h['content-security-policy'] || '', u = new URL(url), https = u.protocol === 'https:';
   if (!https && !isLocal(u.hostname)) add('critical', 'Page is not encrypted (HTTP)', url, 'Serve the whole site over HTTPS.');
   if (!dom) { /* scripts and frames only exist on web pages */ }
-  else if (!csp) add('minor', 'No Content-Security-Policy header', '', 'Add a policy that lists where scripts may come from. It limits the damage of injected code.');
+  else if (!csp) add('minor', 'No protection against foreign scripts', 'No Content-Security-Policy header', 'Send this header with a list of the places scripts may come from. It limits the damage of injected code.');
   else if (/unsafe-inline/.test((csp.match(/script-src[^;]*/) || csp.match(/default-src[^;]*/) || [''])[0]) && !/nonce-|sha\d{3}-|strict-dynamic/.test(csp)) add('info', 'Security policy still allows inline scripts', "'unsafe-inline'", 'Use nonces or hashes instead.');
   if (dom && !h['x-frame-options'] && !/frame-ancestors/.test(csp)) add('minor', 'Page can be placed inside another site', 'No frame-ancestors or X-Frame-Options', "Add frame-ancestors 'self' to the Content-Security-Policy. It prevents clickjacking.");
-  if (!/nosniff/i.test(h['x-content-type-options'] || '')) add('minor', 'No X-Content-Type-Options header', '', 'Send X-Content-Type-Options: nosniff.');
+  if (!/nosniff/i.test(h['x-content-type-options'] || '')) add('minor', 'Browsers may guess the type of a file', 'No X-Content-Type-Options header', 'Send X-Content-Type-Options: nosniff. A harmless file can be run as a script otherwise.');
   if (https && !h['strict-transport-security']) add('minor', 'Browsers are not told to always use HTTPS', 'No Strict-Transport-Security header', 'Send Strict-Transport-Security: max-age=31536000.');
-  if (dom && !h['referrer-policy']) add('info', 'No Referrer-Policy header', 'Browsers use a safe default', 'Set it explicitly if addresses contain private data.');
+  if (dom && !h['referrer-policy']) add('info', 'Other sites may see where a visitor came from', 'No Referrer-Policy header. Browsers use a safe default', 'Set it if your addresses contain private data.');
   if (h['x-powered-by'] || /\d/.test(h.server || '')) add('info', 'Server reveals its software', [h['x-powered-by'], h.server].filter(Boolean).join(', '), 'Remove the version from these headers.');
   if (!dom) return [...out, ...findSecrets('security', raw.html, 'the answer of the API')];
   if (https) for (const x of uniq([...dom.insecure, ...raw.mixed])) add('major', 'Insecure content on a secure page', x, 'Load it over https.');

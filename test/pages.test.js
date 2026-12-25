@@ -48,7 +48,7 @@ test('accessibility: contrast, missing names and wrong settings are reported in 
 });
 test('seo: missing basics are reported, once', async () => {
   const r = await check({ '/': { headers: { ...SAFE, 'x-robots-tag': 'noindex' }, body: '<!DOCTYPE html><html><head><script type="application/ld+json">{bad}</script></head><body><h1>a</h1><h1>b</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></body></html>' } });
-  has(r, /no description/, /several main headings/, /Structured data cannot be read/, /Start page is hidden from search engines/);
+  has(r, /no description/, /several main headings/, /Extra data for search engines cannot be read/, /Start page is hidden from search engines/);
   assert.equal(find(r, /<title>|no title/i).length, 1); // accessibility reports it, so SEO does not
   has(await check({ '/': { headers: SAFE, body: '<!DOCTYPE html><html><head></head><body><h1>a</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></body></html>' } }, { only: ['seo'] }), /Page has no title/, /language is not set/, /Images without a description/);
 });
