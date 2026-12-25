@@ -35,6 +35,7 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
   }
   runs.sort((a, b) => a.report.startedAt.localeCompare(b.report.startedAt));
   for (const run of runs) {
+    for (const m of run.report.methods) m.about = METHODS[run.report.kind].find((x) => x.id === m.id).about; // today's words, also for an older recording
     const { report: r, dir } = run, newest = run === runs.filter((x) => x.group === run.group && x.report.target === r.target).at(-1);
     for (const p of r.pages) for (const [screen, file] of Object.entries(p.screenshots)) {
       const picture = newest || screen === 'desktop' ? await small(dir, file, WIDTH[screen] || 300) : null; // older runs only keep one picture per page
