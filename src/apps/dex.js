@@ -1,5 +1,6 @@
 // Reads Android program code (DEX): classes, texts, and every place where a chosen function is called,
 // together with the fixed values it is called with. That way "setAllowFileAccess(false)" is not reported.
+// Most apps still name their source files and lines, so a place can be shown as "Main.java, line 42".
 const NONE = 0xffffffff;
 
 /** Length of every instruction in 16-bit units, from the official list of Dalvik instructions. */
@@ -31,7 +32,7 @@ function readDex(b) {
 
   const classes = [];
   for (let i = 0; i < nClasses; i++) {
-    const o = oClasses + i * 32, sup = b.readUInt32LE(o + 8), faces = b.readUInt32LE(o + 12), data = b.readUInt32LE(o + 24), c = { name: type(b.readUInt32LE(o)), parent: sup === NONE ? '' : type(sup), interfaces: [], methods: [] };
+    const o = oClasses + i * 32, sup = b.readUInt32LE(o + 8), faces = b.readUInt32LE(o + 12), data = b.readUInt32LE(o + 24), c = { name: type(b.readUInt32LE(o)), parent: sup === NONE ? '' : type(sup), interfaces: [], methods: [], at: o };
     if (faces) for (let k = 0; k < b.readUInt32LE(faces); k++) c.interfaces.push(type(b.readUInt16LE(faces + 4 + k * 2)));
     if (data) {
       p = data;
@@ -41,7 +42,56 @@ function readDex(b) {
     }
     classes.push(c);
   }
-  return { b, nStrings, nTypes, nMethods, classes, string, type, proto, method };
+  const field = (i) => string(b.readUInt32LE(b.readUInt32LE(0x54) + i * 8 + 4));
+  return { b, nStrings, nTypes, nMethods, classes, string, type, proto, method, field };
+}
+
+/** Reads one number after the other from this place on. */
+const reader = (b, p) => {
+  const uleb = () => { let v = 0, s = 0, c; do { c = b[p++]; v |= (c & 0x7f) << s; s += 7; } while (c & 0x80 && s < 35); return v >>> 0; };
+  const sleb = () => { let v = 0, s = 0, c; do { c = b[p++]; v |= (c & 0x7f) << s; s += 7; } while (c & 0x80 && s < 35); return c & 0x40 && s < 32 ? v | (-1 << s) : v; };
+  return { uleb, sleb, byte: () => b[p++], skip: (n) => { p += n; } };
+};
+/** The name of the source file of a class, or '' when the app was made without it. Programs that shorten code write something else there. */
+const sourceOf = (dex, c) => { const i = dex.b.readUInt32LE(c.at + 16), name = i === NONE ? '' : dex.string(i); return /\.(java|kt|scala|groovy)$/.test(name) ? name : ''; };
+/** The line in the source file that this instruction was made from. Before the first known place it is that of the first one. undefined: the app does not say it. */
+function lineAt(dex, code, u) {
+  const from = dex.b.readUInt32LE(code + 8);
+  if (!from) return undefined;
+  const r = reader(dex.b, from);
+  let line = r.uleb(), address = 0, found;
+  for (let n = r.uleb(); n > 0; n--) r.uleb(); // names of the parameters
+  for (let i = 0; i < 1e5; i++) {
+    const op = r.byte();
+    if (op === 0 || op === undefined) break;
+    if (op === 1) address += r.uleb();
+    else if (op === 2) line += r.sleb();
+    else if (op === 3 || op === 4) for (let k = 0; k < op; k++) r.uleb();
+    else if (op === 5 || op === 6 || op === 9) r.uleb();
+    else if (op >= 10) {
+      line += ((op - 10) % 15) - 4; address += Math.floor((op - 10) / 15);
+      if (address > u) return found ?? line;
+      found = line;
+    }
+  }
+  return found;
+}
+/** Fixed texts that a class keeps under a name: [[name, number of the text]]. */
+function constants(dex, c) {
+  const { b } = dex, data = b.readUInt32LE(c.at + 24), values = b.readUInt32LE(c.at + 28), out = [];
+  if (!data || !values) return out;
+  const f = reader(b, data), names = [], v = reader(b, values);
+  const fixed = f.uleb(); f.uleb(); f.uleb(); f.uleb();
+  for (let k = 0, id = 0; k < fixed; k++) { id += f.uleb(); f.uleb(); names.push(id); }
+  for (let k = 0, n = v.uleb(); k < n && k < names.length; k++) {
+    const head = v.byte(), kind = head & 31, size = (head >> 5) + 1;
+    if (kind === 0x1c || kind === 0x1d || head === undefined) break; // lists do not hold what is looked for here
+    if (kind === 0x1e || kind === 0x1f) continue;
+    let value = 0;
+    for (let i = 0; i < size; i++) value += v.byte() * 2 ** (8 * i);
+    if (kind === 0x17) out.push([dex.field(names[k]), value]);
+  }
+  return out;
 }
 
 /** Short methods that do nothing or always answer the same: 'nothing', 0, 1, or undefined. */
@@ -60,6 +110,11 @@ function lengthOf(b, at) {
   const count = b.readUInt16LE(at + 2);
   return kind === 1 ? count * 2 + 4 : kind === 2 ? count * 4 + 2 : kind === 3 ? Math.ceil((count * b.readUInt32LE(at + 4)) / 2) + 4 : 1;
 }
+/** Every text that a method uses: visit(number of the text, place). */
+function textsOf(dex, code, visit) {
+  const { b } = dex, units = b.readUInt32LE(code + 12), start = code + 16;
+  for (let u = 0; u < units; u += lengthOf(b, start + u * 2)) { const at = start + u * 2; if (b[at] === 0x1a) visit(b.readUInt16LE(at + 2), u); else if (b[at] === 0x1b) visit(b.readUInt32LE(at + 2), u); }
+}
 /** The places in a method where the instruction at "u" can jump to. */
 function targets(b, start, u) {
   const at = start + u * 2, op = b[at];
@@ -72,7 +127,7 @@ function targets(b, start, u) {
 }
 
 /**
- * Calls visit({ owner, name, args, caller }) for each call of a wanted function.
+ * Calls visit({ owner, name, args, caller, types, fixed, place }) for each call of a wanted function. fixed: it needs no object. place: for lineAt().
  * wanted: Map(name -> true). args holds known fixed values: numbers, texts or { from: text }.
  * A value counts as known only if it is the same on every way through the method.
  */
@@ -107,7 +162,7 @@ function findCalls(dex, wanted, visit) {
         const list = Array.from({ length: count }, (_, k) => (range ? first + k : k < 4 ? (first >> (k * 4)) & 15 : a));
         const args = list.map((r) => regs.get(r)), text = args.find((x) => typeof x === 'string' || x?.from !== undefined);
         last = text === undefined ? undefined : { from: text.from ?? text };
-        if (watch[id]) visit({ ...watch[id], args, caller: c.name, method: m.id });
+        if (watch[id]) visit({ ...watch[id], types: watch[id].args, args, caller: c.name, fixed: op === 0x71 || op === 0x77, place: { dex, c, m, u } });
       } else if (op === 0x12) regs.set(a, (aa << 24) >> 28);
       else if (op === 0x13) regs.set(aa, b.readInt16LE(at + 2));
       else if (op === 0x14) regs.set(aa, b.readInt32LE(at + 2));
@@ -124,4 +179,4 @@ function findCalls(dex, wanted, visit) {
 }
 
 const nice = (t) => t.replace(/^L|;$/g, '').replace(/\//g, '.');
-module.exports = { readDex, findCalls, fixedAnswer, nice };
+module.exports = { readDex, findCalls, fixedAnswer, nice, sourceOf, lineAt, constants, textsOf };

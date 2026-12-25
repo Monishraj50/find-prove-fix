@@ -26,7 +26,7 @@ const FILE_TESTS = {
     languages: [android.languages, (a) => (a.languages.length ? `${count(a.languages.length, 'translation')}: ${a.languages.slice(0, 8).join(', ')}${a.languages.length > 8 ? ' …' : ''}` : 'One language')],
     screens: [android.screens, (a) => count(a.components.filter((c) => c.tag === 'activity').length, 'screen')],
     security: [security, (a) => `${a.dex().reduce((n, d) => n + d.classes.length, 0).toLocaleString('en')} classes and ${count(a.libraries().length, 'native library').replace('librarys', 'libraries')} read`],
-    secrets: [(a) => secrets(a.files), (a) => `${count(a.files.length, 'file')} searched`],
+    secrets: [(a) => secrets(a.files, a), (a) => `${count(a.files.length, 'file')} searched`],
     privacy: [privacy, (a) => `${count(a.permissions.length, 'permission')}, ${count(readCode(a).trackers.length, 'tracker')} found`],
     libraries: [outsideLibraries, (a) => `${Object.keys(a.versions).length} with a known version`],
     store: [android.storeRules, () => 'Rules of 23 December 2026'],
@@ -37,7 +37,7 @@ const FILE_TESTS = {
     languages: [ios.languages, (a) => (a.languages.length > 1 ? a.languages.slice(0, 8).join(', ') : 'One language')],
     screens: [ios.screens, () => ''],
     security: [ios.security, () => ''],
-    secrets: [(a) => secrets(a.files), (a) => `${count(a.files.length, 'file')} searched`],
+    secrets: [(a) => secrets(a.files, a), (a) => `${count(a.files.length, 'file')} searched`],
     privacy: [ios.privacy, (a) => count(a.trackers.length, 'tracker') + ' found'],
     libraries: [ios.libraries, () => ''],
     store: [ios.storeRules, () => 'Rules of 23 December 2026'],
@@ -64,6 +64,7 @@ async function runAppTest(file, opts = {}) {
   fs.mkdirSync(path.join(outDir, 'screenshots'), { recursive: true });
   tell({ phase: 'file', message: `Opening ${name}`, percent: 1, plan: planned(chosen) });
   const app = (kind === 'ios' ? ios.openIos : openAndroid)(file), issues = [], extra = {};
+  app.given = name; // the dashboard keeps the file under another name
   for (const [i, [id, [run, note, none]]] of todo.entries()) {
     tell({ phase: 'file', message: `Checking: ${METHODS[kind].find((m) => m.id === id).name}`, percent: Math.round(2 + (share * i) / todo.length), tests: [id] });
     await new Promise(setImmediate); // lets the dashboard show the progress

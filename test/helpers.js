@@ -57,6 +57,12 @@ async function serve(routes, { tls = false } = {}) {
   };
 }
 
+/** The proof of the first problem with these words: { code, log, steps, see, picture ... }. */
+const proofOf = (r, re) => { const [i] = find(r, re); assert.ok(i, `expected ${re}, got:\n${show(find(r, /./))}`); assert.ok(r.proofs[i.proof], `no proof for ${i.title}`); return r.proofs[i.proof]; };
+/** The marked lines of a proof as [file, line, text]. */
+const markedIn = (p) => (p.code || []).flatMap((c) => c.lines.filter(([, , wrong]) => wrong).map(([n, text]) => [c.name, n, text.trim()]));
+/** Problems without anything that a developer can look at. */
+const unproven = (r) => find(r, /./).filter((i) => !['code', 'log', 'picture'].some((k) => r.proofs[i.proof]?.[k])).map((i) => i.title);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'qa-test-'));
 
 // A fast base set for tests that look at one page only. Tests of other methods name them with "only".
@@ -97,4 +103,4 @@ const none = (r, ...patterns) => { for (const re of patterns) assert.equal(show(
 /** Everything except notes, which are hints and not problems. */
 const problems = (r) => show(find(r, /./).filter((i) => i.severity !== 'info'));
 
-module.exports = { SAFE, BASE, html, good, serve, check, find, show, has, none, problems, tmp, wait, dashboard };
+module.exports = { SAFE, BASE, html, good, serve, check, find, show, has, none, problems, tmp, proofOf, markedIn, unproven, wait, dashboard };

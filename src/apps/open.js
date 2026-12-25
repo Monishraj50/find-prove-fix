@@ -52,7 +52,7 @@ function openAndroid(file) {
     applicationClass: full(application.attrs.name),
     permissions: [...new Map([...kids(manifest, 'uses-permission'), ...kids(manifest, 'uses-permission-sdk-23')].map((p) => [String(p.attrs.name), p.attrs])).entries()].map(([name, a]) => ({ name, max: a.maxSdkVersion })),
     signature: once(() => readSignature(buf, files)),
-    dex: once(() => files.filter((f) => /(^|\/)classes\d*\.dex$/.test(f.name)).map((f) => readDex(f.data()))),
+    dex: once(() => files.filter((f) => /(^|\/)classes\d*\.dex$/.test(f.name)).map((f) => Object.assign(readDex(f.data()), { file: f.name }))),
     libraries: once(() => files.filter((f) => /\.so$/.test(f.name) && /(^|\/)lib\/[^/]+\//.test(f.name)).map((f) => ({ ...f, abi: f.name.match(/(?:^|\/)lib\/([^/]+)\//)[1], elf: readElf(f.data()) }))),
   };
   /** Classes written by the app's own team share the first two parts of the package name, such as com.company. */

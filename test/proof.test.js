@@ -6,10 +6,9 @@ const path = require('path');
 const { launch } = require('../src/web/browser');
 const { proofs, excerpt, command } = require('../src/proof');
 const { hide } = require('../src/secrets');
-const { SAFE, good, html, check, find, show, tmp } = require('./helpers');
+const { SAFE, good, html, check, find, show, tmp, proofOf } = require('./helpers');
 
 /** The first proof of the finding that matches. */
-const proofOf = (r, re) => { const [i] = find(r, re); assert.ok(i, `expected ${re}, got:\n${show(find(r, /./))}`); assert.ok(r.proofs[i.proof], `no proof for ${i.title}`); return r.proofs[i.proof]; };
 /** The colours of points in the pictures of a run: [file, x, y] in pixels of the page. */
 async function colours(dir, r, points) {
   const run = fs.readdirSync(dir).map((d) => path.join(dir, d)).find((d) => fs.existsSync(path.join(d, 'report.json'))), browser = await launch();
@@ -47,9 +46,9 @@ test('the marks are exactly on the place that is meant, wherever it is on the pa
     assert.deepEqual(click.steps, [`Open ${r.pages[0].url}`, 'Open the developer tools (F12), tab Console', 'Click "Cart"']);
     assert.match(click.see, /console shows this error/);
     assert.match(click.log.find(([name]) => name === 'Console')[1], /ReferenceError: boom is not defined\n\s+at HTMLButtonElement\.onclick \(http.*:\d+:\d+\)/);
-    assert.match(click.code.lines.find(([, , wrong]) => wrong)[1], /boom\(\)/);
+    assert.match(click.code[0].lines.find(([, , wrong]) => wrong)[1], /boom\(\)/);
     assert.match(link.log.find(([name]) => name === 'Element')[1], /<a href="\/gone"/);
-    assert.match(link.code.lines.find(([, , wrong]) => wrong)[1], /href="\/gone"/);
+    assert.match(link.code[0].lines.find(([, , wrong]) => wrong)[1], /href="\/gone"/);
     assert.match(field.log.find(([name]) => name === 'Place in the page')[1], /iframe|input/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

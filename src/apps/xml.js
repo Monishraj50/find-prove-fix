@@ -1,5 +1,5 @@
 // Readers for the two compiled forms of Android XML: binary (inside an APK) and protobuf (inside an App Bundle).
-// Both return the same tree: { tag, attrs, children }.
+// Both return the same tree: { tag, attrs, children, ns }. ns: what stands before the name of an attribute, if it is not "android:".
 // Names are read by attribute number first, because obfuscators often remove the text.
 const ATTR = {
   0x01010000: 'theme', 0x01010001: 'label', 0x01010002: 'icon', 0x01010003: 'name', 0x01010006: 'permission', 0x01010007: 'readPermission', 0x01010008: 'writePermission',
@@ -47,6 +47,7 @@ function readValue(kind, data, strings) {
   return kind === 0x10 ? data | 0 : data;
 }
 
+const space = (node, key, address) => { if (!/\/res\/android$/.test(address || '')) (node.ns ||= {})[key] = address ? 'app:' : ''; };
 function parseBinary(b) {
   let strings = [], ids = [], root = null;
   const stack = [];
@@ -59,8 +60,9 @@ function parseBinary(b) {
       const ext = at + header, node = { tag: strings[b.readUInt32LE(ext + 4)], attrs: {}, children: [] };
       const start = b.readUInt16LE(ext + 8), step = b.readUInt16LE(ext + 10), n = b.readUInt16LE(ext + 12);
       for (let i = 0; i < n; i++) {
-        const a = ext + start + i * step, name = b.readUInt32LE(a + 4);
-        node.attrs[ATTR[ids[name]] || strings[name] || `0x${(ids[name] || 0).toString(16)}`] = readValue(b[a + 15], b.readUInt32LE(a + 16), strings);
+        const a = ext + start + i * step, name = b.readUInt32LE(a + 4), key = ATTR[ids[name]] || strings[name] || `0x${(ids[name] || 0).toString(16)}`;
+        node.attrs[key] = readValue(b[a + 15], b.readUInt32LE(a + 16), strings);
+        space(node, key, strings[b.readUInt32LE(a)]);
       }
       if (stack.length) stack[stack.length - 1].children.push(node); else root = node;
       stack.push(node);
@@ -113,7 +115,9 @@ function parseProto(bytes) {
     for (const raw of m[4] || []) {
       const a = proto(raw), text = String(a[3]?.[0] ?? '');
       const item = a[6] ? proto(a[6][0]) : {}, ref = item[1] && proto(item[1][0]);
-      out.attrs[ATTR[a[5]?.[0]] || String(a[2]?.[0])] = ref ? `${ref[1]?.[0] ? '?' : '@'}0x${(ref[2]?.[0] || 0).toString(16)}` : item[7] ? primitive(item[7][0]) : text;
+      const key = ATTR[a[5]?.[0]] || String(a[2]?.[0]);
+      space(out, key, String(a[1]?.[0] ?? ''));
+      out.attrs[key] = ref ? `${ref[1]?.[0] ? '?' : '@'}0x${(ref[2]?.[0] || 0).toString(16)}` : item[7] ? primitive(item[7][0]) : text;
     }
     return out;
   };

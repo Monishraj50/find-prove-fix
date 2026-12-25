@@ -26,13 +26,19 @@ function web(r, page, i) {
   const own = f.did || f.scene || size || f.region || f.page || (f.picture && !/^(functional|security|api|accessibility)$/.test(i.method)) ? [] : USUAL[i.method] || [];
   return { steps: [...steps, ...own, ...(f.did || [])], see: f.see };
 }
-/** An app on a phone: install, open, and then what was done. */
+// How to look into an app file. The program for Android is free and runs on every computer.
+const INSIDE = { android: 'Open the app file in Android Studio, menu Build, Analyze APK', ios: 'Make a copy of the app file, let its name end in .zip and open it' };
+/** An app: on a phone it is installed and opened, and then comes what was done. A finding in the file has a place in the file. */
 function app(r, page, i) {
-  const f = i.proof || {};
-  if (!f.did) return { steps: [], see: f.see };
-  return { steps: [`Install the app on ${f.phone || 'a phone'}${f.with ? ` and ${f.with}` : ''}`, ...f.did], see: f.see };
+  const f = i.proof || {}, inside = [].concat(f.code || []).find((c) => c?.open)?.open;
+  if (f.phone) return { steps: f.did ? [`Install the app on ${f.phone}`, 'Open it', ...f.did] : [], see: f.see };
+  return { steps: f.did || (inside ? [INSIDE[r.kind], `Look at ${inside}`] : (f.log || []).some(([name]) => name === 'Command') ? [`${r.kind === 'ios' ? 'On a Mac, open' : 'Open'} a terminal in the folder with the app file`, 'Run the command from the technical details'] : []), see: f.see };
 }
-const code = (r, page, i) => ({ steps: i.proof?.did || [], see: i.proof?.see });
+/** Source code: a command to run, or the line to look at. */
+function code(r, page, i) {
+  const f = i.proof || {}, first = [].concat(f.code || []).filter(Boolean)[0], line = first?.lines.find(([, , wrong]) => wrong)?.[0];
+  return { steps: f.did || (first ? [`Open ${first.name}${line ? ` and go to line ${line}` : ''}`] : []), see: f.see };
+}
 
 const stepsOf = (r, page, i) => ({ web, android: app, ios: app, code })[r.kind]?.(r, page, i) || { steps: [] };
 module.exports = { stepsOf, NETWORK };

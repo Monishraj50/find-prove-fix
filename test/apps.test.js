@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
-const { find, show, has, none, tmp } = require('./helpers');
+const { find, show, has, none, tmp, proofOf, markedIn, unproven } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { openAndroid } = require('../src/apps/open');
 const { appLinks, version } = require('../src/apps/android');
@@ -22,6 +22,21 @@ for (const f of ['bad.apk', 'bad.aab']) test(`Android: every planted mistake in 
     /made for Android 15 \(targetSdkVersion 35\)\. Google Play asks for Android 16 \(36\)/, /16 KB memory pages libcount\.so/, /marked as a test build/, /has no icon/, /debug information libcount\.so/);
   if (f === 'bad.apk') has(r, /Signed with a test certificate/, /Signing key is too short 1024/);
   assert.ok(!JSON.stringify(r).includes('AKIAQADEMO0000000001'), 'the full key must not be in the report');
+  // The proof names the place as the source code has it: test/apps/bad/src/Main.java
+  assert.deepEqual(unproven(r), []);
+  const lines = fs.readFileSync(`${APPS}/bad/src/Main.java`, 'utf8').split('\n'), shown = (re) => markedIn(proofOf(r, re));
+  for (const [re, name, part] of [[/Weak encryption/, 'Main', 'Cipher.getInstance("DES/ECB/PKCS5Padding")'], [/Outdated encryption for connections/, 'Main', 'SSLContext.getInstance("TLSv1")'], [/Files are open to all other apps/, 'Main', 'openFileOutput("open.txt", 1)'], [/Certificate errors are ignored/, 'Careless', 'proceed()'], [/crashes on Android 12 or newer PendingIntent/, 'Main', '']]) {
+    const [file, n, text] = shown(re)[0];
+    assert.equal(file, `Main.java (com.demo.bad.${name})`); assert.ok(text.includes(part), text);
+    assert.ok(part ? lines[n - 1].includes(part.replace('proceed()', '.proceed(')) : /PendingIntent\.getActivity/.test(lines[n - 1]), `${re}: line ${n} is "${lines[n - 1]}"`);
+  }
+  assert.deepEqual(shown(/AWS access key/)[0], ['Main.java (com.demo.bad.Main)', '', 'static final String KEY = "AKIAQA…001"']);
+  assert.deepEqual(shown(/key is written in the code/)[0][2].match(/"[^"]*"/g), ['"ge…"', '"DE…"'], 'a key is never shown');
+  assert.deepEqual(shown(/does not install on Android 12/), [['AndroidManifest.xml', '', 'android:exported  (missing)']]);
+  assert.deepEqual(shown(/Unencrypted connections are allowed/), [['res/xml/net.xml', '', '<base-config cleartextTrafficPermitted="true">']]);
+  assert.deepEqual(shown(/too small to tap safely/), [['res/layout/main.xml', '', 'android:layout_width="24dp"'], ['res/layout/main.xml', '', 'android:layout_height="24dp"']]);
+  assert.deepEqual(shown(/translation can crash the app/), [['res/values-de/strings.xml', '', '<string name="hello">Hallo %1$s, Sie haben %2$s Nachrichten</string>']]);
+  assert.deepEqual(proofOf(r, /Weak encryption/).steps, ['Open the app file in Android Studio, menu Build, Analyze APK', 'Look at classes.dex, and there at the class com.demo.bad.Main']);
   assert.equal(r.grade, 'F');
 });
 for (const f of ['good.apk', 'good.aab']) test(`Android: ${f} has no mistakes, so nothing may be reported`, async () => {
@@ -75,6 +90,11 @@ test('iPhone: every planted mistake is found', async () => {
     /Unencrypted connections are allowed App Transport/, /allowed for some addresses old\.example/, /Outdated encryption/, /open for debugging/, /opened with a cable/, /no protection against attacks on its memory/, /old functions that can overflow/, /Old checksum method/, /http:\/\/api\.demo-shop\.test/, /open this app Address: demoapp/,
     /crashes when it asks for access .*contacts/, /empty or too short NSLocation/, /watch users are built in AppsFlyer/, /Tracking without asking/, /refuses split screen on iPads/, /Translations are incomplete de: 1/, /translation can crash the app .*hi \(de/, /Stripe secret key/, /Private files inside the app config\.p12/);
   assert.equal(r.methods.find((m) => m.id === 'start').ran, false);
+  assert.deepEqual(unproven(r), []);
+  assert.deepEqual(markedIn(proofOf(r, /allowed for some addresses/)), [['Info.plist', '', '<key>NSExceptionAllowsInsecureHTTPLoads</key> <true/>']]);
+  assert.deepEqual(markedIn(proofOf(r, /crashes when it asks for access/)), [['Info.plist', '', '<key>NSContactsUsageDescription</key>  (missing)']]);
+  assert.deepEqual(markedIn(proofOf(r, /translation can crash the app/)), [['de.lproj/Localizable.strings', '', '"hi" = "Hallo %d";']]);
+  assert.match(proofOf(r, /apps with UIWebView/).log.map(([, t]) => t).join(' '), /Demo: _OBJC_CLASS_\$_UIWebView .*unzip -qo 'Demo\.ipa' && nm -u 'Payload\/Demo\.app\/Demo' \| grep UIWebView/);
 });
 test('iPhone: a clean app gives no false alarm', async () => {
   const r = await run(ipa(RIGHT, { rights: 'aps-environment', imports: ['_OBJC_CLASS_$_NSUserDefaults', '___stack_chk_fail'], text: 'https://api.demo.example' }, { 'PrivacyInfo.xcprivacy': plist({ NSPrivacyTracking: false, NSPrivacyAccessedAPITypes: [{ NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['CA92.1'] }] }), 'en.lproj/Localizable.strings': plist({ hi: 'Hello %@' }), 'de.lproj/Localizable.strings': plist({ hi: 'Hallo %1$@' }) }));

@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { find, show, has, none, tmp } = require('./helpers');
+const { find, show, has, none, tmp, proofOf, markedIn, unproven } = require('./helpers');
 const { runCodeTest } = require('../src/code');
 const { libraries, lockedLibraries, inRange, counts } = require('../src/code/checks');
 const { openProject } = require('../src/code/files');
@@ -24,6 +24,12 @@ test('every planted mistake is found', async () => {
     'merge.css': 'a{}\n<<<<<<< HEAD\nb{}\n=======\nc{}\n>>>>>>> other\n', 'stop.js': 'function f() {\n  debugger;\n}\n', 'src/key.js': "const k = 'AKIAQADEMO0000000009'; // TODO remove\n", '.env': 'PASSWORD=x', 'src/x.test.js': "describe.only('x', () => {});\nit.skip('y', () => {});\n",
   }));
   has(r, /cannot be read .*a\.json: .*deep\/list\.yaml: line/, /cannot be read .*empty\.json: The file is empty/, /Unfinished merge .*merge\.css/, /AWS access key AKIAQA…009 in src\/key\.js/, /Private files in the project \.env/, /Stop marks .* stop\.js line 2/, /Most tests are switched off by accident "\.only" in src\/x\.test\.js line 1/, /Tests are switched off 1 found/, /No instructions/, /Versions of libraries are not fixed/, /Tests do not run by themselves/, /Notes for later 1 times/);
+  assert.deepEqual(unproven(r), []);
+  assert.deepEqual(markedIn(proofOf(r, /Unfinished merge/)), [['merge.css', 2, '<<<<<<< HEAD']]);
+  assert.deepEqual(markedIn(proofOf(r, /Most tests are switched off/)), [['src/x.test.js', 1, "describe.only('x', () => {});"]]);
+  assert.deepEqual(markedIn(proofOf(r, /Notes for later/)), [['src/key.js', 1, "const k = 'AKIAQA…009'; // TODO remove"]]);
+  assert.deepEqual(proofOf(r, /AWS access key/).steps, ['Open src/key.js and go to line 1']);
+  assert.ok(!JSON.stringify(r).includes('PASSWORD=x'), 'a private file is named, never shown');
 });
 test('each language: the broken line is named', async () => {
   const { brokenFiles } = require('../src/code/checks');
@@ -58,6 +64,9 @@ test('the project\'s own tests run only with permission, and their numbers are r
   const r = await run(dir, { authorized: true });
   has(r, /project's own tests fail 1 failed, 1 passed\. .*two plus two/, /breaks its own code rules/);
   assert.deepEqual(r.runs.map((x) => [x.name, x.ok, x.passed, x.failed]), [['Tests', false, 1, 1], ['Code rules', false, undefined, undefined]]);
+  const own = proofOf(r, /project's own tests fail/);
+  assert.deepEqual([own.steps, own.see], [['Open a terminal in the folder of the project', 'Run: npm test'], '1 failed, 1 passed']);
+  assert.ok(markedIn(own)[0][2].includes('two plus two') && own.code[0].lines.some(([, t]) => /is not five/.test(t)), 'the test that failed, and why');
   const ok = await run(project({ 'package.json': { scripts: { test: 'node --test --experimental-test-coverage' } }, 'a.test.js': "require('node:test')('good', () => {});\n" }), { authorized: true, only: ['owntests'] });
   assert.match(note(ok, 'owntests'), /^Tests: passed \(1\), 100% of the code is covered$/);
   assert.match(note(await run(project({ 'package.json': { scripts: { test: 'x' }, dependencies: { a: '1' } } }), { authorized: true }), 'owntests'), /Run "npm install" in the project first/);
@@ -84,6 +93,16 @@ test('libraries from npm, Yarn and pnpm are looked up with their exact versions'
   assert.deepEqual(out.map((i) => [i.severity, i.title, i.detail]), [['critical', 'Library with known security holes: lodash', 'Version 4.17.4, 4.17.21. Bad'], ['minor', 'Library with known security holes: @a/b', 'Version 1.0.0. Dev only. Only used while developing']]);
   assert.match(out[0].fix, /4\.17\.12 or newer/);
   for (const [v, r, yes] of [['1.2.3', '>=1.0.0 <1.2.3', false], ['1.2.2', '>= 1.0.0 < 1.2.3', true], ['2.0.0', '<=2.0.0', true], ['1.0.0', '=1.0.0', true], ['1.0.1', '1.0.0', false], ['9.9.9', '*', true], ['2.0.0-beta.1', '<2.0.0', true]]) assert.equal(inRange(v, r), yes, `${v} in ${r}`);
+});
+test('a library with holes: the proof says how it came into the project', async () => {
+  const get = async () => ({ ok: true, json: async () => ({ deep: [{ severity: 'high', title: 'Bad', url: 'https://github.com/advisories/x', vulnerable_versions: '<2.0.0' }] }) }), pkg = { dependencies: { top: '^1.0.0' }, devDependencies: { tool: '1' } };
+  const locks = [{ packages: { '': pkg, 'node_modules/top': { version: '1.4.0', dependencies: { middle: '*' } }, 'node_modules/tool': { version: '1.0.0' }, 'node_modules/middle': { version: '3.0.0', dependencies: { deep: '^1' } }, 'node_modules/deep': { version: '1.0.0' } } }, { dependencies: { top: { version: '1.4.0', requires: { middle: '*' } }, middle: { version: '3.0.0', requires: { deep: '^1' }, dependencies: { deep: { version: '1.0.0' } } } } }];
+  for (const lock of locks) {
+    const [i] = await libraries(await openProject(project({ 'package.json': pkg, 'package-lock.json': lock })), get);
+    assert.equal(i.proof.log.find(([n]) => n === 'Comes in through')[1], 'top 1.4.0 > middle 3.0.0 > deep 1.0.0');
+    assert.match(i.proof.code.lines.find(([, , wrong]) => wrong)[1], /"top": "\^1\.0\.0"/);
+    assert.deepEqual(i.proof.did[1], 'Run: npm ls deep');
+  }
 });
 test('wrong folders are refused with a clear message', async () => {
   await assert.rejects(run('/no/such/folder'), /Folder not found/); await assert.rejects(run(__filename), /not a folder/); await assert.rejects(run(tmp()), /contains no files/);
