@@ -21,7 +21,7 @@ const FILE_TESTS = {
     package: [android.installing, (a) => `${a.format}, ${count(a.files.length, 'file')} inside`],
     compatibility: [android.newVersions, (a) => `Made for Android version ${a.targetSdk}, runs from version ${a.minSdk}`],
     applinks: [android.appLinks, () => 'The websites were asked', 'The app has no confirmed web links'],
-    size: [android.size, (a) => `${(a.buf.length / 1e6).toFixed(1)} MB`],
+    size: [android.size, (a) => kb(a.buf.length)],
     accessibility: [android.accessibility, (a) => `${count(a.layouts().length, 'screen layout')} read`, 'The screens are drawn in code, so they can only be checked on a phone'],
     languages: [android.languages, (a) => (a.languages.length ? `${count(a.languages.length, 'translation')}: ${a.languages.slice(0, 8).join(', ')}${a.languages.length > 8 ? ' …' : ''}` : 'One language')],
     screens: [android.screens, (a) => count(a.components.filter((c) => c.tag === 'activity').length, 'screen')],
@@ -33,7 +33,7 @@ const FILE_TESTS = {
   },
   ios: {
     package: [ios.installing, (a) => `${count(a.files.length, 'file')} inside`],
-    size: [ios.size, (a) => `${(a.buf.length / 1e6).toFixed(1)} MB`],
+    size: [ios.size, (a) => kb(a.buf.length)],
     languages: [ios.languages, (a) => (a.languages.length > 1 ? a.languages.slice(0, 8).join(', ') : 'One language')],
     screens: [ios.screens, () => ''],
     security: [ios.security, () => ''],
