@@ -106,8 +106,15 @@ async function runOnPhone(app, phone, t) {
     }
     return found.length ? found : null;
   };
-  /** Where the app was stuck. Android keeps this for a while, together with everything that the app was doing at this moment. */
-  const stuckAt = async (c) => { const t = mainThread(await sh('dumpsys dropbox --print data_app_anr', { timeout: 60000 * Math.max(pace, 1) }).catch((e) => { if (e.lost) throw e; return ''; }), app.pkg); return { lines: [...(c.lines || []), ...t.lines], mark: t.mark }; };
+  /** Where the app was stuck. Android writes this down a moment after it has noticed the freeze, together with everything that the app was doing. */
+  const stuckAt = async (c) => {
+    const pid = c.pid || (await sh(`pidof ${app.pkg}`)).trim().split(' ')[0];
+    for (let i = 0; ; i++) {
+      const t = mainThread(await sh('dumpsys dropbox --print data_app_anr', { timeout: 60000 * Math.max(pace, 1) }).catch((e) => { if (e.lost) throw e; return ''; }), app.pkg, pid);
+      if (t.lines.length || !c.pid || i === 2) return { lines: [...(c.lines || []), ...t.lines], mark: t.mark };
+      await wait(2000 * Math.max(pace, 1));
+    }
+  };
   const lame = () => phone.emulator && pace > 2; // so slow that times say nothing about the app
   /** Does something while its findings are collected apart. Returns them. */
   const apart = async (fn) => { const old = places; second = []; places = new Set(); try { await fn(); return second; } finally { second = null; places = old; } };

@@ -6,7 +6,7 @@ const path = require('path');
 const { find, show, has, tmp, proofOf, markedIn, unproven } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { PNG } = require('pngjs');
-const { readCrashes, crashLines, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
+const { readCrashes, crashLines, mainThread, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
 const { checkScreen, underBars, tooLarge, signature, risky, visible, belowZero } = require('../src/apps/phone');
 const { phonePictures, tapOn } = require('../src/apps/phone-proof');
 
@@ -39,6 +39,7 @@ test('a buggy app: everything planted is found, risky buttons stay untouched, se
   assert.deepEqual(way(/While refusing a permission/)[0], [fields, 'Tap "Take photo"', 'Refuse what the app asks for: "Allow Shop to take pictures?"']);
   assert.deepEqual(way(/While typing a very long text/)[0], ['Type a text of 448 letters into the fields', 'Tap "Log in"']);
   assert.deepEqual(way(/App freezes/), [[fields, 'Tap "Products"', 'Tap "Red shoes"', 'Tap "Check stock"'], 'It does not react any more']);
+  assert.deepEqual(markedIn(proofOf(r, /App freezes/)), [['What the app was busy with (adb shell dumpsys dropbox)', '', 'at com.demo.shop.Product.onClick(Product.java:26)']]);
   assert.deepEqual(way(/Typed text is lost/), [['Type Turned42 into "Email"', 'Turn the phone sideways'], '"Email" is empty again']);
   assert.deepEqual(way(/User journey fails/), [['Tap "Products"', 'Look for the text "Unicorn"'], 'The text "Unicorn" did not appear']);
   assert.deepEqual(proofOf(r, /battery saver/).steps, [begin[0], 'Switch on the battery saver of the phone', 'Open the app']); assert.match(JSON.stringify(proofOf(r, /random use/).log), /adb shell monkey -p com\.demo\.shop -s 7 .* 600"/);
@@ -149,6 +150,13 @@ test('formats of older and newer phones', () => {
   const log = ['12-23 10:00:01.123  900  920 E ActivityManager: ANR in com.a.b (com.a.b/.Main)', '12-23 10:00:01.123  900  920 E ActivityManager: PID: 77', '12-23 10:00:01.123  900  920 E ActivityManager: Reason: Input dispatching timed out', '12-23 10:00:02.000  500  500 F DEBUG   : pid: 77, tid: 77, name: com.a.b  >>> com.a.b <<<', '12-23 10:00:02.000  500  500 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0', '12-23 10:00:02.000  500  500 F DEBUG   :       #00 pc 0000000000012345  /data/app/com.a.b/lib/arm64/libgame.so (draw+12)', '12-23 10:00:03.000  12  12 E AndroidRuntime: FATAL EXCEPTION: main', '12-23 10:00:03.000  12  12 E AndroidRuntime: Process: com.other, PID: 12', '12-23 10:00:03.000  12  12 E AndroidRuntime: java.lang.Error: x'].join('\n');
   assert.deepEqual(readCrashes(log, 'com.a.b').map((c) => `${c.title}: ${c.text}`), ['App freezes: Input dispatching timed out', 'App crashes in its native code: signal 11 (SIGSEGV) in libgame.so (draw+12)']);
   assert.deepEqual(crashLines(readCrashes(log, 'com.a.b')[1], 'com.a.b'), [['', 'signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0'], ['', '    #00 pc 0000000000012345  libgame.so (draw+12)', 1]]);
+  // What a real phone answers after the second freeze of this app. Its first one was in another place, and a third one belongs to another app.
+  const kept = fs.readFileSync(`${__dirname}/apps/freeze.txt`, 'utf8'), stuck = (pkg, pid) => mainThread(kept, pkg, pid);
+  assert.deepEqual([stuck('com.demo.shop', '5446').mark, stuck('com.demo.shop', '9962').mark], ['at com.demo.shop.Product.onClick(Product.java:26)', 'at com.demo.shop.Cart.open(Cart.java:12)']);
+  assert.deepEqual([stuck('com.demo.shop', '77'), stuck('com.other', '5446')].map((t) => t.lines.length), [0, 0]); assert.match(stuck('org.nsh07.pomodoro', '7477').mark, /^at androidx\.compose\.runtime/);
+  assert.deepEqual(crashLines(stuck('com.demo.shop', '5446'), 'com.demo.shop').map((l) => l.slice(1)), [['"main" prio=5 tid=1 Sleeping'], ['    at java.lang.Thread.sleep(Native method)'], ['    - sleeping on <0x037fce3b> (a java.lang.Object)'], ['    …'], ['    at com.demo.shop.Product.onClick(Product.java:26)', 1], ['    …']]);
+  const said = (reason) => readCrashes(['ANR in com.a.b (com.a.b/.Main)', 'PID: 77', `Reason: ${reason}`].map((l) => `12-23 10:00:01.123  900  920 E ActivityManager: ${l}`).join('\n'), 'com.a.b').map((c) => [c.pid, c.text])[0];
+  assert.deepEqual([said('Input dispatching timed out (4a11f2c com.a.b/com.a.b.Main (server) is not responding. Waited 5005ms for MotionEvent(deviceId=-1))'), said('Input dispatching timed out (Waiting to send non-key event because the touched window has not finished processing. Wait queue length: 2. Wait queue head age: 7503.3ms.)'), said('executing service com.a.b/.Player')], [['77', 'It did not answer for 5 seconds'], ['77', 'It did not answer for 8 seconds'], ['77', 'executing service com.a.b/.Player']]);
   const ui = readScreen(`<hierarchy rotation="0"><node text="" resource-id="a:id/row" class="android.widget.LinearLayout" package="a" content-desc="" clickable="true" enabled="true" bounds="[0,0][100,90]"><node text="Tom &amp; &quot;Jo&quot; &#10;x" class="android.widget.TextView" package="a" bounds="[0,-5][100,50]" /></node></hierarchy>`);
   assert.deepEqual([ui.length, called(ui[0]), ui[1].box], [2, 'Tom & "Jo" x', [0, -5, 100, 50]]); assert.equal(readScreen('ERROR: could not get idle state.'), null);
   assert.deepEqual(readScreen('<hierarchy><node text="a > b/>" class="x.EditText" bounds="[0,0][1,1]" /><node text="c" /></hierarchy>').map((n) => n.text), ['a > b/>', 'c']);

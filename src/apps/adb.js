@@ -64,6 +64,7 @@ function readCrashes(log, pkg) {
     } else if (tag === 'ActivityManager') {
       const p = text.match(/^ANR in ([\w.]+)/);
       if (p) out.push(now = { kind: 'freeze', key: `${time}/${p[1]}`, process: p[1], lines: [] });
+      else if (now?.kind === 'freeze' && /^PID: \d+/.test(text)) now.pid = text.match(/\d+/)[0];
       else if (now?.kind === 'freeze' && /^Reason: /.test(text)) now.message = text.slice(8);
     } else if (tag === 'DEBUG') {
       const p = text.match(/>>> ([\w.]+)\S* <<</);
@@ -76,7 +77,7 @@ function readCrashes(log, pkg) {
     }
   }
   return out.filter((c) => c.process === pkg).map((c) => {
-    if (c.kind === 'freeze') return { ...c, title: 'App freezes', text: c.message || 'No answer for several seconds', lines: [c.message].filter(Boolean) };
+    if (c.kind === 'freeze') { const waited = c.message?.match(/Waited (\d+)ms|head age: ([\d.]+)ms/); return { ...c, title: 'App freezes', text: waited ? `It did not answer for ${Math.round((waited[1] || waited[2]) / 1000)} seconds` : c.message || 'No answer for several seconds', lines: [c.message].filter(Boolean) }; }
     if (c.kind === 'native') return { ...c, title: 'App crashes in its native code', text: `${c.message || ''}${c.at ? ` in ${c.at}` : ''}` };
     // The last "Caused by" names the real reason. The first line of the app's own code shows the place.
     const from = Math.max(0, c.lines.findLastIndex((l) => /^Caused by: /.test(l))), [, error = 'unknown error', message = ''] = (c.lines[from] || '').match(/^(?:Caused by: )?([\w.$]+)(?::\s*(.*))?$/) || [];
@@ -86,10 +87,11 @@ function readCrashes(log, pkg) {
 }
 /** How a place in the app's own code begins. Its parts often have names of their own below the first two words. */
 const ownCode = (pkg) => `at ${pkg.split('.').slice(0, 2).join('.')}`;
-/** What an app was doing when it froze, from "dumpsys dropbox --print data_app_anr": the part about its main thread. Returns { lines, mark }, the marked one is in the app's own code. */
-function mainThread(text, pkg) {
-  const last = text.split(/^={20,}\r?$/m).filter((t) => t.split(/\r?\n/).includes(`Process: ${pkg}`)).at(-1) || '', from = last.search(/^"main" /m);
-  const lines = from < 0 ? [] : last.slice(from).split(/\r?\n\r?\n/)[0].split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('|'));
+/** What an app was doing when it froze, from "dumpsys dropbox --print data_app_anr": the part about its main thread. The phone keeps older freezes too,
+    so the number of the process must be the same. Returns { lines, mark }, the marked one is in the app's own code. */
+function mainThread(text, pkg, pid) {
+  const own = new RegExp(`^-+ pid ${pid} at `, 'm'), last = text.split(/^={20,}\r?$/m).filter((t) => t.split(/\r?\n/).includes(`Process: ${pkg}`) && own.test(t)).at(-1) || '', part = last.slice(Math.max(0, last.search(own))), from = part.search(/^"main" /m);
+  const lines = from < 0 ? [] : part.slice(from).split(/\r?\n\r?\n/)[0].split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('|'));
   return { lines, mark: lines.find((l) => l.startsWith(ownCode(pkg))) || lines.find((l) => /^at /.test(l)) };
 }
 /** What a developer reads first, line by line: each error with the places right below it, and every place in the app's own code. The place that the report names is marked. */
@@ -97,7 +99,7 @@ function crashLines({ lines, mark }, pkg) {
   const marked = lines.lastIndexOf(mark), out = [];
   let below = 0, left = false;
   for (const [i, l] of lines.entries()) {
-    const place = /^(at |- |#\d\d pc |\.\.\. \d+ more)/.test(l);
+    const place = /^(at |- |native: |#\d\d pc |\.\.\. \d+ more)/.test(l);
     below = place ? below + 1 : 0;
     if (below > 2 && i !== marked && !l.startsWith(ownCode(pkg)) && !(l.startsWith('#') && below < 9)) { if (!left) out.push(['', '    …']); left = true; continue; }
     left = false;

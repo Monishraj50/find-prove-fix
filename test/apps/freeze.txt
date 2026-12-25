@@ -1,0 +1,269 @@
+Drop box contents: 416 entries
+Max entries: 1000
+Low priority rate limit period: 2000 ms
+Low priority tags: {data_app_wtf, keymaster, system_server_wtf, system_app_strictmode, system_app_wtf, system_server_strictmode, data_app_strictmode, netstats}
+Searching for: data_app_anr
+
+========================================
+2026-12-23 21:16:01 data_app_anr (compressed text, 24605 bytes)
+Process: com.demo.shop
+PID: 9962
+UID: 10133
+Flags: 0x30e83e44
+Package: com.demo.shop v3 (1.2)
+Foreground: Yes
+Process-Runtime: 69954
+Activity: com.demo.shop/.Product
+Subject: Input dispatching timed out (37b2636 com.demo.shop/com.demo.shop.Product (server) is not responding. Waited 5006ms for KeyEvent(deviceId=-1, source=0x00000000, displayId=-1, action=DOWN, flags=0x00000000, keyCode=0, scanCode=0, metaState=0x00000000, repeatCount=0), policyFlags=0x6b000000)
+Build: Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys
+
+CPU usage from 0ms to 18054ms later (2026-12-23 21:15:42.689 to 2026-12-23 21:16:00.743):
+  39% 520/system_server: 15% user + 23% kernel / faults: 7434 minor
+
+----- pid 9962 at 2026-12-23 21:15:46 -----
+Cmd line: com.demo.shop
+Build fingerprint: 'Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys'
+ABI: 'x86_64'
+Build type: optimized
+suspend all histogram:	Sum: 163us 99% C.I. 163us-163us Avg: 163us Max: 163us
+DALVIK THREADS (12):
+"main" prio=5 tid=1 Sleeping
+  | group="main" sCount=1 dsCount=0 flags=1 obj=0x73272a98 self=0x77870f7137b0
+  | sysTid=9962 nice=-10 cgrp=top-app sched=0/0 handle=0x7788356194f8
+  | state=S schedstat=( 2395815426 2173058812 670 ) utm=94 stm=145 core=1 HZ=100
+  | stack=0x7ffcda986000-0x7ffcda988000 stackSize=8192KB
+  | held mutexes=
+  at java.lang.Thread.sleep(Native method)
+  - sleeping on <0x08e8c274> (a java.lang.Object)
+  at java.lang.Thread.sleep(Thread.java:442)
+  - locked <0x08e8c274> (a java.lang.Object)
+  at java.lang.Thread.sleep(Thread.java:358)
+  at android.os.SystemClock.sleep(SystemClock.java:131)
+  at com.demo.shop.Cart.open(Cart.java:12)
+  at android.view.View.performClick(View.java:7448)
+  at android.view.View.performClickInternal(View.java:7425)
+  at android.view.View.access$3600(View.java:810)
+  at android.view.View$PerformClick.run(View.java:28305)
+  at android.os.Handler.handleCallback(Handler.java:938)
+  at android.os.Handler.dispatchMessage(Handler.java:99)
+  at android.os.Looper.loop(Looper.java:223)
+  at android.app.ActivityThread.main(ActivityThread.java:7656)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:947)
+
+"Signal Catcher" daemon prio=10 tid=2 Runnable
+  | group="system" sCount=0 dsCount=0 flags=0 obj=0x13040208 self=0x77870f71a6f0
+  at java.lang.Object.wait(Native method)
+
+----- end 9962 -----
+
+----- pid 520 at 2026-12-23 21:15:47 -----
+Cmd line: system_server
+Build fingerprint: 'Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys'
+ABI: 'x86_64'
+Build type: optimized
+suspend all histogram:	Sum: 163us 99% C.I. 163us-163us Avg: 163us Max: 163us
+DALVIK THREADS (12):
+"main" prio=5 tid=1 Native
+  | group="main" sCount=1 dsCount=0 flags=1 obj=0x73272a98 self=0x77870f7137b0
+  | sysTid=520 nice=-2 cgrp=foreground sched=0/0 handle=0x7788356194f8
+  | state=S schedstat=( 60572362208 123842440248 23194 ) utm=2728 stm=3328 core=0 HZ=100
+  | stack=0x7ffcda986000-0x7ffcda988000 stackSize=8192KB
+  | held mutexes=
+  native: #00 pc 00000000000b310a  /apex/com.android.runtime/lib64/bionic/libc.so (__epoll_pwait+10)
+  native: #01 pc 000000000001a619  /system/lib64/libutils.so (android::Looper::pollInner(int)+249)
+  native: #02 pc 000000000001a4be  /system/lib64/libutils.so (android::Looper::pollOnce(int, int*, int*, void**)+126)
+  native: #03 pc 00000000001239a3  /system/lib64/libandroid_runtime.so (android::android_os_MessageQueue_nativePollOnce(_JNIEnv*, _jobject*, long, int)+35)
+  at android.os.MessageQueue.nativePollOnce(Native method)
+  at android.os.MessageQueue.next(MessageQueue.java:335)
+  at android.os.Looper.loop(Looper.java:183)
+  at com.android.server.SystemServer.run(SystemServer.java:622)
+  at com.android.server.SystemServer.main(SystemServer.java:408)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:925)
+
+"Signal Catcher" daemon prio=10 tid=2 Runnable
+  | group="system" sCount=0 dsCount=0 flags=0 obj=0x13040208 self=0x77870f71a6f0
+  at java.lang.Object.wait(Native method)
+
+----- end 520 -----
+
+========================================
+2026-12-24 00:41:53 data_app_anr (compressed text, 28454 bytes)
+Process: org.nsh07.pomodoro
+PID: 7477
+UID: 10145
+Flags: 0x20e8be44
+Package: org.nsh07.pomodoro v40 (2.0.1)
+Foreground: Yes
+Process-Runtime: 107440
+Activity: org.nsh07.pomodoro/.MainActivity
+Subject: Input dispatching timed out (5486762 org.nsh07.pomodoro/org.nsh07.pomodoro.MainActivity (server) is not responding. Waited 5003ms for KeyEvent(deviceId=-1, source=0x00000101, displayId=-1, action=DOWN, flags=0x00000008, keyCode=20, scanCode=0, metaState=0x00000000, repeatCount=0), policyFlags=0x6b000000)
+Build: Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys
+
+CPU usage from 16857ms to 35750ms later (2026-12-24 00:41:33.664 to 2026-12-24 00:41:52.557):
+  39% 520/system_server: 15% user + 23% kernel / faults: 7434 minor
+
+----- pid 7477 at 2026-12-24 00:41:24 -----
+Cmd line: org.nsh07.pomodoro
+Build fingerprint: 'Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys'
+ABI: 'x86_64'
+Build type: optimized
+suspend all histogram:	Sum: 163us 99% C.I. 163us-163us Avg: 163us Max: 163us
+DALVIK THREADS (12):
+"main" prio=5 tid=1 Runnable
+  | group="main" sCount=0 dsCount=0 flags=0 obj=0x73272a98 self=0x77870f7137b0
+  | sysTid=7477 nice=-10 cgrp=top-app sched=0/0 handle=0x7788356194f8
+  | state=R schedstat=( 39721738913 18062581734 6809 ) utm=2492 stm=1479 core=0 HZ=100
+  | stack=0x7ffcda986000-0x7ffcda988000 stackSize=8192KB
+  | held mutexes= "mutator lock"(shared held)
+  at androidx.compose.runtime.IntStack.push(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:1)
+  at androidx.compose.runtime.composer.gapbuffer.SlotReader.startGroup(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:36)
+  at androidx.compose.runtime.GapComposer.startReaderGroup(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:67)
+  at androidx.compose.runtime.GapComposer.start-AzEfcrM(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:244)
+  at androidx.compose.runtime.GapComposer.startRoot(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:15)
+  at androidx.compose.runtime.GapComposer.doCompose-aFTiNEg(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:50)
+  at androidx.compose.runtime.CompositionImpl.recompose(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:111)
+  - locked <0x09b953ae> (a java.lang.Object)
+  at androidx.compose.runtime.Recomposer.performRecompose(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:103)
+  at androidx.compose.runtime.Recomposer$runRecomposeAndApplyChanges$2$$ExternalSyntheticLambda0.invoke(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:2433)
+  at androidx.compose.ui.platform.AndroidUiFrameClock$withFrameNanos$2$callback$1.doFrame(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:7)
+  at androidx.compose.ui.platform.AndroidUiDispatcher$dispatchCallback$1.doFrame(r8-map-id-e79aa52ebbea901d87f58fe8299d54d5f1957d602ca83fab8d40a5a7e775ce84:48)
+  at android.view.Choreographer$CallbackRecord.run(Choreographer.java:970)
+  at android.view.Choreographer.doCallbacks(Choreographer.java:796)
+  at android.view.Choreographer.doFrame(Choreographer.java:727)
+  at android.view.Choreographer$FrameDisplayEventReceiver.run(Choreographer.java:957)
+  at android.os.Handler.handleCallback(Handler.java:938)
+  at android.os.Handler.dispatchMessage(Handler.java:99)
+  at android.os.Looper.loop(Looper.java:223)
+  at android.app.ActivityThread.main(ActivityThread.java:7656)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:947)
+
+"Signal Catcher" daemon prio=10 tid=2 Runnable
+  | group="system" sCount=0 dsCount=0 flags=0 obj=0x13040208 self=0x77870f71a6f0
+  at java.lang.Object.wait(Native method)
+
+----- end 7477 -----
+
+----- pid 520 at 2026-12-24 00:41:26 -----
+Cmd line: system_server
+Build fingerprint: 'Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys'
+ABI: 'x86_64'
+Build type: optimized
+suspend all histogram:	Sum: 163us 99% C.I. 163us-163us Avg: 163us Max: 163us
+DALVIK THREADS (12):
+"main" prio=5 tid=1 Native
+  | group="main" sCount=1 dsCount=0 flags=1 obj=0x73272a98 self=0x77870f7137b0
+  | sysTid=520 nice=-2 cgrp=foreground sched=0/0 handle=0x7788356194f8
+  | state=S schedstat=( 139118142457 461689497724 88624 ) utm=5118 stm=8792 core=1 HZ=100
+  | stack=0x7ffcda986000-0x7ffcda988000 stackSize=8192KB
+  | held mutexes=
+  native: #00 pc 00000000000b310a  /apex/com.android.runtime/lib64/bionic/libc.so (__epoll_pwait+10)
+  native: #01 pc 000000000001a619  /system/lib64/libutils.so (android::Looper::pollInner(int)+249)
+  native: #02 pc 000000000001a4be  /system/lib64/libutils.so (android::Looper::pollOnce(int, int*, int*, void**)+126)
+  native: #03 pc 00000000001239a3  /system/lib64/libandroid_runtime.so (android::android_os_MessageQueue_nativePollOnce(_JNIEnv*, _jobject*, long, int)+35)
+  at android.os.MessageQueue.nativePollOnce(Native method)
+  at android.os.MessageQueue.next(MessageQueue.java:335)
+  at android.os.Looper.loop(Looper.java:183)
+  at com.android.server.SystemServer.run(SystemServer.java:622)
+  at com.android.server.SystemServer.main(SystemServer.java:408)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:925)
+
+"Signal Catcher" daemon prio=10 tid=2 Runnable
+  | group="system" sCount=0 dsCount=0 flags=0 obj=0x13040208 self=0x77870f71a6f0
+  at java.lang.Object.wait(Native method)
+
+----- end 520 -----
+
+========================================
+2026-12-25 10:45:35 data_app_anr (compressed text, 23960 bytes)
+Process: com.demo.shop
+PID: 5446
+UID: 10130
+Flags: 0x30e83e44
+Package: com.demo.shop v3 (1.2)
+Foreground: Yes
+Process-Runtime: 665327
+Activity: com.demo.shop/.Product
+Subject: Input dispatching timed out (4a11f2c com.demo.shop/com.demo.shop.Product (server) is not responding. Waited 5005ms for MotionEvent(deviceId=-1, source=0x00001002, displayId=0, action=DOWN, actionButton=0x00000000, flags=0x00000000, metaState=0x00000000, buttonState=0x00000000, classification=NONE, edgeFlags=0x00000000, xPrecision=1.0, yPrecision=1.0, xCursorPosition=nan, yCursorPosition=nan, pointers=[0: (180.0, 300.0)]), policyFlags=0x6b000000)
+Build: Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys
+
+CPU usage from 0ms to 18336ms later (2026-12-25 10:45:16.376 to 2026-12-25 10:45:34.711):
+  39% 520/system_server: 15% user + 23% kernel / faults: 7434 minor
+
+----- pid 5446 at 2026-12-25 10:45:18 -----
+Cmd line: com.demo.shop
+Build fingerprint: 'Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys'
+ABI: 'x86_64'
+Build type: optimized
+suspend all histogram:	Sum: 163us 99% C.I. 163us-163us Avg: 163us Max: 163us
+DALVIK THREADS (12):
+"main" prio=5 tid=1 Sleeping
+  | group="main" sCount=1 dsCount=0 flags=1 obj=0x726f8518 self=0x7fc203e72be0
+  | sysTid=5446 nice=-10 cgrp=top-app sched=0/0 handle=0x7fc329df54f8
+  | state=S schedstat=( 2036356284 3509998801 1075 ) utm=154 stm=48 core=0 HZ=100
+  | stack=0x7fff38a57000-0x7fff38a59000 stackSize=8192KB
+  | held mutexes=
+  at java.lang.Thread.sleep(Native method)
+  - sleeping on <0x037fce3b> (a java.lang.Object)
+  at java.lang.Thread.sleep(Thread.java:442)
+  - locked <0x037fce3b> (a java.lang.Object)
+  at java.lang.Thread.sleep(Thread.java:358)
+  at android.os.SystemClock.sleep(SystemClock.java:131)
+  at com.demo.shop.Product.onClick(Product.java:26)
+  at android.view.View.performClick(View.java:7448)
+  at android.view.View.performClickInternal(View.java:7425)
+  at android.view.View.access$3600(View.java:810)
+  at android.view.View$PerformClick.run(View.java:28305)
+  at android.os.Handler.handleCallback(Handler.java:938)
+  at android.os.Handler.dispatchMessage(Handler.java:99)
+  at android.os.Looper.loop(Looper.java:223)
+  at android.app.ActivityThread.main(ActivityThread.java:7656)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:947)
+
+"Signal Catcher" daemon prio=10 tid=2 Runnable
+  | group="system" sCount=0 dsCount=0 flags=0 obj=0x13040208 self=0x77870f71a6f0
+  at java.lang.Object.wait(Native method)
+
+----- end 5446 -----
+
+----- pid 3148 at 2026-12-25 10:45:19 -----
+Cmd line: system_server
+Build fingerprint: 'Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys'
+ABI: 'x86_64'
+Build type: optimized
+suspend all histogram:	Sum: 163us 99% C.I. 163us-163us Avg: 163us Max: 163us
+DALVIK THREADS (12):
+"main" prio=5 tid=1 Native
+  | group="main" sCount=1 dsCount=0 flags=1 obj=0x726f8518 self=0x7fc203e72be0
+  | sysTid=3148 nice=-2 cgrp=foreground sched=0/0 handle=0x7fc329df54f8
+  | state=S schedstat=( 21150564332 91580965414 11653 ) utm=1583 stm=531 core=0 HZ=100
+  | stack=0x7fff38a57000-0x7fff38a59000 stackSize=8192KB
+  | held mutexes=
+  native: #00 pc 00000000000b310a  /apex/com.android.runtime/lib64/bionic/libc.so (__epoll_pwait+10)
+  native: #01 pc 000000000001a619  /system/lib64/libutils.so (android::Looper::pollInner(int)+249)
+  native: #02 pc 000000000001a4be  /system/lib64/libutils.so (android::Looper::pollOnce(int, int*, int*, void**)+126)
+  native: #03 pc 00000000001239a3  /system/lib64/libandroid_runtime.so (android::android_os_MessageQueue_nativePollOnce(_JNIEnv*, _jobject*, long, int)+35)
+  at android.os.MessageQueue.nativePollOnce(Native method)
+  at android.os.MessageQueue.next(MessageQueue.java:335)
+  at android.os.Looper.loop(Looper.java:183)
+  at com.android.server.SystemServer.run(SystemServer.java:622)
+  at com.android.server.SystemServer.main(SystemServer.java:408)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:925)
+
+"Signal Catcher" daemon prio=10 tid=2 Runnable
+  | group="system" sCount=0 dsCount=0 flags=0 obj=0x13040208 self=0x77870f71a6f0
+  at java.lang.Object.wait(Native method)
+
+----- end 3148 -----
+
