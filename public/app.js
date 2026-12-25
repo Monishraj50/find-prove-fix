@@ -122,7 +122,7 @@
     refresh();
   }
   const complain = (text) => { $('error').hidden = !text; html($('error'), text ? `${mark('critical')}<span>${esc(text)}</span>` : ''); };
-  const choose = (to) => { kind = to; complain(''); if (kind === 'app' && !phones) lookForPhones(); refresh(); };
+  const choose = (to) => { kind = to; complain(''); const looking = kind === 'app' && !phones && lookForPhones(); refresh(); return looking; };
 
   all('[data-kind]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.kind)));
   for (const id of ['depth', 'allowed', 'trusted', 'file']) $(id).addEventListener('change', () => { complain(''); refresh(); });
@@ -159,11 +159,12 @@
       for (const p of known.personas[to === 'app' ? 'android' : 'web']) without[!s.personas || s.personas.includes(p.id) ? 'delete' : 'add'](p.id);
       delete $('crowd').dataset.people;
     }
-    choose(to);
+    const looking = choose(to);
     if (to !== 'app') $(to === 'web' ? 'address' : 'folder').value = target;
     else if ($('sample')) { $('sample').value = target; refresh(); } else if ($('file').files[0]?.name !== target) { $('file').value = ''; html($('file-name'), `Choose ${esc(target)} again<small>The same file, or its new version</small>`); }
     location.hash = 'start';
     await new Promise((done) => addEventListener('hashchange', done, { once: true })); // the new page takes away older messages
+    await looking; // without a phone, an app needs no login
     if (r.settings || api.samples) toast(missing() ? 'Everything is filled in as before, except the password' : 'Everything is filled in as before', missing() && ['Write it', () => askFor(missing())]);
   }
 
