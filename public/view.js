@@ -20,6 +20,27 @@
   // Every level has its own shape, so that nobody depends on the color.
   const SHAPE = { critical: 'M5 0h6l5 5v6l-5 5H5l-5-5V5z', major: 'M8 1l8 14H0z', minor: 'M8 0l8 8-8 8-8-8z', info: 'M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1z', ok: 'M6.2 14.2.6 8.6l2.2-2.2 3.4 3.4 7-7 2.2 2.2z', held: 'M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1zM4 7v2h8V7z' };
   const mark = (s) => `<svg class="mark ${s}" viewBox="0 0 16 16" aria-hidden="true"><path d="${SHAPE[s]}"/></svg>`;
+  // ---- the pile: the tests lie on the product like sheets of paper, one sheet for each group and one key for each test ----
+  const SLANT = Math.cos(Math.PI / 6), SHEET = { w: 204, d: 140 }; // seen from above at an angle: x runs down to the right, y down to the left
+  const at = (x, y, z = 0) => `${((x - y) * SLANT).toFixed(1)} ${((x + y) / 2 - z).toFixed(1)}`, bend = (r) => `A${(r * 1.2247).toFixed(1)} ${(r * 0.7071).toFixed(1)} 0 0 `;
+  /** The upper face of a plate with round corners. */
+  const face = (x, y, w, d, r, z = 0) => { const a = `${bend(r)}1 `; return `M${at(x + r, y, z)}L${at(x + w - r, y, z)}${a}${at(x + w, y + r, z)}L${at(x + w, y + d - r, z)}${a}${at(x + w - r, y + d, z)}L${at(x + r, y + d, z)}${a}${at(x, y + d - r, z)}L${at(x, y + r, z)}${a}${at(x + r, y, z)}z`; };
+  /** Its rim, h high, from the left corner round the front to the right corner. */
+  const rim = (x, y, w, d, r, h, z = 0) => { const k = r * (1 - Math.SQRT1_2), left = [x + k, y + d - k], right = [x + w - k, y + k], a = bend(r); return `M${at(...left, z)}L${at(...left, z - h)}${a}0 ${at(x + r, y + d, z - h)}L${at(x + w - r, y + d, z - h)}${a}0 ${at(x + w, y + d - r, z - h)}L${at(x + w, y + r, z - h)}${a}0 ${at(...right, z - h)}L${at(...right, z)}${a}1 ${at(x + w, y + r, z)}L${at(x + w, y + d - r, z)}${a}1 ${at(x + w - r, y + d, z)}L${at(x + r, y + d, z)}${a}1 ${at(...left, z)}z`; };
+  const plate = (h, inside, cls = '') => `<svg class="sheet${cls}" viewBox="${(-SHEET.d * SLANT - 2).toFixed(1)} -2 ${((SHEET.w + SHEET.d) * SLANT + 4).toFixed(1)} ${(SHEET.w + SHEET.d) / 2 + 4}"${/<a /.test(inside) ? '' : ' aria-hidden="true"'}><path class="shade" d="${face(0, 0, SHEET.w, SHEET.d, 14, -h - 13)}"/><path class="rim" d="${rim(0, 0, SHEET.w, SHEET.d, 14, h)}"/><path class="top" d="${face(0, 0, SHEET.w, SHEET.d, 14)}"/>${inside}</svg>`;
+  /** Up to nine keys along the two front edges, where the sheet above leaves them visible. key: { is (its class), id, link (attributes of a link), text }. */
+  const keys = (list) => list.map((k, i) => ({ ...k, x: 10 + 32 * Math.min(i, 5), y: SHEET.d - 34 - 32 * Math.max(0, i - 5) })).sort((a, b) => a.x + a.y - b.x - b.y).map(({ x, y, is = '', id, link, text }) => `<${link ? 'a' : 'g'} class="key${is && ` ${is}`}"${id ? ` data-dot="${id}"` : ''}${link ? ` ${link} aria-label="${esc(text)}"` : ''}>${text ? `<title>${esc(text)}</title>` : ''}<path class="rim" d="${rim(x, y, 24, 24, 6, 6, 6)}"/><path class="top" d="${face(x, y, 24, 24, 6, 6)}"/>${SHAPE[is] ? `<path class="sign-on" transform="translate(${((x - y) * SLANT).toFixed(1)} ${((x + y) / 2 + 6).toFixed(1)}) scale(.95 .55) translate(-8 -8)" d="${SHAPE[is]}"/>` : ''}</${link ? 'a' : 'g'}>`).join('');
+  const lines = (list) => `<path class="thin" d="${list.map(([x1, y1, x2, y2]) => `M${at(x1, y1)}L${at(x2, y2)}`).join('')}"/>`, block = (...a) => `<path class="tint" d="${face(...a)}"/>`;
+  /** The product at the bottom of the pile: a page, a phone, or lines of code. */
+  const PRODUCT = {
+    web: () => plate(14, `${lines([[0, 22, 204, 22], [14, 122, 190, 122], [150, 11, 190, 11]])}${block(12, 98, 84, 0.1, 0)}${block(110, 34, 82, 78, 5)}`, ' base'),
+    app: () => plate(14, `<path class="thin" d="${face(10, 10, 184, 120, 9)}"/>${block(24, 106, 36, 14, 4)}${block(68, 106, 36, 14, 4)}${block(112, 106, 36, 14, 4)}${lines([[178, 58, 178, 82]])}`, ' base'),
+    code: () => plate(14, lines([[14, 126, 92, 126], [30, 112, 150, 112], [30, 98, 118, 98], [46, 84, 182, 84], [170, 126, 190, 126], [166, 112, 190, 112]]), ' base'),
+  };
+  const sheet = (list) => plate(6, keys(list));
+  /** rows: [{ list (its keys), label, open (what is under it) }], from the top to the bottom. Then the product. */
+  const pile = (rows, kind, label) => `<div class="pile" style="--n:${rows.length}">${rows.map((x, i) => (x.open ? `<details name="plan" style="z-index:${9 - i}"><summary class="line">${sheet(x.list)}<span class="label">${x.label}</span>${icon('down', 'turn')}</summary>${x.open}</details>` : `<section style="z-index:${9 - i}"><div class="line">${sheet(x.list)}<div class="label">${x.label}</div></div></section>`)).join('')}<div style="z-index:0"><div class="line">${PRODUCT[kind]()}<div class="label">${label}</div></div></div></div>`;
+
   /** The sign of the tool is made of the marks that its reports use. */
   const logo = () => `<svg class="sign" viewBox="0 0 38 38" aria-hidden="true">${[['critical', 0, 0], ['major', 22, 0], ['minor', 0, 22], ['ok', 22, 22]].map(([s, x, y]) => `<path class="${s === 'ok' ? 'yes' : ''}" transform="translate(${x} ${y})" d="${SHAPE[s]}"/>`).join('')}</svg>`;
 
@@ -93,11 +114,14 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
     const other = newLooks(r), since = c && `${added.length} new, ${fixed.length} fixed${other ? `, ${other} with a new look` : ''}`;
     const state = (m) => (!m.ran ? (m.blocked ? 'held' : 'off') : m.id === 'regression' ? (added.length ? 'major' : other ? 'minor' : 'ok') : worst(r, m.id));
     const groups = Object.entries(r.groups).map(([g, name]) => ({ g, name, list: r.methods.filter((m) => m.group === g) })).filter((x) => x.list.length);
-    const board = groups.map(({ g, name, list }) => {
+    const said = groups.map(({ g, name, list }) => {
       const run = list.filter((m) => m.ran), gone = list.filter((m) => state(m) === 'held').length, first = ['critical', 'major', 'minor'].map((s) => run.filter((m) => state(m) === s)).find((l) => l.length), word = first && first.slice(0, 3).map((m) => m.name).concat(first.length > 3 ? [`${first.length - 3} more`] : []);
       const changed = first?.every((m) => m.id === 'regression');
-      return `<section class="group"><h2>${first ? `<a href="${changed ? '#changes"' : `#fix" data-method="g:${g}"`}>${icon(g)}${esc(name)}</a>` : `${icon(g)}${esc(name)}`}</h2><ul class="marks">${list.map((m) => { const s = state(m), text = `${m.name}: ${!m.ran ? (m.blocked ? 'could not run' : 'not tested') : m.id === 'regression' ? since : `${m.score} of 100`}`, to = m.id === 'regression' ? '#changes' : s === 'held' ? '#gap' : s === 'ok' ? '#tests' : '#fix'; return `<li title="${esc(text)}">${s !== 'off' ? `<a href="${to}"${to === '#fix' ? ` data-method="${m.id}"` : ''} aria-label="${esc(text)}">${mark(s)}</a>` : `<span class="off"><span class="unseen">${esc(text)}</span></span>`}</li>`; }).join('')}</ul><p class="small soft">${first ? `Look at: ${esc(names(word))}` : gone ? `${gone} could not run${run.length ? `, ${run.length} fine` : ''}` : !run.length ? 'Not tested' : `${run.length === 1 ? 'The test is' : `All ${run.length} are`} fine`}</p></section>`;
-    }).join('');
+      const title = (sign) => (first ? `<a href="${changed ? '#changes"' : `#fix" data-method="g:${g}"`}>${sign}${esc(name)}</a>` : `${sign}${esc(name)}`);
+      const list1 = list.map((m) => { const s = state(m), text = `${m.name}: ${!m.ran ? (m.blocked ? 'could not run' : 'not tested') : m.id === 'regression' ? since : `${m.score} of 100`}`, to = m.id === 'regression' ? '#changes' : s === 'held' ? '#gap' : s === 'ok' ? '#tests' : '#fix'; return { is: s, text, link: s !== 'off' && `href="${to}"${to === '#fix' ? ` data-method="${m.id}"` : ''}` }; });
+      return { g, title, list: list1, idle: !run.length, say: first ? `Look at: ${esc(names(word))}` : gone ? `${gone} could not run${run.length ? `, ${run.length} fine` : ''}` : !run.length ? 'Not tested' : `${run.length === 1 ? 'The test is' : `All ${run.length} are`} fine` };
+    });
+    const board = () => `<div class="board">${said.map((x) => `<section class="group"><h2>${x.title(icon(x.g))}</h2><ul class="marks">${x.list.map((k) => `<li title="${esc(k.text)}">${k.link ? `<a ${k.link} aria-label="${esc(k.text)}">${mark(k.is)}</a>` : `<span class="off"><span class="unseen">${esc(k.text)}</span></span>`}</li>`).join('')}</ul><p class="small soft">${x.say}</p></section>`).join('')}</div>`;
 
     // ---- what is missing in this report ----
     const block = r.methods.filter((m) => m.blocked), none = !block.length && r.score === null && !ran.length, missing = none ? r.methods.filter((m) => m.note && !/^(Not (chosen|part of)|Nothing to compare)/.test(m.note)) : block, whys = new Map(), left = held(r).length, half = block.length - left;
@@ -128,13 +152,13 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
       const [first, ...others] = pictures(p), m = p.metrics || {}, list = own(p), name = p.title || title(p.url), n = Object.fromEntries(SEV.map((s) => [s, list.filter((i) => i.severity === s).length]));
       const facts = [p.status && web && `HTTP ${p.status}`, m.lcp && `main content after ${sec(m.lcp)}`, m.bytes && size(m.bytes), m.requests && many(m.requests, 'file')].filter(Boolean);
       return `<details class="page" id="page-${place.get(p.url)}"><summary>${first ? `<img src="${file(first[1])}" alt="" loading="lazy">` : `<span class="blank">${icon(web ? 'globe' : 'phone')}</span>`}<h3 class="wrap">${esc(name)}</h3>${p.title ? `<p class="soft small wrap">${esc(web ? title(p.url) : isApp(p) ? 'The whole app' : p.url)}</p>` : ''}<ul class="counts small">${counts({ ...n, info: 0 })}</ul></summary>
-<div class="inside">${first ? shot(first, name, 'large') : ''}<div><p class="soft small">${esc(facts.join(' · '))}</p>${list.length ? `<ul class="plain">${list.map((i) => `<li>${mark(i.severity)}<span>${esc(i.title)}</span></li>`).join('')}</ul>` : ''}${others.length ? `<div class="shots">${others.map((s) => `<figure>${shot(s, name)}<figcaption>${esc(s[0])}</figcaption></figure>`).join('')}</div>` : ''}${p.actions?.length ? `<details class="small"><summary>${many(p.actions.length, 'control')} on this ${unit}</summary><ul class="bits">${p.actions.map((a) => `<li>${esc(a.label)}: ${esc(a.result)}</li>`).join('')}</ul></details>` : ''}</div></div></details>`;
+<div class="inside">${first ? shot(first, name, 'large') : ''}<div>${facts.length ? `<p class="meta">${facts.map((f) => `<span>${esc(f)}</span>`).join('')}</p>` : ''}${list.length ? `<ul class="plain">${list.map((i) => `<li>${mark(i.severity)}<span>${esc(i.title)}</span></li>`).join('')}</ul>` : ''}${others.length ? `<div class="shots">${others.map((s) => `<figure>${shot(s, name)}<figcaption>${esc(s[0])}</figcaption></figure>`).join('')}</div>` : ''}${p.actions?.length ? `<details class="small"><summary>${many(p.actions.length, 'control')} on this ${unit}</summary><ul class="bits">${p.actions.map((a) => `<li>${esc(a.label)}: ${esc(a.result)}</li>`).join('')}</ul></details>` : ''}</div></div></details>`;
     };
     const gallery = (list) => `<div class="gallery${web ? '' : ' phones'}">${list.map(card).join('')}</div>`, few = web ? 12 : 15;
     const pages = looks.length && `${gallery(looks.slice(0, few))}${looks.length > few ? `<details class="fold"><summary>${icon('layers')}<span><b>${looks.length - few} more ${unit}s</b></span>${icon('down', 'turn')}</summary>${gallery(looks.slice(few))}</details>` : ''}`;
 
     // ---- journeys and personas ----
-    const film = (f, name) => (f.video ? `<video src="${file(f.video)}" controls preload="none"${f.screenshot ? ` poster="${file(f.screenshot)}"` : ''} aria-label="Video of ${esc(name)}"></video>` : f.screenshot ? shot(['last screen', f.screenshot], name) : '');
+    const film = (f, name) => (f.video ? `<div class="clip"><video src="${file(f.video)}" controls preload="none"${f.screenshot ? ` poster="${file(f.screenshot)}"` : ''} aria-label="Film of ${esc(name)}"></video></div>` : f.screenshot ? shot(['last screen', f.screenshot], name) : '');
     const flows = [r.login && { ...r.login, name: 'Login steps' }, ...(r.flows || [])].filter(Boolean).map((f) => {
       const view = film(f, f.name), late = f.again === 'passed';
       return `<article class="journey${view ? '' : ' bare'}">${view ? `<div class="film">${view}</div>` : ''}<div><h3>${mark(f.passed ? 'ok' : late ? 'minor' : 'critical')}${esc(f.name)}</h3><p class="soft">${f.passed ? (late ? 'Passed in the second try' : 'Passed') : late ? 'Failed at first, passed in the second try' : f.again ? 'Failed twice' : 'Failed'}, ${sec(f.steps.reduce((s, x) => s + (x.ms || 0), 0))}</p><ol class="steps">${f.steps.map((s) => `<li>${mark(s.ok ? 'ok' : 'critical')}<span class="wrap">${esc(s.step)}</span><time>${sec(s.ms)}</time></li>`).join('')}</ol>${f.passed || !f.error ? '' : `<p class="wrap why">${esc(f.error)}</p>`}</div></article>`;
@@ -177,9 +201,9 @@ ${c.visual.length ? `<div class="head sub"><h3>${web ? 'Pages' : 'Screens'} that
     ].filter(([, , html]) => html);
 
     const [front, large] = shown[0] || [], phone = web && front?.screenshots.mobile && large[0] === 'desktop' ? ['on a phone', front.screenshots.mobile] : null;
-    const scene = !front ? `<div class="show"><div class="board tall">${board}</div></div>` : web ? `<div class="show${phone ? ' pair' : ''}"><div class="window"><p class="wrap">${esc(short(front.url) === '/' ? r.target : front.url)}</p>${shot(large, front.title || r.target)}</div>${phone ? shot(phone, front.title || r.target, 'handset') : ''}</div>` : `<div class="show"><div class="handsets">${shown.slice(0, 2).map(([p, s]) => shot(s, title(p.url), 'handset')).join('')}</div></div>`;
-    return `<main><header class="stage"><div class="say"><p class="who">${icon(r.onlyApi ? 'api' : KIND[r.kind])}<span><b class="wrap">${esc(r.target)}</b><small>${[when(r.startedAt), ...facts, r.durationMs && time(r.durationMs), r.quick && 'quick test'].filter(Boolean).map((x, i, l) => `<span>${esc(x)}${i < l.length - 1 ? ' ·' : ''}</span>`).join(' ')}</small></span></p><h1>${esc(headline(r))}</h1>${r.score === null ? '' : `<div class="score"><p class="big"><b>${r.score}</b><span>of 100 points</span></p>${scale(r)}</div><ul class="counts pills">${counts(r.totals, missing.length ? 'No problems found' : 'Everything passed')}</ul>`}${actions}</div>${scene}</header>${gap}
-${shown.length ? `<div class="board">${board}</div>` : ''}<nav class="parts" aria-label="Parts of the report">${sections.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>
+    const scene = !front ? `<div class="show">${pile([...said].sort((a, b) => a.idle - b.idle).map((x) => ({ list: x.list, label: `<h2>${x.title('')}</h2><p>${x.say}</p>` })), web ? 'web' : r.kind === 'code' ? 'code' : 'app', `<b class="wrap">${esc(r.target)}</b><small>${r.onlyApi ? 'API' : web ? 'Website' : r.kind === 'code' ? 'Source code' : 'App file'}</small>`)}</div>` : web ? `<div class="show${phone ? ' pair' : ''}"><div class="window">${short(front.url) === '/' ? '' : `<p class="wrap">${esc(front.url)}</p>`}${shot(large, front.title || r.target)}</div>${phone ? shot(phone, front.title || r.target, 'handset') : ''}</div>` : `<div class="show"><div class="handsets">${shown.slice(0, 2).map(([p, s]) => shot(s, title(p.url), 'handset')).join('')}</div></div>`;
+    return `<main><header class="stage"><div class="say"><p class="who">${icon(r.onlyApi ? 'api' : KIND[r.kind])}<span><b class="wrap">${esc(r.target)}</b><small>${[when(r.startedAt), ...facts, r.durationMs && time(r.durationMs), r.quick && 'quick test'].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</small></span></p><h1>${esc(headline(r))}</h1>${r.score === null ? '' : `<div class="score"><p class="big"><b>${r.score}</b><span>of 100 points</span></p>${scale(r)}</div><ul class="counts pills">${counts(r.totals, missing.length ? 'No problems found' : 'Everything passed')}</ul>`}${actions}</div>${scene}</header>${gap}
+${shown.length ? board() : ''}<nav class="parts" aria-label="Parts of the report">${sections.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>
 ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</section>`).join('')}</main>
 <footer class="end">${logo()}<p>Made by QA Tester. Automatic tests find many problems, but not all.${r.seed ? ` Random tests used the number ${r.seed}. Use it again to repeat them exactly.` : ''}</p></footer>`;
   }
@@ -226,7 +250,13 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
     all('.todo input').forEach((i) => { i.checked = !!done[i.id]; i.addEventListener('change', () => { done[i.id] = i.checked; try { localStorage.setItem(key, JSON.stringify(done)); } catch { /* same */ } }); });
     // A link to a page opens its part of the gallery too.
     const reveal = (id) => { for (let d = document.getElementById(id); d && d !== el; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true; };
-    all('a[href^="#"]').forEach((a) => a.addEventListener('click', () => reveal(a.hash.slice(1))));
+    // A film shows its picture and one light button. The browser's own controls come when it plays
+    all('.clip').forEach((box) => {
+      const film = box.firstElementChild; film.controls = false;
+      box.insertAdjacentHTML('beforeend', `<button type="button" class="play" aria-label="Play the ${esc(film.getAttribute('aria-label').toLowerCase())}">${icon('play')}</button>`);
+      box.lastElementChild.addEventListener('click', (e) => { e.currentTarget.remove(); film.controls = true; film.focus(); film.play().catch(() => {}); });
+    });
+    all('a[href^="#"]').forEach((a) => a.addEventListener('click', () => reveal(a.getAttribute('href').slice(1))));
     // The part that is being read is marked in the menu.
     const links = new Map(all('.parts a').map((a) => [a.hash.slice(1), a]));
     if (links.size && root.IntersectionObserver) {
@@ -255,7 +285,7 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
       const show = (i) => {
         const dots = box.querySelectorAll('circle'), p = data.points[i];
         if (!p) { tip.hidden = true; at = -1; return; }
-        at = i; tip.hidden = false; tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: `${p.y.toLocaleString('en')} ${data.unit || ''}` }), `${p.x}${p.more ? ` · ${p.more}` : ''}`);
+        at = i; tip.hidden = false; tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: `${p.y.toLocaleString('en')} ${data.unit || ''}` }), `${p.x}${p.more ? `, ${p.more}` : ''}`);
         const a = dots[i].getBoundingClientRect(), b = box.getBoundingClientRect();
         tip.style.left = `${Math.max(0, Math.min(b.width - tip.offsetWidth, a.left - b.left + 14))}px`; tip.style.top = `${Math.max(0, a.top - b.top - tip.offsetHeight - 6)}px`;
       };
@@ -284,6 +314,6 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
     all('[data-look]').forEach((b) => b.addEventListener('click', () => { const v = r.comparison.visual[b.dataset.look]; busy(b, () => act.look({ ...(v && { url: v.url, screen: v.screen }), undo: 'undo' in b.dataset })); }));
   }
 
-  root.QAView = { render, wire, headline, chart, cover, counts, esc, icon, logo, mark, when, day, time, many, names, table, KIND, PEOPLE };
+  root.QAView = { render, wire, headline, chart, cover, counts, esc, icon, logo, mark, pile, when, day, time, many, names, table, KIND, PEOPLE };
   if (typeof module === 'object' && module.exports) module.exports = root.QAView;
 }(typeof window === 'object' ? window : globalThis));

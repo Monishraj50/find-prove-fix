@@ -18,7 +18,8 @@ test('problems are filtered and marked as fine, new looks are approved, and repo
       const again = async () => { await p.click('#test-again'); await p.waitForSelector('#address:visible'); await p.waitForFunction(() => /filled in as before/.test(document.getElementById('news').textContent)); await run(); };
       const fits = async (where) => { for (const width of [1280, 390]) { await p.setViewportSize({ width, height: 800 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where} scrolls sideways at ${width}`); } await p.setViewportSize({ width: 1280, height: 800 }); };
 
-      await p.goto(base); await fits('the start page');
+      await p.emulateMedia({ colorScheme: 'dark' }); await p.goto(base); await fits('the start page');
+      assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)', 'the page stays light on a computer that is set to dark');
       await p.fill('#address', site.url); await p.check('[name=depth][value=own]', { force: true }); await p.click('#nothing');
       for (const t of ['functional', 'links', 'content', 'seo', 'regression']) await p.check(`[data-test=${t}]`);
       assert.match(await p.textContent('#plan .total'), /^5of 29 tests will run/);

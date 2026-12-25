@@ -1,7 +1,7 @@
 // The dashboard. All data comes from `api`, so the prototype can use the same page with recorded results.
 (function () {
   'use strict';
-  const { render, wire, headline, esc, icon, logo, mark, when, many, names, counts, KIND, PEOPLE } = window.QAView;
+  const { render, wire, headline, esc, icon, logo, mark, pile, when, many, names, counts, KIND, PEOPLE } = window.QAView;
   const $ = (id) => document.getElementById(id), all = (q, el = document) => [...el.querySelectorAll(q)], html = (el, text) => { el.innerHTML = text; };
   all('[data-icon]').forEach((e) => { e.outerHTML = icon(e.dataset.icon, e.dataset.class); });
   all('[data-logo]').forEach((e) => { e.outerHTML = logo(); });
@@ -84,18 +84,24 @@
       if (focus) document.querySelector(`[data-test="${focus}"]`)?.focus();
     }
   }
-  /** What will be tested: one dot for each test. The dots stay the same elements, so that they can change softly. */
+  /** The groups that have tests for this kind of product: [group, name, tests]. */
+  const grouped = (l) => Object.entries(known.groups).map(([g, name]) => [g, name, known.methods[l].filter((m) => m.group === g)]).filter(([, , some]) => some.length);
+  /** What lies at the bottom of the pile: the product, by its name as soon as there is one. */
+  const thing = (name) => `<b class="wrap" data-thing>${esc(name)}</b><small>${{ web: 'Your website', app: 'Your app', code: 'Your project' }[kind]}</small>`;
+  const nameIt = () => { const box = document.querySelector('#plan [data-thing]'), value = kind === 'app' ? $('sample')?.value || $('file')?.files[0]?.name : $(kind === 'web' ? 'address' : 'folder').value; if (box) box.textContent = (value || '').trim().replace(/^https?:\/\//, '').slice(0, 60) || { web: 'www.my-website.com', app: 'my-app.apk', code: 'my-shop' }[kind]; };
+  /** What will be tested: one key for each test. The keys stay the same elements, so that they can change softly. */
   function drawPlan(l, every, run, time) {
     const box = $('plan');
     if (box.dataset.list !== l) {
       box.dataset.list = l;
-      html(box, `<p class="total"><b></b><span></span></p>${Object.entries(known.groups).map(([g, title]) => { const some = every.filter((m) => m.group === g); return some.length ? `<details name="plan"><summary>${icon(g)}<span>${esc(title)} <span class="unseen" data-count="${g}"></span></span><span class="dots" aria-hidden="true">${some.map((m) => `<i data-dot="${m.id}"></i>`).join('')}</span>${icon('down', 'turn')}</summary><ul>${some.map((m) => `<li data-line="${m.id}"><b>${esc(m.name)}</b><small></small></li>`).join('')}</ul></details>` : ''; }).join('')}`);
+      html(box, `<p class="total"><b></b><span></span></p>${pile(grouped(l).map(([g, name, some]) => ({ list: some.map((m) => ({ id: m.id })), label: `<b>${esc(name)}</b><small data-count="${g}"></small>`, open: `<ul>${some.map((m) => `<li data-line="${m.id}"><b>${esc(m.name)}</b><small></small></li>`).join('')}</ul>` })), kind, thing(''))}`);
     }
+    nameIt();
     box.querySelector('.total b').textContent = run.length;
     html(box.querySelector('.total span'), `${run.length === every.length ? `${run.length === 1 ? 'test' : 'tests'} will run` : `of ${every.length} tests will run`}<small>${esc(time)}</small>`);
     for (const m of every) {
       const yes = run.includes(m), line = box.querySelector(`[data-line="${m.id}"]`);
-      box.querySelector(`[data-dot="${m.id}"]`).className = yes ? 'on' : '';
+      box.querySelector(`[data-dot="${m.id}"]`).setAttribute('class', yes ? 'key on' : 'key');
       line.className = yes ? '' : 'out';
       line.querySelector('small').textContent = yes ? m.about : blocked(m) || (depth() === 'own' ? 'Not selected' : 'Only in the full test');
     }
@@ -128,6 +134,7 @@
   for (const id of ['depth', 'allowed', 'trusted', 'file']) $(id).addEventListener('change', () => { complain(''); refresh(); });
   $('file').addEventListener('change', (e) => { const [f] = e.target.files; html($('file-name'), f ? `${esc(f.name)}<small>${f.size < 1e5 ? `${Math.ceil(f.size / 1000)} KB` : `${(f.size / 1e6).toFixed(1)} MB`}</small>` : 'Choose the app file, or drop it here<small>APK, AAB, APKS, XAPK or IPA</small>'); });
   for (const [event, on] of [['dragenter', true], ['dragleave', false], ['drop', false]]) $('file').addEventListener(event, (e) => e.target.parentElement.classList.toggle('over', on));
+  for (const id of ['address', 'folder']) $(id).addEventListener('input', nameIt);
   $('crowd').addEventListener('change', (e) => without[e.target.checked ? 'delete' : 'add'](e.target.value));
   $('choose').addEventListener('change', (e) => { picked[list()][e.target.checked ? 'add' : 'delete'](e.target.dataset.test); refresh(); });
   $('all').addEventListener('click', () => { picked[list()] = new Set(known.methods[list()].map((m) => m.id)); refresh(); });
@@ -256,14 +263,18 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
 
   // ---- a running test ----
   function follow(id) {
+    const softly = (change) => (document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches ? document.startViewTransition(change) : change());
     const state = new Map(), busy = new Map(), live = $('live'), base = api.folder(id); // state: what became of each planned test. busy: the tests of each part that runs now
     let l = 'web', shown = 0, waiting;
     const board = (first) => {
       if (!first && !state.size) return;
-      const doing = new Set([...busy.values()].flat()), all1 = known.methods[l], groups = Object.entries(known.groups).map(([g, name]) => [g, name, all1.filter((m) => m.group === g)]).filter(([, , some]) => some.length);
-      if (first) html($('run-board'), groups.map(([g, name, some]) => `<section class="group"><h2>${icon(g)}${esc(name)}</h2><ul class="marks">${some.map((m) => `<li title="${esc(m.name)}"><span class="dot" data-now="${m.id}"><span class="unseen">${esc(m.name)}</span></span></li>`).join('')}</ul><p class="small soft" data-say="${g}"></p></section>`).join(''));
-      for (const m of all1) $('run-board').querySelector(`[data-now="${m.id}"]`).className = `dot ${!state.has(m.id) ? 'out' : doing.has(m.id) ? 'busy' : state.get(m.id) ? 'ready' : ''}`;
-      for (const [g, , some] of groups) { const run = some.filter((m) => state.has(m.id)), now = run.filter((m) => doing.has(m.id)), ready = run.filter((m) => state.get(m.id) && !doing.has(m.id)).length; $('run-board').querySelector(`[data-say="${g}"]`).textContent = now.length ? `Now: ${names(now.slice(0, 3).map((m) => m.name).concat(now.length > 3 ? [`${now.length - 3} more`] : []))}` : !run.length ? 'Not in this test' : ready === run.length ? 'Ready' : ready ? `${ready} of ${run.length} ready` : 'Still to come'; }
+      const doing = new Set([...busy.values()].flat()), groups = grouped(l);
+      if (first) { // the pile is shown until there is a picture of the product. Then the marks move under it
+        html($('run-board'), groups.map(([g, name, some]) => `<section class="group"><h2>${icon(g)}${esc(name)}</h2><ul class="marks">${some.map((m) => `<li title="${esc(m.name)}"><span class="dot" data-now="${m.id}"><span class="unseen">${esc(m.name)}</span></span></li>`).join('')}</ul><p class="small soft" data-say="${g}"></p></section>`).join(''));
+        html($('run-pile'), pile(groups.map(([g, name, some]) => ({ list: some.map((m) => ({ id: m.id })), label: `<b>${esc(name)}</b><small data-say="${g}"></small>` })), l === 'web' || l === 'code' ? l : 'app', `<b class="wrap">${esc($('run-target').textContent)}</b>`));
+      }
+      for (const m of known.methods[l]) { const is = !state.has(m.id) ? 'out' : doing.has(m.id) ? 'busy' : state.get(m.id) ? 'ready' : ''; $('run-board').querySelector(`[data-now="${m.id}"]`).className = `dot ${is}`; $('run-pile').querySelector(`[data-dot="${m.id}"]`).setAttribute('class', `key ${is}`); }
+      for (const [g, , some] of groups) { const run = some.filter((m) => state.has(m.id)), now = run.filter((m) => doing.has(m.id)), ready = run.filter((m) => state.get(m.id) && !doing.has(m.id)).length, say1 = now.length ? `Now: ${names(now.slice(0, 3).map((m) => m.name).concat(now.length > 3 ? [`${now.length - 3} more`] : []))}` : !run.length ? 'Not in this test' : ready === run.length ? 'Ready' : ready ? `${ready} of ${run.length} ready` : 'Still to come'; all(`#run [data-say="${g}"]`).forEach((e) => { e.textContent = say1; }); }
     };
     /** The latest picture of what is tested, at most two a second. */
     const show = (e) => {
@@ -273,7 +284,8 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
         const img = new Image();
         img.onload = () => {
           const { naturalWidth: w, naturalHeight: h } = img;
-          live.hidden = false; $('live-picture').src = img.src; $('live-page').textContent = e.page || '';
+          if (live.hidden) softly(() => { live.hidden = false; });
+          $('live-picture').src = img.src; $('live-page').textContent = e.page || '';
           $('live-picture').className = h > w ? 'tall' : w > 1.7 * h ? 'flat' : ''; // a phone, upright or sideways, gets a frame
         };
         img.src = /^data:/.test(e.picture) ? e.picture : base + e.picture;
@@ -290,14 +302,14 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
       }
       if (e.picture) show(e);
       const p = Math.max(Number($('track').getAttribute('aria-valuenow')) || 0, e.percent || 0), text = `${p}%`;
-      if ($('percent').textContent !== text) { $('percent').textContent = text; $('track').setAttribute('aria-valuenow', p); $('track').firstElementChild.style.width = text; document.title = `${text} ${$('run-target').textContent}`; }
+      if ($('percent').textContent !== text) { $('percent').textContent = text; $('track').setAttribute('aria-valuenow', p); $('track').querySelector('i').style.translate = `${p - 100}% 0`; document.title = `${text} ${$('run-target').textContent}`; }
       const before = $('now-doing').textContent;
       if (!e.message || e.message === 'Done' || e.message === before) return;
       $('now-doing').textContent = e.message;
       if (before) { const li = document.createElement('li'); li.textContent = before; $('log').prepend(li); if ($('log').children.length > 40) $('log').lastElementChild.remove(); }
     };
     $('run-name').textContent = 'The test is running'; $('now-doing').textContent = ''; $('track').setAttribute('aria-valuenow', 0); $('stop').hidden = false; $('stop').disabled = false;
-    $('log').replaceChildren(); live.hidden = true; $('live-picture').removeAttribute('src'); $('run-target').textContent = ''; html($('run-kind'), ''); html($('run-board'), '');
+    $('log').replaceChildren(); live.hidden = true; $('live-picture').removeAttribute('src'); $('run-target').textContent = ''; html($('run-kind'), ''); html($('run-board'), ''); html($('run-pile'), ''); $('track').querySelector('i').style.translate = '-100% 0';
     say({ message: 'Starting', percent: 0 });
     const leave = api.watch(id, (e) => {
       say(e);
@@ -369,7 +381,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
   }
   // Links inside a report scroll to their part and leave the address as it is.
   $('report').addEventListener('click', (e) => {
-    const link = e.target.closest('a[href^="#"]'), goal = link && $(link.hash.slice(1));
+    const link = e.target.closest('a[href^="#"]'), goal = link && $(link.getAttribute('href').slice(1));
     if (!goal) return;
     e.preventDefault();
     goal.scrollIntoView();

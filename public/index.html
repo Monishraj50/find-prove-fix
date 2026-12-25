@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QA Tester</title>
 <meta name="description" content="Tests websites, apps and source code, and gives a report about it">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Crect width='56' height='56' rx='12' fill='%231b2bd0'/%3E%3Cpath fill='%23fff' d='M14 9h6l5 5v6l-5 5h-6l-5-5v-6zM39 10l8 14H31zM17 31l8 8-8 8-8-8z'/%3E%3Cpath fill='%23ffb3d0' d='M37.2 45.2l-5.6-5.6 2.2-2.2 3.4 3.4 7-7 2.2 2.2z'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Crect width='56' height='56' rx='12' fill='%23dce5ff'/%3E%3Cpath fill='%232a3df0' d='M14 9h6l5 5v6l-5 5h-6l-5-5v-6zM39 10l8 14H31zM17 31l8 8-8 8-8-8z'/%3E%3Cpath fill='%23ee1f74' d='M37.2 45.2l-5.6-5.6 2.2-2.2 3.4 3.4 7-7 2.2 2.2z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -40,7 +40,7 @@
         <label><input type="radio" name="depth" value="own"><b>My choice</b><small id="own-info"></small></label>
       </fieldset>
     </div>
-    <section class="show plan" id="plan" aria-label="What will be tested"></section>
+    <section class="show" id="plan" aria-label="What will be tested"></section>
   </div>
 
   <section class="band" id="own" hidden><div class="head"><h2>Choose the tests</h2><div class="row"><button type="button" id="all">Select all</button><button type="button" id="nothing">Select none</button></div></div><div id="choose"></div></section>
@@ -92,11 +92,11 @@
       <p class="who"><span id="run-kind"></span><span><b class="wrap" id="run-target"></b></span></p>
       <h1 tabindex="-1" id="run-name"></h1>
       <p class="now" id="percent" aria-hidden="true">0%</p>
-      <div class="track" id="track" role="progressbar" aria-label="Progress of the test" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <div class="track" id="track" role="progressbar" aria-label="Progress of the test" aria-valuemin="0" aria-valuemax="100"><span><i></i></span></div>
       <p id="now-doing" class="wrap"></p>
       <p><button type="button" id="stop"><span data-icon="stop"></span>Stop the test</button></p>
     </div>
-    <div class="show"><div id="live" hidden><p class="wrap" id="live-page"></p><div class="screen"><img id="live-picture" alt=""></div></div><ol class="log wrap" id="log" aria-label="Finished steps"></ol></div>
+    <div class="show"><div id="live" hidden><p class="wrap" id="live-page"></p><div class="screen"><img id="live-picture" alt=""></div></div><div id="run-pile"></div><ol class="log wrap" id="log" aria-label="Finished steps"></ol></div>
   </div>
   <div class="board" id="run-board"></div>
 </main>

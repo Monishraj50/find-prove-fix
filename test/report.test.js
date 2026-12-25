@@ -127,10 +127,12 @@ test('what concerns the whole app stands at the app itself, and only its screens
   assert.match(alone, /<h2>Pictures of the app<\/h2>/);
 });
 
+/** Every area of the page with a dark background, larger than a button. The page is light, whatever the computer is set to. */
+const darkest = (p) => p.evaluate(() => [...document.querySelectorAll('body, body *')].filter((e) => { const b = e.getBoundingClientRect(), c = getComputedStyle(e).backgroundColor.match(/[\d.]+/g)?.map(Number) || []; return b.width * b.height > 20000 && c[3] !== 0 && c.length > 2 && !/^color/.test(getComputedStyle(e).backgroundColor) && (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 < 170; }).map((e) => e.className || e.tagName));
 const picture = (width, height, draw) => { const p = new PNG({ width, height }); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) p.data.set([...draw(x, y), 255], (y * width + x) * 4); return PNG.sync.write(p); };
 const stripes = (x, y) => (x < 20 && y < 30 ? [200, 0, 0] : y % 9 ? [255, 255, 255] : [0, 90, 200]);
 
-test('a full report fits every width, in light and dark, and passes the accessibility check that it reports on', { timeout: 120000 }, async () => {
+test('a full report fits every width, stays light when the computer is set to dark, and passes the accessibility check that it reports on', { timeout: 120000 }, async () => {
   const dir = tmp(), axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), r = full(), goals = Array.from({ length: 8 }, (_, i) => `Goal ${i + 1}`), browser = await launch();
   fs.mkdirSync(path.join(dir, 'screenshots')); for (const [n, w, h] of [['a', 640, 400], ['b', 195, 422], ['c', 640, 400], ['d', 640, 400], ['e', 195, 422]]) fs.writeFileSync(path.join(dir, 'screenshots', `${n}.png`), picture(w, h, stripes));
   r.personas.goals = goals; r.personas.people.forEach((x) => { x.results = goals.map(() => x.results[0]); }); fs.writeFileSync(path.join(dir, 'index.html'), renderHtml(r));
@@ -140,6 +142,7 @@ test('a full report fits every width, in light and dark, and passes the accessib
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `scrolls sideways at ${width}`);
       const found = await p.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.html.slice(0, 160)).join(' | ')}`));
       assert.deepEqual(found, [], `at ${width}, ${colorScheme}`);
+      assert.deepEqual(await darkest(p), [], `dark areas at ${width}, ${colorScheme}`);
       const wide = await p.evaluate(() => [...document.querySelectorAll('.scroll')].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.tabIndex)); assert.deepEqual(wide, width === 1360 ? [0] : [], `a table that is too wide at ${width}`);
       await p.close();
     }
