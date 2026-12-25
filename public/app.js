@@ -24,7 +24,7 @@
       x.setRequestHeader('Content-Type', 'application/octet-stream');
       x.upload.onprogress = (e) => onPart(Math.round((100 * e.loaded) / (e.total || 1)));
       x.onload = () => { let r = {}; try { r = JSON.parse(x.response); } catch { /* reported below */ } if (x.status === 200) resolve(r.id); else reject(new Error(r.error || 'The file could not be sent')); };
-      x.onerror = () => reject(new Error('The file could not be sent. Is the dashboard still running?'));
+      x.onerror = () => reject(new Error('The file could not be sent. If it has changed, choose it again'));
       x.send(file);
     }),
     watch(id, onEvent) {
@@ -50,7 +50,8 @@
   }
 
   // ---- the form ----
-  let known, kind = 'web', phones = null, unwatch = null;
+  let known, kind = 'web', phones = null, unwatch = null, usual = '', shop = ''; // usual: the phone of the test that is repeated. shop: the address of the sample shop
+  const typed = new Map(); // what was written for each test that was started here, with its passwords. This is not saved anywhere
   const without = new Set(); // personas that are switched off
   const picked = {}; // for each kind of target the tests that are switched on
   const depth = () => document.querySelector('[name=depth]:checked').value;
@@ -114,6 +115,8 @@
     const ready = found.filter((p) => p.state === 'device'), virtual = (p) => /^emulator-/.test(p.serial), called = (p) => p.name || (virtual(p) ? 'this virtual phone' : `this phone: ${p.model}`);
     html($('phone-box'), ready.length ? `<label class="field"><span>Where to test</span><select id="phone" class="sheet"><option value="">Only the app file</option>${ready.map((p) => `<option value="${esc(p.serial)}">The app file and ${esc(called(p))}${ready.some((x) => x !== p && called(x) === called(p)) ? ` (${esc(p.serial)})` : ''}</option>`).join('')}</select></label>`
       : `<details class="phone-help"><summary>${icon('phone')}<span><b>${found.length ? `${virtual(found[0]) ? 'A virtual phone' : esc(found[0].model)} is connected but not ready (${esc(found[0].state)})` : 'Also use the app on an Android phone'}</b><small>${found.length ? 'Open this to see what to do' : 'None is connected. Open this to see how'}</small></span>${icon('down', 'turn')}</summary><p>${why ? esc(why) : 'On the phone, switch on "USB debugging" in the developer options. Connect it with a cable, unlock it and tap "Allow". Best use a phone without private data: the app is installed, used at random and removed again. No phone? A virtual phone from Google\'s free Android Studio works too.'}</p><p><button type="button" id="look">${icon('again')}Look again</button></p></details>`);
+    if (usual && ready.length) $('phone').value = (ready.find((p) => p.model && usual.startsWith(p.model)) || ready[0]).serial;
+    usual = '';
     $('phone')?.addEventListener('change', refresh);
     $('look')?.addEventListener('click', lookForPhones);
     refresh();
@@ -123,18 +126,55 @@
 
   all('[data-kind]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.kind)));
   for (const id of ['depth', 'allowed', 'trusted', 'file']) $(id).addEventListener('change', () => { complain(''); refresh(); });
-  $('file').addEventListener('change', (e) => { const [f] = e.target.files; html($('file-name'), f ? `${esc(f.name)}<small>${(f.size / 1e6).toFixed(1)} MB</small>` : 'Choose the app file, or drop it here<small>APK, AAB, APKS, XAPK or IPA</small>'); });
+  $('file').addEventListener('change', (e) => { const [f] = e.target.files; html($('file-name'), f ? `${esc(f.name)}<small>${f.size < 1e5 ? `${Math.ceil(f.size / 1000)} KB` : `${(f.size / 1e6).toFixed(1)} MB`}</small>` : 'Choose the app file, or drop it here<small>APK, AAB, APKS, XAPK or IPA</small>'); });
   for (const [event, on] of [['dragenter', true], ['dragleave', false], ['drop', false]]) $('file').addEventListener(event, (e) => e.target.parentElement.classList.toggle('over', on));
   $('crowd').addEventListener('change', (e) => without[e.target.checked ? 'delete' : 'add'](e.target.value));
   $('choose').addEventListener('change', (e) => { picked[list()][e.target.checked ? 'add' : 'delete'](e.target.dataset.test); refresh(); });
   $('all').addEventListener('click', () => { picked[list()] = new Set(known.methods[list()].map((m) => m.id)); refresh(); });
   $('nothing').addEventListener('click', () => { picked[list()] = new Set(); refresh(); });
 
+  // Passwords are not kept with a report. Where one is missing, the text has "???" (src/settings.js).
+  const shown = (id) => kind !== 'code' && !$(id).closest('[hidden]'), missing = () => ['login', 'flows', 'api'].find((id) => shown(id) && $(id).value.includes('???'));
+  function askFor(id) {
+    const box = $(id), at = box.value.indexOf('???');
+    $('more').open = true;
+    box.focus(); box.setSelectionRange(at, at + 3); box.scrollIntoView({ block: 'center' });
+    toast('Write the password again. It is not kept with the report');
+  }
+  /** Fills in everything as it was in this report. */
+  async function repeat(r, id) {
+    const to = { web: 'web', code: 'code' }[r.kind] || 'app', l = r.kind, every = known.methods[l].map((m) => m.id);
+    let s = { ...r.settings, ...api.samples?.texts[to], ...typed.get(id) }, target = r.kind === 'code' ? r.folder : r.target;
+    if (s.sample) { const x = await api.sample(); shop = target = x.target; s = { ...s, ...x }; } // the shop may have to be started first
+    usual = r.devices?.length && l === 'android' ? r.devices[0] : ''; phones = null;
+    const set = (values) => { for (const [k, v] of Object.entries(values)) $(k).value = v ?? $(k).defaultValue; }, tick = (box, ids) => all('input', $(box)).forEach((i) => { i.checked = !ids || ids.includes(i.value); });
+    if (to !== 'code') set({ login: s.login, flows: s.flows, api: s.api });
+    if (r.settings) {
+      const some = s.only || (s.skip && every.filter((m) => !s.skip.includes(m) && (!s.quick || known.methods[l].find((x) => x.id === m).quick)));
+      document.querySelector(`[name=depth][value=${some ? 'own' : s.quick ? 'quick' : 'full'}]`).checked = true;
+      if (some) picked[l] = new Set(some);
+      set({ openapi: s.openapi, 'own-personas': s.ownPersonas, 'most-pages': s.maxPages, minutes: s.minutes, users: s.load?.users, seconds: s.load?.seconds, 'max-users': s.stress?.maxUsers });
+      $(to === 'code' ? 'trusted' : 'allowed').checked = !!s.authorized; $('again').checked = s.again !== false;
+      tick('screens', s.devices); tick('browsers', s.browsers);
+      for (const p of known.personas[to === 'app' ? 'android' : 'web']) without[!s.personas || s.personas.includes(p.id) ? 'delete' : 'add'](p.id);
+      delete $('crowd').dataset.people;
+    }
+    choose(to);
+    if (to !== 'app') $(to === 'web' ? 'address' : 'folder').value = target;
+    else if ($('sample')) { $('sample').value = target; refresh(); } else if ($('file').files[0]?.name !== target) { $('file').value = ''; html($('file-name'), `Choose ${esc(target)} again<small>The same file, or its new version</small>`); }
+    location.hash = 'start';
+    await new Promise((done) => addEventListener('hashchange', done, { once: true })); // the new page takes away older messages
+    if (r.settings || api.samples) toast(missing() ? 'Everything is filled in as before, except the password' : 'Everything is filled in as before', missing() && ['Write it', () => askFor(missing())]);
+  }
+
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     complain('');
-    const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), l = list();
-    const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', again: $('again').checked, authorized: allowed(), seed: number('seed'), login: $('login').value, flows: $('flows').value };
+    const gap = missing();
+    if (gap) { askFor(gap); return undefined; }
+    const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), text = (id) => (shown(id) ? $(id).value : ''), l = list();
+    const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', again: $('again').checked, authorized: allowed(), seed: number('seed'), login: text('login'), flows: text('flows') };
+    if (kind === 'web' && shop && s.target === shop) s.sample = true;
     if (kind !== 'code') Object.assign(s, { personas: ticks('crowd'), ownPersonas: $('own-personas').value });
     if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
     if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), minutes: number('minutes'), replace: $('replace').checked });
@@ -147,6 +187,7 @@
         s.target = await api.upload(file, (part) => { $('go').textContent = `Sending ${part}%`; });
       }
       const { id, note } = await api.start(s);
+      typed.set(id, { login: s.login, flows: s.flows, api: s.api });
       location.hash = `run-${id}`;
       if (note) toast(note);
     } catch (e) { complain(e.message); } finally { $('go').disabled = false; $('go').textContent = 'Start test'; }
@@ -206,7 +247,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     try {
       const s = await api.sample();
       choose('web');
-      $('address').value = s.target; $('login').value = s.login; $('flows').value = s.flows; $('api').value = s.api; $('allowed').checked = true;
+      shop = $('address').value = s.target; $('login').value = s.login; $('flows').value = s.flows; $('api').value = s.api; $('allowed').checked = true;
       refresh();
       $('form').requestSubmit();
     } catch (x) { toast(x.message); $('try').disabled = false; }
@@ -301,7 +342,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
         toast(what.undo ? 'The next test compares with the old picture again' : 'The next test compares with the new look', what.undo ? null : ['Undo', () => act.look({ ...what, undo: true }).catch((e) => toast(e.message))]);
       },
     };
-    const testAgain = () => { choose({ web: 'web', code: 'code' }[r.kind] || 'app'); if (r.kind === 'web') $('address').value = r.target; if ($('sample') && kind === 'app') $('sample').value = r.target; if (r.kind === 'code') $('folder').value = r.folder; refresh(); location.hash = 'start'; };
+    const testAgain = () => repeat(r, id).catch((e) => toast(e.message));
     try { draw(await api.report(id)); } catch (e) { html(box, `<div class="stage"><div class="say"><h1 tabindex="-1">This report cannot be shown</h1><p>${esc(e.message)}</p></div></div>`); }
   }
   /** The PDF is made when somebody asks for it. That takes a few seconds, so the button says so. */

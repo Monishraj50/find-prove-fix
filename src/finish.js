@@ -7,6 +7,7 @@ const { summarize } = require('./scoring');
 const { compareWithPrevious } = require('./compare');
 const { applyFine, fineEntry, targetOf } = require('./fine');
 const { save } = require('./save');
+const { keep } = require('./settings');
 
 const reportsFolder = () => path.resolve(process.env.QA_REPORTS || path.join(__dirname, '..', 'reports'));
 
@@ -36,7 +37,7 @@ const grade = (r) => Object.assign(r, summarize(r.pages, r.methods), r.opened ==
 /** chosen: the Map from choose(). report needs kind, target and pages. settings: fine (another list), newLook (the pictures of this run are the new standard). */
 function finish(report, chosen, outDir, { opened = true, settings = {} } = {}) {
   const list = METHODS[report.kind];
-  Object.assign(report, { groups: GROUPS, opened });
+  Object.assign(report, { groups: GROUPS, opened, settings: keep(settings) });
   report.methods = list.map((m) => ({ id: m.id, name: m.name, group: m.group, about: m.about, ran: chosen.get(m.id).on, note: chosen.get(m.id).note, ...(chosen.get(m.id).blocked && { blocked: true }) })); // blocked: something was in the way, so it did not run or is not complete
   let fine = [];
   try { fine = fineFor(report, settings.fine); } catch (e) { if (settings.fine) throw e; report.pages[0]?.issues.push({ method: 'regression', severity: 'info', title: 'What was marked as fine is shown again', detail: e.message, fix: '', site: true }); }

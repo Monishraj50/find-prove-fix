@@ -5,9 +5,10 @@ const fs = require('fs');
 const DEVICES = require('../devices');
 const { guardedContext, clearOverlays } = require('./browser');
 const { onlyReads } = require('./safety');
+const { HIDE } = require('../settings');
 const { firstLine } = require('../util');
 
-const HIDE = '••••', MINUTES = 5;
+const MINUTES = 5;
 class Stuck extends Error {}
 
 // ---- how the person sees the page ----
@@ -489,4 +490,4 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   return r;
 }
 
-module.exports = { walk, HIDE, ERROR_WORDS, TECHNICAL };
+module.exports = { walk, ERROR_WORDS, TECHNICAL };

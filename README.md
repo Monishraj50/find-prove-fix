@@ -59,7 +59,8 @@ What you marked as fine is kept in `reports/fine.json`. Copy this file into your
 automatic build: `--fine fine.json`. `--new-look` approves all new pictures of a run.
 
 **What is new, what is fixed.** A run is compared with the newest earlier one that had the same tests. So a quick test in
-between does not hide what changed since the last full test.
+between does not hide what changed since the last full test. "Test again" on a report fills in everything as it was. Only
+passwords and keys must be written again after the page was closed, because they are never saved.
 
 ## Without the dashboard
 
@@ -146,6 +147,7 @@ the security holes. The project's code, the app and the reports stay with you. T
 | `src/methods.js` | The list of all tests. The dashboard, command line and report follow it |
 | `src/web`, `src/apps`, `src/code` | The tests themselves |
 | `src/again.js`, `src/fine.js` | The second look, and what somebody marked as fine |
+| `src/settings.js` | What a report keeps of the settings, for "Test again". Passwords are left out |
 | `src/scoring.js`, `src/finish.js` | Grade, comparison with the last run, saving |
 | `public/view.js`, `public/style.css` | The report. The same files draw it in the dashboard, in the saved file and in the prototype |
 | `public/icons.js`, `public/fonts` | Icons from [Lucide](https://lucide.dev) (ISC licence) and a shortened copy of the font [Mona Sans](https://github.com/github/mona-sans) (SIL Open Font License). They are included, so nothing is loaded from the internet |

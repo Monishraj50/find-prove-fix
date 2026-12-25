@@ -1,6 +1,6 @@
 // User journeys: steps in plain English, one per line. Unlike the other tests, these really submit data.
-const { walk, HIDE } = require('./walk');
-const PRIVATE = /pass|secret|token|\bpin\b|cvv|card/i;
+const { walk } = require('./walk');
+const { PRIVATE, HIDE, refuseGap } = require('../settings');
 
 const STEPS = [
   [/^open\s+(\S+)$/i, 'open'], [/^fill\s+(.+?)\s+with\s+(.*)$/i, 'fill'], [/^choose\s+(.+?)\s+in\s+(.+)$/i, 'choose'],
@@ -25,6 +25,7 @@ function parseFlows(text, env = {}) {
     if (variable && env[variable[1]] === undefined) throw new Error(`Journey line ${i + 1} uses ${value}, but this environment variable is not set`);
     if (variable) value = env[variable[1]];
     const secret = action === 'fill' && (variable || PRIVATE.test(target));
+    if (secret && !variable) refuseGap(value, `Journey line ${i + 1}`);
     flows[flows.length - 1].steps.push({ action, target, value, secret, line: secret ? `fill ${target} with ${HIDE}` : line });
   });
   return flows;

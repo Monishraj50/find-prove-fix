@@ -3,6 +3,7 @@ const fs = require('fs');
 const Ajv = require('ajv');
 const YAML = require('yaml');
 const { issue, pool, firstLine } = require('../util');
+const { refuseGap } = require('../settings');
 
 const TELL = 'Check the server log for this address.';
 
@@ -29,9 +30,10 @@ function parseApiList(text, env = {}) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) return;
     let m = line.match(/^header\s+([\w-]+):\s*(.+)$/i);
-    if (m) { headers[m[1]] = fill(m[2], i + 1); return; }
+    if (m) { refuseGap(m[2], `API line ${i + 1}`); headers[m[1]] = fill(m[2], i + 1); return; }
     m = line.match(/^(GET|HEAD|POST|PUT|PATCH|DELETE)\s+(\S+)(?:\s+([{[].*[}\]]))?\s*(?:->|=>|→)\s*(\d{3})(?:\s+has\s+(.+))?$/i);
     if (!m) throw new Error(`API line ${i + 1} is not understood: "${line}". Example: GET /api/products -> 200 has price`);
+    if (m[3]) refuseGap(m[3], `API line ${i + 1}`);
     if (m[3]) try { JSON.parse(m[3]); } catch { throw new Error(`API line ${i + 1}: the data between { } is not valid JSON`); }
     calls.push({ method: m[1].toUpperCase(), target: m[2], body: m[3] && fill(m[3], i + 1), status: Number(m[4]), has: m[5], headers: { ...headers }, line });
   });
