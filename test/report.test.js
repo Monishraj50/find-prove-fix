@@ -50,6 +50,17 @@ test('the report shows every part, and text from a website cannot do anything in
   const links = [...body(html).matchAll(/id="([\w-]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(links).size, links.length, 'an id is used twice');
 });
+test('a problem in several places is one problem, also among the changes since the last test', () => {
+  const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), part = (html, from, to) => text(html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from))));
+  const a = 'https://shop.example/', change = (title, page, severity = 'major') => ({ method: 'links', severity, title, page }), changes = (r) => part(render(r), '<section class="band" id="changes"', '</section>');
+  const r = full(), web = { ...r, comparison: { ...r.comparison, visual: [], added: [change('Broken link', a), change('Broken link', `${a}about`), change('Broken link', a), change('No title', `${a}about`)], fixed: [change('Slow', a), change('Slow', `${a}about`)] } };
+  assert.match(changes(web), /New: 2 .*Broken link 2 pages .*No title \/about .*Fixed: 1 .*Slow 2 pages/); assert.match(render(web), /2 new, 1 fixed/);
+  // An app: the first "page" is its file, and the others are its screens.
+  const page = (url, title, issues) => ({ url, title, issues, screenshots: {}, metrics: {}, actions: [] }), issue = { method: 'clicking', severity: 'major', title: 'No name', detail: 'x', fix: 'y' }, pages = [page('shop.apk', 'Shop', [issue]), page('Main', 'Start', [issue]), page('Menu', 'Menu', [])], methods = METHODS.android.map((m) => ({ ...m, ran: true, note: '' }));
+  const app = (added) => ({ ...r, kind: 'android', app: { Format: 'Android app', Size: '1 MB' }, pages, methods, ...summarize(pages, methods), comparison: { ...r.comparison, visual: [], added: added.map((p) => ({ ...change('No name', p), method: 'clicking' })), fixed: [] } });
+  assert.match(changes(app(['shop.apk', 'Main'])), /New: 1 .*No name Start .*Nothing fixed/); assert.match(changes(app(['shop.apk'])), /New: 1 .*No name (?!Start|Shop)/); assert.match(changes(app(['Main', 'Menu'])), /New: 1 .*No name 2 screens/);
+  assert.match(part(render(app([])), '<details class="problem"', '</summary>'), /No name Start/, 'the file is not counted as a screen');
+});
 test('a long list starts with what matters, and a short one is open', () => {
   const problem = (severity, i) => ({ method: 'links', severity, title: `Problem ${severity} ${i}`, detail: 'x', fix: 'y' }), many = (n, severity) => Array.from({ length: n }, (_, i) => problem(severity, i));
   const open = (...issues) => { const page = { url: 'http://a.example/', title: 'Page', issues: issues.flat(), screenshots: {}, metrics: {} }; return [...renderHtml({ ...full(), pages: [page], ...summarize([page], METHODS.web.map((m) => ({ ...m, ran: true }))) }).matchAll(/<details class="level" data-level="(\w+)"( open)?>/g)].map(([, level, is]) => level + (is || '')).join(', '); };
