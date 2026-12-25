@@ -182,3 +182,9 @@ test('a picture in which the browser repeated one corner is noticed', () => {
   assert.equal(repeats(picture(80, 60, (x, y) => stripes(x % 40, y % 30))), true);
   assert.equal(repeats(picture(80, 60, stripes)), false);
 });
+test('times are easy to read, and the films of a phone are narrow', () => {
+  const steps = [40, 1500, 89000, 119700, 356400].map((ms) => ({ step: `wait ${ms}`, ms, ok: true })), page = (more) => body(renderHtml(full({ flows: [{ name: 'Buy', passed: true, steps, screenshot: 'screenshots/c.png' }], ...more })));
+  assert.deepEqual([...page({}).matchAll(/wait \d+<\/span><time>([^<]+)/g)].map((m) => m[1]), ['40 ms', '1.5 s', '89.0 s', '2 min 0 s', '5 min 56 s']);
+  assert.match(page({ durationMs: 59700 }), /1 min 0 s/);
+  assert.doesNotMatch(page({}), /class="upright"/); assert.match(page({ kind: 'android', app: { Format: 'APK', Size: '21 KB' }, devices: [] }), /<div class="upright"><article class="journey"/);
+});
