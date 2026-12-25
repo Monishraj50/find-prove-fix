@@ -67,7 +67,7 @@ function compareWithPrevious(report, outDir) {
       const [file, kept] = ['diff', 'before'].map((what) => x.replace(/\.png$/, `-${what}.png`));
       fs.writeFileSync(path.join(outDir, file), PNG.sync.write(diff));
       fs.copyFileSync(before, path.join(outDir, kept)); // the older run may be deleted one day
-      visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x, before: kept, since: open?.since || base.report.startedAt });
+      visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x, before: kept, size: [width, height], since: open?.since || base.report.startedAt });
     } catch { /* an older screenshot was deleted: nothing to compare */ }
   }
   const history = runs.filter(alike).slice(-19).map(({ report: { startedAt, score, grade } }) => ({ startedAt, score, grade }));
