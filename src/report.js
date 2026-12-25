@@ -21,7 +21,9 @@ async function renderPdf(outDir) {
     const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 1100, height: 1400 } });
     await page.goto(`file://${encodeURI(path.join(path.resolve(outDir), 'index.html').replace(/\\/g, '/'))}`);
     await page.evaluate(async () => { document.querySelectorAll('details:not(.page)').forEach((d) => { d.open = true; }); document.querySelectorAll('video').forEach((v) => { v.controls = false; }); const all = [...document.images]; all.forEach((i) => { i.loading = 'eager'; }); await Promise.race([Promise.allSettled(all.map((i) => i.decode())), new Promise((r) => setTimeout(r, 15000))]); });
-    await page.pdf({ path: file, format: 'A4', printBackground: true, scale: 0.8, margin: { top: '12mm', bottom: '12mm', left: '12mm', right: '12mm' } });
+    // On paper, a line with the page number on every page takes the place of the blue end.
+    const footerTemplate = `<div style="display:flex;justify-content:space-between;gap:24px;width:100%;margin:0 12mm;font:9px Arial,Helvetica,sans-serif;color:#565b7c"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${view.esc(await page.title())}</span><span style="flex:none"><span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`;
+    await page.pdf({ path: file, format: 'A4', printBackground: true, scale: 0.8, displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate, margin: { top: '12mm', bottom: '15mm', left: '12mm', right: '12mm' } });
     return file;
   } finally { await browser.close(); }
 }

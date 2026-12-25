@@ -8,7 +8,7 @@ const { tmp } = require('./helpers');
 const { GROUPS, METHODS } = require('../src/methods');
 const { summarize } = require('../src/scoring');
 const { compareWithPrevious } = require('../src/compare');
-const { renderHtml } = require('../src/report');
+const { renderHtml, renderPdf } = require('../src/report');
 const { render, cover } = require('../public/view');
 const { repeats } = require('../src/web/browser');
 const { runAppTest } = require('../src/apps');
@@ -143,6 +143,10 @@ test('a full report fits every width, in light and dark, and passes the accessib
       const wide = await p.evaluate(() => [...document.querySelectorAll('.scroll')].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.tabIndex)); assert.deepEqual(wide, width === 1360 ? [0] : [], `a table that is too wide at ${width}`);
       await p.close();
     }
+    // On paper: the blue end gives way to page numbers, and everything else stays
+    const p = await browser.newPage(); await p.goto(`file://${path.join(dir, 'index.html')}`); await p.emulateMedia({ media: 'print' });
+    assert.deepEqual([await p.locator('footer.end').isVisible(), await p.locator('#load .chart text.end').isVisible(), await p.locator('.parts').isVisible()], [false, true, false]);
+    assert.match(fs.readFileSync(await renderPdf(dir), 'latin1'), /^%PDF/);
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('pictures are compared fairly, also when one is a pixel taller', () => {
