@@ -13,6 +13,7 @@ const { render, cover } = require('../public/view');
 const { repeats } = require('../src/web/browser');
 const { runAppTest } = require('../src/apps');
 const { runCodeTest } = require('../src/code');
+const { launch } = require('../src/web/browser');
 
 const EVIL = '<img src=x onerror=alert(1)>"\'&';
 /** A report with everything in it that a website test can give. */
@@ -129,6 +130,21 @@ test('what concerns the whole app stands at the app itself, and only its screens
 const picture = (width, height, draw) => { const p = new PNG({ width, height }); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) p.data.set([...draw(x, y), 255], (y * width + x) * 4); return PNG.sync.write(p); };
 const stripes = (x, y) => (x < 20 && y < 30 ? [200, 0, 0] : y % 9 ? [255, 255, 255] : [0, 90, 200]);
 
+test('a full report fits every width, in light and dark, and passes the accessibility check that it reports on', { timeout: 120000 }, async () => {
+  const dir = tmp(), axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), r = full(), goals = Array.from({ length: 8 }, (_, i) => `Goal ${i + 1}`), browser = await launch();
+  fs.mkdirSync(path.join(dir, 'screenshots')); for (const [n, w, h] of [['a', 640, 400], ['b', 195, 422], ['c', 640, 400], ['d', 640, 400], ['e', 195, 422]]) fs.writeFileSync(path.join(dir, 'screenshots', `${n}.png`), picture(w, h, stripes));
+  r.personas.goals = goals; r.personas.people.forEach((x) => { x.results = goals.map(() => x.results[0]); }); fs.writeFileSync(path.join(dir, 'index.html'), renderHtml(r));
+  try {
+    for (const [width, colorScheme] of [[390, 'dark'], [700, 'light'], [1000, 'dark'], [1360, 'light']]) {
+      const p = await browser.newPage({ viewport: { width, height: 860 }, colorScheme, reducedMotion: 'reduce' }); await p.goto(`file://${path.join(dir, 'index.html')}`); await p.evaluate(axe);
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `scrolls sideways at ${width}`);
+      const found = await p.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.html.slice(0, 160)).join(' | ')}`));
+      assert.deepEqual(found, [], `at ${width}, ${colorScheme}`);
+      const wide = await p.evaluate(() => [...document.querySelectorAll('.scroll')].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.tabIndex)); assert.deepEqual(wide, width === 1360 ? [0] : [], `a table that is too wide at ${width}`);
+      await p.close();
+    }
+  } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('pictures are compared fairly, also when one is a pixel taller', () => {
   const dir = tmp(), run = (name, startedAt, desktop, mobile, titles) => {
     const out = path.join(dir, name), pages = [{ url: 'https://a.example/', screenshots: { desktop: 'd.png', mobile: 'm.png' }, issues: titles.map((title) => ({ method: 'content', severity: 'major', title })) }];

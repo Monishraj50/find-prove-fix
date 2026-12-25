@@ -63,7 +63,7 @@ ${points.map((p, i) => (i % every && i !== last ? '' : `<text x="${x(i)}" y="${l
   }
   const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].map((k) => k * p).find((k) => k >= v); };
   const figure = (data) => `<div class="chart" data-chart="${esc(JSON.stringify(data))}">${chart(data)}</div>`;
-  const table = (heads, rows, cls = '') => `<div class="scroll"><table class="${cls}"><thead><tr>${heads.map((h) => `<th${h[0] === '#' ? ' class="n"' : ''}>${esc(h.replace('#', ''))}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${heads[i][0] === '#' ? ' class="n"' : ''}${/^stack/.test(cls) && i ? ` data-l="${esc(heads[i].replace('#', ''))}:"` : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const table = (heads, rows, cls = '') => `<div class="scroll"><table class="${cls}" style="--n:${heads.length - 1}"><thead><tr>${heads.map((h) => `<th${h[0] === '#' ? ' class="n"' : ''}>${esc(h.replace('#', ''))}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${heads[i][0] === '#' ? ' class="n"' : ''}${/^stack/.test(cls) && i ? ` data-l="${esc(heads[i].replace('#', ''))}:"` : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
   /** From F to A, with the present points and those that are left when the worst problems are fixed. */
   function scale(r) {
@@ -244,6 +244,8 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
       box.addEventListener('close', () => { box.remove(); a.focus(); });
       el.append(box); box.showModal();
     }));
+    // A table that is wider than its place can be moved with the keyboard too.
+    all('.scroll').forEach((box) => new ResizeObserver(() => { const wide = box.scrollWidth > box.clientWidth; for (const [k, v] of [['tabindex', 0], ['role', 'group'], ['aria-label', 'Table']]) if (wide) box.setAttribute(k, v); else box.removeAttribute(k); }).observe(box));
     all('.slide input').forEach((i) => { const move = () => i.parentElement.style.setProperty('--x', `${i.value}%`); i.addEventListener('input', move); move(); });
     if (act) decide(el, r, all, act);
     for (const box of all('[data-chart]')) {
