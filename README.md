@@ -7,13 +7,14 @@ report: what is wrong, where, how bad it is and how to fix it, with a grade from
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+You need [Node.js](https://nodejs.org) 22 or newer. Open a terminal in the folder of QA Tester and type:
 
 ```bash
-npm install
-npx playwright install      # once: Chrome, Firefox and the engine of Safari
-npm start                   # then open the address it shows, for example http://localhost:3000
+npm start
 ```
+
+The first time, this installs what is missing and downloads Chrome, Firefox and the engine of Safari, which takes a few
+minutes. Then the start page opens in your browser. On Linux, the browsers may also need `sudo npx playwright install-deps`.
 
 To see a report right away, press "Test the sample shop" on the start page. This is a small shop with planted mistakes that runs
 on your computer. For the command line, `npm run demo` starts it at `http://localhost:4000`. `test/apps/bad.apk` is an app of

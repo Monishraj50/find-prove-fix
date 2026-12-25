@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const AdmZip = require('adm-zip');
-const { fork } = require('child_process');
+const { fork, spawn } = require('child_process');
 const { pipeline } = require('stream/promises');
 const { GROUPS, METHODS } = require('./src/methods');
 const { builtIn } = require('./src/personas');
@@ -184,15 +184,22 @@ app.delete('/api/reports/:report', (req, res) => { fs.rmSync(req.dir, { recursiv
 app.use((req, res) => (req.accepts(['json', 'html']) === 'html' ? res.status(404).send(LOST) : refuse(res, 404, 'Not found')));
 app.use((e, req, res, _) => refuse(res, e.status || 500, e.status ? 'The request is not understood' : firstLine(e)));
 
+/** Opens the start page in the browser of the person who started QA Tester (start.js). Without a screen, the address is all they need. */
+function show(address) {
+  if (!process.env.QA_OPEN) return;
+  const [name, ...args] = { win32: ['cmd', '/c', 'start', '""', address], darwin: ['open', address] }[process.platform] || (process.env.DISPLAY || process.env.WAYLAND_DISPLAY ? ['xdg-open', address] : []);
+  if (name) spawn(name, args, { stdio: 'ignore', detached: true, windowsVerbatimArguments: true }).on('error', () => {}).unref();
+}
 /** Takes the next free port when another program has this one. When that is QA Tester itself, there is nothing to start. */
 function listen(port, left = 20) {
   app.listen(port, '127.0.0.1', () => {
     for (const name of ['localhost', '127.0.0.1', '[::1]']) HERE.add(`${name}:${port}`);
     console.log(`QA Tester is ready: open http://localhost:${port} in your browser. Press Ctrl+C to end it.`);
+    show(`http://localhost:${port}`);
   }).on('error', async (e) => {
     if (e.code !== 'EADDRINUSE' || !left) { console.error(e.message); process.exit(1); }
     const same = await fetch(`http://127.0.0.1:${port}/api/methods`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((x) => !!(x.groups && x.personas), () => false);
-    if (same) { console.log(`QA Tester is already running: open http://localhost:${port} in your browser.`); process.exit(0); }
+    if (same) { console.log(`QA Tester is already running: open http://localhost:${port} in your browser.`); show(`http://localhost:${port}`); process.exit(0); }
     listen(port + 1, left - 1);
   });
 }
