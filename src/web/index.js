@@ -315,6 +315,8 @@ async function runTest(address, opts = {}) {
     chosen.set(id, { on: false, blocked: true, note: `Not finished. ${broke.detail}` });
     for (const p of pages) p.issues = p.issues.filter((i) => i.method !== id);
   }
+  // A page that does not open is mentioned also when nobody asked for this test. Then it is only a note: the other tests could not look at it.
+  if (!chosen.get('functional').on && !found.dead) for (const p of pages) for (const i of p.issues) if (i.method === 'functional') i.severity = 'info';
   const report = {
     kind: 'web', target: address, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, finalUrl: found.site?.url,
     devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, ...extra, ...(again && { again }), manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),

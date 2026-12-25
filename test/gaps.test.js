@@ -38,6 +38,11 @@ test('a missing browser is said at the top. Nothing is said when all went well, 
   assert.doesNotMatch(renderHtml(all).split('<script')[0], /id="gap"|could not run/i);
 });
 
+test('a page that does not open is only a note when nobody asked for that test', { timeout: 60000 }, async () => {
+  const pages = { '/': good('<a href="/broken">More</a>'), '/broken': { status: 500, body: 'Oops' } }, [some, all] = [await check(pages, { only: ['seo'] }), await check(pages, { only: ['seo', 'functional'] })], of500 = (r) => r.problems.find((p) => p.title === 'Server error').severity;
+  assert.deepEqual([of500(some), some.totals.critical, of500(all), all.totals.critical], ['info', 0, 'critical', 1]);
+});
+
 test('without any result there are no points: nothing is known then, which is not the same as bad', { timeout: 60000 }, async () => {
   const dir = tmp(), real = process.env.QA_REPORTS, title = (r) => renderHtml(r).match(/<h1>(.*?)<\/h1>/)[1];
   process.env.QA_REPORTS = dir;
