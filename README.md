@@ -61,8 +61,7 @@ automatic build: `--fine fine.json`. `--new-look` approves all new pictures of a
 **What is new, what is fixed.** A run is compared with the newest earlier one that had the same tests. So a quick test in
 between does not hide what changed since the last full test. "Test again" on a report fills in everything as it was. Only
 what you wrote for `fill Password with` and in `header` lines must be written again after the page was closed, because a report
-never contains it. Addresses are shown in the report, so write a key in an address
-as `$NAME`, see "API tests" below.
+never contains it. Addresses are shown in the report, so write a key in an address as `$NAME`, see "API tests" below.
 
 ## Without the dashboard
 

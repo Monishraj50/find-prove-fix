@@ -66,5 +66,7 @@ your own computer.
 
 - Several pages are tested at once in one shared browser. Pages that look slow are timed again alone, so the speed results stay fair.
 - Every link is checked once, however many pages use it.
+- The second look repeats only the tests that found something, and only where they found it. A problem that is on many pages is
+  looked at again on three of them.
 - App files are read directly. A report without a phone takes seconds.
 - "Quick test" leaves out everything slow, for use after every small change.
