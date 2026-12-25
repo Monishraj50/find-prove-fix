@@ -26,7 +26,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 button,.button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:9px 17px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-weight:600;line-height:1.25;text-decoration:none;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
 button:hover,.button:hover{border-color:currentColor}button:disabled{opacity:.55;cursor:default}
 button.main,.button.main{background:var(--main);border-color:var(--main);color:var(--on-main)}button.main:hover{background:color-mix(in srgb,var(--main) 86%,var(--ink))}
-input:not([type=checkbox],[type=radio],[type=file],[type=range]),select,textarea{width:100%;min-height:46px;padding:10px 13px;border:1px solid light-dark(#8b90b4,#666d99);border-radius:10px;background:var(--bg)}textarea{line-height:1.45;resize:vertical}
+input:not([type=checkbox],[type=radio],[type=file],[type=range]),select,textarea{width:100%;min-height:46px;padding:10px 13px;border:1px solid light-dark(#8b90b4,#666d99);border-radius:10px;background:var(--bg)}textarea{line-height:1.45;resize:vertical;field-sizing:content;max-height:420px}textarea[rows="5"]{min-height:138px}textarea[rows="4"]{min-height:116px}textarea[rows="2"]{min-height:68px}
 ::placeholder{color:var(--soft);opacity:1}input[type=checkbox],input[type=radio]{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--main)}
 :focus-visible{outline:3px solid light-dark(#1b2bd0,#ffb3d0);outline-offset:2px}h1:focus,[tabindex="-1"]:focus{outline:0}
 .tick{display:grid;grid-template-columns:20px minmax(0,1fr);gap:11px;align-items:start;cursor:pointer}.tick small{display:block;color:var(--soft)}
