@@ -45,7 +45,9 @@ test('the report shows every part, and text from a website cannot do anything in
   // The dashboard shows the report inside its own page, so no name may be used twice.
   const names = [...(fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8') + body(html)).matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(names.filter((n, k) => names.indexOf(n) !== k), []);
-  for (const m of METHODS.web) assert.ok(html.includes(m.about.replace(/"/g, '&#34;').replace(/'/g, '&#39;')), m.name);
+  const text = (s) => s.replace(/"/g, '&#34;').replace(/'/g, '&#39;'), rows = body(html).slice(body(html).indexOf('id="tests"'));
+  for (const m of METHODS.web) assert.equal(rows.includes(text(m.about)), m.id !== 'pwa', m.name); // only this one was not chosen:
+  assert.match(rows, /<i class="off"><\/i>Not chosen<\/h3><p class="soft">Installable web app<\/p>/);
   for (const id of [...body(html).matchAll(/href="#([\w-]+)"/g)].map((m) => m[1])) assert.ok(html.includes(`id="${id}"`), `link to #${id} leads nowhere`);
   const links = [...body(html).matchAll(/id="([\w-]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(links).size, links.length, 'an id is used twice');
