@@ -108,7 +108,8 @@ expect text Hello mia
 ```
 
 `$SHOP_PASSWORD` is taken from an environment variable, so that the password is not written down. Other steps: `choose Blue in Color`, `check Terms`, `uncheck Terms`, `press Enter`, `wait 2`, `expect no text Error`,
-`expect url /home`, `expect title Shop`. On a phone also `press back`.
+`expect url /home`, `expect title Shop`. On a phone also `press back`. After a click, the next step first waits until everything has
+arrived that the click called for, 5 seconds at most. For something slower, put `expect text Thank you` in between: that waits for the text.
 
 **Personas** try the same journeys after a normal user has done them: a first-time visitor without an account, an impatient person
 (slow connection, taps twice, goes back), an older person (large text, breaks), a blind person (keyboard and spoken names only), a

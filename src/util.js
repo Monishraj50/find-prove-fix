@@ -27,6 +27,8 @@ function seeded(seed) {
 /** "a, b, c and 4 more" */
 const some = (list, n = 3) => list.slice(0, n).join(', ') + (list.length > n ? ` and ${list.length - n} more` : '');
 const kb = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1000)} KB`);
+/** Seconds with one digit. The number that people read also decides about the level, so "4.0 seconds" is not a small problem today and a large one tomorrow. */
+const seconds = (ms) => +(ms / 1000).toFixed(1);
 const firstLine = (e) => String(e?.message ?? e).split('\n')[0];
 
 /** Runs one check. A check that breaks says so and does not stop the others. Returns what went wrong, or null. worked: the names of the tests that got through are added here. */
@@ -37,4 +39,4 @@ async function attempt(method, issues, fn, worked) {
 /** A setting that must be a number. Nothing means the normal value. */
 const number = (v, name, min, max, normal) => { if (v === undefined || v === null || v === '') return normal; const n = Number(v); if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${name} must be a number from ${min} to ${max}`); return n; };
 
-module.exports = { attempt, issue, wait, pool, seeded, some, kb, firstLine, number };
+module.exports = { attempt, issue, wait, pool, seeded, some, kb, seconds, firstLine, number };

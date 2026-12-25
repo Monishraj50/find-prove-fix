@@ -4,6 +4,21 @@ const assert = require('node:assert');
 const { good, serve, dashboard } = require('./helpers');
 const { launch } = require('../src/web/browser');
 
+test('a second test waits for its turn and says so, also on a small screen', { timeout: 60000 }, async () => {
+  const site = await serve({ '/': { ...good('<p>Hello</p>'), delay: 1500 } }), browser = await launch();
+  try {
+    await dashboard(async ({ base }) => {
+      const start = async (width) => { const p = await browser.newPage({ viewport: { width, height: 800 } }); p.setDefaultTimeout(15000); await p.goto(base); await p.fill('#address', site.url); await p.click('label:has([name=depth][value=quick])'); await p.click('#go'); await p.waitForURL(/#run-/); return p; };
+      const says = (p, q, text) => p.waitForFunction(([sel, t]) => document.querySelector(sel).textContent.startsWith(t), [q, text]), first = await start(1280); await says(first, '#run-name', 'The test is running');
+      const second = await start(390); await says(second, '#now-doing', 'Waiting for the running test');
+      assert.deepEqual(await second.evaluate(() => { const end = (q) => document.querySelector(q).getBoundingClientRect().bottom; return [document.getElementById('run-name').textContent, [...new Set([...document.querySelectorAll('#run-pile [data-say]')].map((e) => e.textContent))], end('.run .show') > end('#run-pile'), document.documentElement.scrollWidth <= innerWidth]; }), ['The test is waiting', ['Still to come'], true, true]);
+      const high = await second.evaluate(() => ['window', 'handset'].map((what) => { const live = document.getElementById('live'), log = document.getElementById('log'); live.className = what; live.hidden = false; log.innerHTML = '<li>Trying every screen of the app</li>'.repeat(40); const h = document.querySelector('.run .show').getBoundingClientRect().height; live.hidden = true; log.replaceChildren(); return Math.round(h); }));
+      assert.ok(high.every((h) => h < 520), `a long list of finished steps does not push the tests away: ${high}`);
+      await first.click('#stop'); await says(second, '#run-name', 'The test is running'); await second.click('#stop'); await says(second, '#run-name', 'The test was stopped');
+    });
+  } finally { await browser.close(); await site.close(); }
+});
+
 test('problems are filtered and marked as fine, new looks are approved, and reports are deleted', { timeout: 170000 }, async () => {
   let colour = 'teal';
   const site = await serve({ '/': () => good(`<p>Lorem ipsum dolor sit amet</p><p><a href="/gone">Old page</a> <a href="/about">About us</a></p><div style="height:300px;background:${colour}"></div>`), '/about': good('<p>Who we are</p>', { title: 'About us' }) });

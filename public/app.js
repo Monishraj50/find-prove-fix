@@ -273,8 +273,9 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
         html($('run-board'), groups.map(([g, name, some]) => `<section class="group"><h2>${icon(g)}${esc(name)}</h2><ul class="marks">${some.map((m) => `<li title="${esc(m.name)}"><span class="dot" data-now="${m.id}"><span class="unseen">${esc(m.name)}</span></span></li>`).join('')}</ul><p class="small soft" data-say="${g}"></p></section>`).join(''));
         html($('run-pile'), pile(groups.map(([g, name, some]) => ({ list: some.map((m) => ({ id: m.id })), label: `<b>${esc(name)}</b><small data-say="${g}"></small>` })), l === 'web' || l === 'code' ? l : 'app', `<b class="wrap">${esc($('run-target').textContent)}</b>`));
       }
-      for (const m of known.methods[l]) { const is = !state.has(m.id) ? 'out' : doing.has(m.id) ? 'busy' : state.get(m.id) ? 'ready' : ''; $('run-board').querySelector(`[data-now="${m.id}"]`).className = `dot ${is}`; $('run-pile').querySelector(`[data-dot="${m.id}"]`).setAttribute('class', `key ${is}`); }
-      for (const [g, , some] of groups) { const run = some.filter((m) => state.has(m.id)), now = run.filter((m) => doing.has(m.id)), ready = run.filter((m) => state.get(m.id) && !doing.has(m.id)).length, say1 = now.length ? `Now: ${names(now.slice(0, 3).map((m) => m.name).concat(now.length > 3 ? [`${now.length - 3} more`] : []))}` : !run.length ? 'Not in this test' : ready === run.length ? 'Ready' : ready ? `${ready} of ${run.length} ready` : 'Still to come'; all(`#run [data-say="${g}"]`).forEach((e) => { e.textContent = say1; }); }
+      const planned = state.size > 0; // while a test waits for its turn, nobody knows the plan yet
+      for (const m of known.methods[l]) { const is = !state.has(m.id) ? (planned ? 'out' : '') : doing.has(m.id) ? 'busy' : state.get(m.id) ? 'ready' : ''; $('run-board').querySelector(`[data-now="${m.id}"]`).className = `dot ${is}`; $('run-pile').querySelector(`[data-dot="${m.id}"]`).setAttribute('class', `key ${is}`); }
+      for (const [g, , some] of groups) { const run = some.filter((m) => state.has(m.id)), now = run.filter((m) => doing.has(m.id)), ready = run.filter((m) => state.get(m.id) && !doing.has(m.id)).length, say1 = now.length ? `Now: ${names(now.slice(0, 3).map((m) => m.name).concat(now.length > 3 ? [`${now.length - 3} more`] : []))}` : planned && !run.length ? 'Not in this test' : planned && ready === run.length ? 'Ready' : ready ? `${ready} of ${run.length} ready` : 'Still to come'; all(`#run [data-say="${g}"]`).forEach((e) => { e.textContent = say1; }); }
     };
     /** The latest picture of what is tested, at most two a second. */
     const show = (e) => {
@@ -293,6 +294,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
       waiting = setTimeout(now, Math.max(0, 500 - (Date.now() - shown)));
     };
     const say = (e) => {
+      if (!/^(done|error|stopped)$/.test(e.phase)) $('run-name').textContent = e.phase === 'waiting' ? 'The test is waiting' : 'The test is running';
       if (e.kind) { l = e.kind === 'app' ? (/\.ipa$/i.test(e.name) ? 'ios' : 'android') : e.kind; $('run-target').textContent = e.name; html($('run-kind'), icon(KIND[l])); live.className = l === 'web' ? 'window' : 'handset'; board(true); }
       if (e.plan) { state.clear(); e.plan.forEach((t) => state.set(t, false)); board(); }
       if (e.tests || e.ready) { // a part that starts with other tests has finished the ones before
@@ -308,7 +310,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
       $('now-doing').textContent = e.message;
       if (before) { const li = document.createElement('li'); li.textContent = before; $('log').prepend(li); if ($('log').children.length > 40) $('log').lastElementChild.remove(); }
     };
-    $('run-name').textContent = 'The test is running'; $('now-doing').textContent = ''; $('track').setAttribute('aria-valuenow', 0); $('stop').hidden = false; $('stop').disabled = false;
+    $('now-doing').textContent = ''; $('track').setAttribute('aria-valuenow', 0); $('stop').hidden = false; $('stop').disabled = false;
     $('log').replaceChildren(); live.hidden = true; $('live-picture').removeAttribute('src'); $('run-target').textContent = ''; html($('run-kind'), ''); html($('run-board'), ''); html($('run-pile'), ''); $('track').querySelector('i').style.translate = '-100% 0';
     say({ message: 'Starting', percent: 0 });
     const leave = api.watch(id, (e) => {

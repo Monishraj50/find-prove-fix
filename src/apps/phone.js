@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { createHash } = require('crypto');
-const { issue, some, wait, firstLine } = require('../util');
+const { issue, some, wait, seconds, firstLine } = require('../util');
 const { toCheck, judge } = require('../again');
 const { METHODS } = require('../methods');
 const { RISKY_LABEL } = require('../web/safety');
@@ -339,8 +339,8 @@ async function runOnPhone(app, phone, t) {
       const long = (ms) => (ms >= 10000 ? 'more than 10' : (ms / 1000).toFixed(1)); // Android stops counting there
       // The limits are those of Android vitals in the Play Console: 5 seconds cold, 1.5 seconds hot.
       const all = (l) => ['Measured', `${l.map((ms) => (ms / 1000).toFixed(1)).join(', ')} seconds`], open = `am start -W -n ${startName}`;
-      if (c > 5000) add('speed', phone.emulator ? 'info' : 'major', 'App starts too slowly', `${long(c)} seconds after a full stop${phone.emulator ? ', on an emulator' : ''}`, 'Do less work before the first screen. Google counts more than 5 seconds as bad behaviour.', page, { ...START, see: `The first screen comes after ${long(c)} seconds`, log: [all(cold), ['Command', `adb shell "am force-stop ${app.pkg}; ${open}"`]] });
-      if (w > 1500) add('speed', phone.emulator ? 'info' : 'minor', 'Coming back to the app is slow', `${long(w)} seconds${phone.emulator ? ', on an emulator' : ''}`, 'Keep what is on the screen, and load new data afterwards.', page, { did: ['Go to the home screen', 'Open the app again'], see: `Its screen comes after ${long(w)} seconds`, log: [all(warm), ['Command', `adb shell "input keyevent KEYCODE_HOME; ${open}"`]] });
+      if (seconds(c) > 5) add('speed', phone.emulator ? 'info' : 'major', 'App starts too slowly', `${long(c)} seconds after a full stop${phone.emulator ? ', on an emulator' : ''}`, 'Do less work before the first screen. Google counts more than 5 seconds as bad behaviour.', page, { ...START, see: `The first screen comes after ${long(c)} seconds`, log: [all(cold), ['Command', `adb shell "am force-stop ${app.pkg}; ${open}"`]] });
+      if (seconds(w) > 1.5) add('speed', phone.emulator ? 'info' : 'minor', 'Coming back to the app is slow', `${long(w)} seconds${phone.emulator ? ', on an emulator' : ''}`, 'Keep what is on the screen, and load new data afterwards.', page, { did: ['Go to the home screen', 'Open the app again'], see: `Its screen comes after ${long(w)} seconds`, log: [all(warm), ['Command', `adb shell "input keyevent KEYCODE_HOME; ${open}"`]] });
       times = c ? `First screen after ${long(c)} s, coming back ${w ? `after ${long(w)} s` : 'not measured'}` : 'The phone gave no times';
       did('speed', times);
       await crashes('speed');

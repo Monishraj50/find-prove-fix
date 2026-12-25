@@ -4,7 +4,7 @@ const { readTimings, readCauses, errorProof } = require('./page-checks');
 const { caught, snap } = require('./pictures');
 const { listControls, CONTROLS } = require('./interact');
 const { RISKY_LABEL } = require('./safety');
-const { issue } = require('../util');
+const { issue, seconds } = require('../util');
 
 const textOf = (page) => page.evaluate(() => document.body.innerText.trim()).catch(() => '');
 const SAYS_SO = /error|wrong|fail|unavailable|try again|could ?n.t|cannot|can.t|offline|problem|sorry|fehler|erreur|errore|erro\b|hiba|fout|エラー|错误|오류/i;
@@ -55,6 +55,9 @@ async function recovery(browser, options, p, site, book) {
   return tried;
 }
 
+/** How bad it is when the main content arrives after so many milliseconds. The limits are those of Google. */
+const tooSlow = (ms) => (seconds(ms) > 4 ? 'major' : seconds(ms) > 2.5 ? 'minor' : '');
+
 /** A mid-range phone (4 times slower) on a slow 4G connection, the same setting as Google Lighthouse. */
 async function slowPhone(ctx, p, book, screen) {
   const add = (sev, title, detail, fix, proof) => p.issues.push(issue('network', sev, title, detail, fix, proof)), views = [];
@@ -77,7 +80,7 @@ async function slowPhone(ctx, p, book, screen) {
   // The second one mostly waits, so it does not disturb the first.
   const [phone, poor] = await Promise.all([at(1600, 150, 4, 'load', 45000), at(400, 400, 1, 'domcontentloaded', 30000)]);
   if (!phone) add('critical', 'Page does not open on a slow phone', 'Not finished after 45 seconds', 'Send much less at the start: smaller images and fewer scripts.', { ...views[4], did: slow('Slow 4G'), see: 'The page is not finished after 45 seconds' });
-  else if (phone.lcp > 2500) add(phone.lcp > 4000 ? 'major' : 'minor', 'Slow on a phone with a weak connection', `Main content after ${(phone.lcp / 1000).toFixed(1)} seconds. Good is up to 2.5`, 'Load the most important content first, and smaller images on phones.', { at: [phone.why.main].filter(Boolean), ...phone.view, did: slow('Slow 4G'), see: `The main content comes after ${(phone.lcp / 1000).toFixed(1)} seconds`, log: [['Measured', `First text or picture ${(phone.fcp / 1000).toFixed(1)} s\nMain content ${(phone.lcp / 1000).toFixed(1)} s\nEverything loaded ${(phone.ms / 1000).toFixed(1)} s`], ['Slowest files', (phone.why.files || []).join('\n')]] });
+  else if (tooSlow(phone.lcp)) add(tooSlow(phone.lcp), 'Slow on a phone with a weak connection', `Main content after ${(phone.lcp / 1000).toFixed(1)} seconds. Good is up to 2.5`, 'Load the most important content first, and smaller images on phones.', { at: [phone.why.main].filter(Boolean), ...phone.view, did: slow('Slow 4G'), see: `The main content comes after ${(phone.lcp / 1000).toFixed(1)} seconds`, log: [['Measured', `First text or picture ${(phone.fcp / 1000).toFixed(1)} s\nMain content ${(phone.lcp / 1000).toFixed(1)} s\nEverything loaded ${(phone.ms / 1000).toFixed(1)} s`], ['Slowest files', (phone.why.files || []).join('\n')]] });
   if (!poor) add('major', 'Page does not open on a very poor connection', 'Nothing after 30 seconds at 400 kbit/s', 'Show text before scripts and images are loaded.', { ...views[1], did: slow('3G'), see: 'Nothing can be seen after 30 seconds' });
   return phone;
 }
@@ -111,4 +114,4 @@ async function memory(ctx, p) {
   });
 }
 
-module.exports = { recovery, slowPhone, memory };
+module.exports = { recovery, slowPhone, tooSlow, memory };

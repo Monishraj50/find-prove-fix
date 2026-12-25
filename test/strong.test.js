@@ -1,10 +1,13 @@
 // Slow connections, failures and long use.
 const test = require('node:test');
+const assert = require('node:assert');
 const { good, serve, check, has, none } = require('./helpers');
+const { tooSlow } = require('../src/web/resilience');
 
 test('slow phone: a page that waits for a large script is reported', async () => {
   has(await check({ '/': good('<div id="a"></div><script src="/big.js"></script>'), '/big.js': { type: 'text/javascript', body: `/*${'x'.repeat(600000)}*/document.getElementById("a").innerHTML="<p style='font-size:60px'>Finally the main content of this page is here</p>"` } }, { only: ['network'] }), /Slow on a phone with a weak connection/);
 });
+test('the time that is shown decides how bad it is: 4.0 seconds is always the same', () => assert.deepEqual([undefined, 2549, 2551, 4049, 4051].map(tooSlow), ['', '', 'minor', 'minor', 'major']));
 test('recovery: failing API, missing outside service', async () => {
   const text = 'Many words about our wonderful products. '.repeat(6), other = await serve({ '/lib.js': { type: 'text/javascript', body: 'window.lib={show:()=>{}}' } });
   try {

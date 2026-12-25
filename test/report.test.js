@@ -74,6 +74,8 @@ test('a problem in several places is one problem, also among the changes since t
   const app = (added) => ({ ...r, kind: 'android', app: { Format: 'Android app', Size: '1 MB' }, pages, methods, ...summarize(pages, methods), comparison: { ...r.comparison, visual: [], added: added.map((p) => ({ ...change('No name', p), method: 'clicking' })), fixed: [] } });
   assert.match(changes(app(['shop.apk', 'Main'])), /New: 1 .*No name Start .*Nothing fixed/); assert.match(changes(app(['shop.apk'])), /New: 1 .*No name (?!Start|Shop)/); assert.match(changes(app(['Main', 'Menu'])), /New: 1 .*No name 2 screens/);
   assert.match(part(render(app([])), '<details class="problem"', '</summary>'), /No name Start/, 'the file is not counted as a screen');
+  const both = [page('shop.apk', 'Shop', [{ ...issue, site: true, detail: '1 found: menu in main' }]), page('Main', 'Start', [{ ...issue, site: true, detail: 'menu', device: 'Pixel 9, Android 16' }])];
+  assert.match(part(render({ ...app([]), pages: both, ...summarize(both, methods) }), '<ul class="places">', '</ul>'), /^ ?1 found: menu in main Start Pixel 9, Android 16 menu $/, 'a place on a screen has the name of the screen');
 });
 test('the address of an explanation is a link, and nothing else in the text can become one', () => {
   const how = (fix) => { const page = { url: 'http://a.example/', title: 'Page', issues: [{ method: 'links', severity: 'major', title: 'One', detail: '', fix }], screenshots: {}, metrics: {} }; return renderHtml({ ...full(), pages: [page], ...summarize([page], METHODS.web.map((m) => ({ ...m, ran: true }))) }).match(/How to fix it<\/b><p class="wrap">(.*?)<\/p>/)[1]; };
@@ -159,6 +161,15 @@ test('a full report fits every width, stays light when the computer is set to da
     assert.match(fs.readFileSync(await renderPdf(dir), 'latin1'), /^%PDF/);
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('no ring is cut off by the edge of a proof picture, whatever its form is', () => {
+  const sizes = { phone: [360, 720], 'phone turned sideways': [720, 360], computer: [1440, 900], 'flat piece of a page': [1300, 220], 'long page': [360, 3000] }, spots = ([W, H]) => [[[16, H / 3, W - 80, 48]], [[2, 2, 40, 40], [W - 42, H - 42, 40, 40]], [[W - 30, H - 30, 24, 24]]];
+  for (const [name, size] of Object.entries(sizes)) for (const marks of spots(size)) {
+    const pages = [{ url: '/', depth: 0, title: 'Start', screenshots: {}, issues: [{ method: 'clicking', severity: 'major', title: 'Place', detail: '', fix: '', proof: 0 }] }], html = render({ kind: 'web', target: '/', startedAt: '2026-12-25T10:00:00.000Z', durationMs: 1, devices: [], browsers: [], groups: GROUPS, opened: true, pages, methods: METHODS.web.map((m) => ({ ...m, ran: true, note: '' })), proofs: [{ picture: 'proof/1.png', size, marks }], ...summarize(pages, METHODS.web.map((m) => ({ ...m, ran: true, note: '' }))) });
+    const rings = [...html.match(/<span class="cut"[^]*?<\/span>/)[0].matchAll(/<i style="left:([\d.-]+)%;top:([\d.-]+)%;width:([\d.]+)%;height:([\d.]+)%"/g)].map((x) => x.slice(1).map(Number));
+    assert.ok(rings.length === marks.length && rings.every(([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= 100.1 && y + h <= 100.1), `${name}: ${JSON.stringify(rings)}`);
+  }
+});
+
 test('the proof of a problem: the ring lies on the place, each place has its own way, and a developer gets everything as text', { timeout: 120000 }, async () => {
   const dir = tmp(), browser = await launch(), at = ([x, y, w, h], W, scale) => (a, b) => (a >= x * scale && a < (x + w) * scale && b >= y * scale && b < (y + h) * scale ? [220, 0, 0] : [230, 240, 255]);
   const spot = (n, more) => ({ method: 'clicking', severity: 'major', title: 'Button does nothing', detail: `Place ${n}`, fix: 'Mend it. See https://help.example/x', ...more }), page = (name, ...issues) => ({ url: `https://shop.example/${name}`, title: '', issues, screenshots: {}, metrics: {} });
