@@ -6,8 +6,8 @@ const path = require('path');
 
 const NEEDED = 22;
 const stop = (text) => { console.error(text); process.exit(1); };
-/** Runs a program of Node.js in this folder and shows what it says. */
-const run = (name, ...args) => spawnSync(name, args, { cwd: __dirname, stdio: 'inherit', shell: process.platform === 'win32' }).status === 0;
+/** Runs a command in this folder and shows what it says. */
+const run = (command) => spawnSync(command, { cwd: __dirname, stdio: 'inherit', shell: true }).status === 0;
 
 if (Number(process.versions.node.split('.')[0]) < NEEDED) stop(`QA Tester needs Node.js ${NEEDED} or newer. This is ${process.versions.node}. Get the new one from https://nodejs.org, then start again.`);
 
@@ -16,13 +16,13 @@ const json = (...at) => JSON.parse(fs.readFileSync(path.join(__dirname, ...at), 
 const missing = () => parts.some((name) => { try { return json('node_modules', name, 'package.json').version !== wanted[`node_modules/${name}`].version; } catch { return true; } });
 if (missing()) {
   console.log('First start: installing the parts of QA Tester.');
-  if (!run('npm', 'install', '--no-audit', '--no-fund') || missing()) stop('The installation did not work. Check the internet connection, then start again.');
+  if (!run('npm install --no-audit --no-fund') || missing()) stop('The installation did not work. Check the internet connection, then start again.');
 }
 
 const { chromium } = require('playwright'), hasChrome = () => !!process.env.CHROMIUM_PATH || fs.existsSync(chromium.executablePath());
 if (!hasChrome()) {
   console.log('First start: downloading Chrome, Firefox and the engine of Safari for the tests. This takes a few minutes.');
-  const all = run('npx', 'playwright', 'install');
+  const all = run('npx playwright install');
   if (!hasChrome()) stop('Chrome could not be downloaded. Check the internet connection, then start again.');
   if (!all) console.log('Not every browser could be downloaded. The report says which tests are left out because of this.');
 }
