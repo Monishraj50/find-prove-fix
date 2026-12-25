@@ -138,11 +138,12 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
 
   // ---- what happens around the page ----
   const film1 = page.video(), writes = [], dialogs = [];
-  let fresh = null, now = 0;
+  let fresh = null, now = 0, answer = null; // answer: how the server answered when the page was opened
   const attach = async (p) => {
     p.setDefaultTimeout(limit);
     p.on('dialog', (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
     p.on('pageerror', (e) => r.errors.push(String(e.message).slice(0, 300)));
+    p.on('response', (x) => { try { if (x.request().isNavigationRequest() && x.frame() === p.mainFrame()) answer = { url: x.url().split('#')[0], status: x.status() }; } catch { /* the page is just closing */ } });
     p.on('request', (q) => {
       if (q.method() !== 'POST' || onlyReads(q) || !samePlace(q.url(), startUrl)) return;
       const body = q.postData() || '', u = new URL(q.url());
@@ -463,7 +464,9 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
       else if (r.date) for (const move of [-1, 1]) { const d = written(r.date.typed, move).find((x) => text.includes(x)); if (d) r.date.other = d; }
     }
   };
-  const clean = (e, s) => { const text = e instanceof Stuck ? e.message : /Timeout/.test(firstLine(e)) ? (s.action === 'open' ? 'The page did not open in time' : `"${place(s)}" could not be used`) : firstLine(e); return s.secret && s.value ? text.split(s.value).join(HIDE) : text; };
+  /** When a step fails on an error page, that page is the reason. */
+  const errorPage = () => (answer?.status >= 400 && answer.url === page.url().split('#')[0] ? `. The page ${new URL(answer.url).pathname} ${answer.status >= 500 ? 'has a server error' : /404|410/.test(answer.status) ? 'does not exist' : 'was refused'} (HTTP ${answer.status})` : '');
+  const clean = (e, s) => { let text = e instanceof Stuck ? e.message : /Timeout/.test(firstLine(e)) ? (s.action === 'open' ? 'The page did not open in time' : `"${place(s)}" could not be used`) : firstLine(e); if (!/HTTP \d/.test(text)) text += errorPage(); return s.secret && s.value ? text.split(s.value).join(HIDE) : text; };
   try {
     await open(startUrl);
     for (const [i, s] of flow.steps.entries()) {

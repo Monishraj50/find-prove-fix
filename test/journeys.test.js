@@ -16,6 +16,10 @@ test('journeys: every kind of step works, failures are explained, passwords stay
   const dir = `${keep}/${fs.readdirSync(keep)[0]}`;
   assert.ok(r.flows[0].video && fs.statSync(`${dir}/${r.flows[0].video}`).size > 1000, 'a video is recorded');
 });
+test('a step that fails on an error page names this page', async () => {
+  const r = await check({ '/': good('<p><a href="/broken">Cactus</a> <a href="/gone">Fern</a> <a href="/shut">Palm</a> <a href="/fine">Lily</a></p>'), '/broken': { status: 500, body: 'Internal Server Error', headers: { 'content-type': 'text/plain' } }, '/gone': { ...good('<p>Sorry</p>'), status: 404 }, '/shut': { ...good('<p>Sorry</p>'), status: 403 }, '/fine': good('<p>Lily</p>') }, { only: ['journeys'], patience: 1200, flows: ['Cactus', 'Fern', 'Palm', 'Lily'].map((x) => `test: ${x}\nclick ${x}\nclick Put in cart`).join('\n') });
+  assert.deepEqual(r.flows.map((f) => f.error), ['"Put in cart" was not found. The page /broken has a server error (HTTP 500)', '"Put in cart" was not found. The page /gone does not exist (HTTP 404)', '"Put in cart" was not found. The page /shut was refused (HTTP 403)', '"Put in cart" was not found']);
+});
 test('login steps open the pages behind the login for all tests', async () => {
   const r = await check(login, { only: ['functional', 'clicking'], login: 'open /\nfill User with bob\nfill Password with x\nclick Log in\nexpect text Welcome' }, { start: '/home' });
   has(r, /script error "Try me": secretBug/);
