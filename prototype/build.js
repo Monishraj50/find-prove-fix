@@ -68,9 +68,10 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
     .replace('<title>QA Tester</title>', `<title>QA Tester prototype</title>\n<meta name="claude:search" content="Clickable prototype of QA Tester, a tool that tests websites, Android and iPhone apps and source code, and gives a report with a grade, the problems and how to fix them. A person picks a sample, chooses the tests, watches them run, reads the report and marks problems as fine. White pages beside one light blue field, large dark blue numbers, cobalt blue buttons, and a line drawing of white sheets in a pile, one for each group of tests, with a small key for every test. Similar to a test lab, website checker or app scanner.">`)
     .replace('<link rel="stylesheet" href="style.css">', () => `<style>${CSS}</style>`)
     .replace('<body>', () => `<body>\n${note}`)
+    // keep-input.html: when the page is published on claude.ai, a new version puts back what people typed. It does nothing elsewhere.
+    .replace('</body>', () => `${read('prototype', 'keep-input.html')}</body>`)
     .replace(/<script src="icons\.js">[^]*<script src="app\.js"><\/script>/, () => `<script>window.QA_SAMPLE = ${inside(JSON.stringify(sample))};\n${['methods.js', 'scoring.js', 'fine.js'].map(module).join('\n')}</script>\n${[read('public', 'icons.js'), read('prototype', 'api.js'), read('public', 'view.js'), read('public', 'app.js')].map((js) => `<script>\n${inside(js)}</script>`).join('\n')}`);
   const out = path.join(__dirname, 'qa-tester-prototype.html');
-  // keep-input.html: when the page is published on claude.ai, a new version puts back what people typed. It does nothing elsewhere.
-  fs.writeFileSync(out, html.replace('</body>', () => `${read('prototype', 'keep-input.html')}</body>`));
+  fs.writeFileSync(out, html);
   console.log(`${out}: ${(html.length / 1e6).toFixed(1)} MB, ${runs.length} recorded runs, ${kept.size} pictures`);
 })();

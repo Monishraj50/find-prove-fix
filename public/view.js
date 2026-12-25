@@ -309,7 +309,7 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
       const box = document.createElement('dialog'), close = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Close' });
       box.className = 'zoom';
       const whole = a.dataset.whole && JSON.parse(a.dataset.whole), src = a.getAttribute('href'); // a proof: the whole picture, moved to the marked place
-      if (whole) { box.innerHTML = `<div class="whole" style="width:clamp(${Math.min(900, whole.size[0])}px,96vw,${whole.size[0]}px)">${marked(esc(src), whole, [0, 0, ...whole.size], a.querySelector('img').alt, { now: true })}</div>`; box.prepend(close); }
+      if (whole) { box.innerHTML = `<div class="whole" style="width:clamp(${Math.min(900, whole.size[0])}px,min(96vw,calc((94vh - 60px)*${(whole.size[0] / whole.size[1]).toFixed(3)})),${whole.size[0]}px)">${marked(esc(src), whole, [0, 0, ...whole.size], a.querySelector('img').alt, { now: true })}</div>`; box.prepend(close); }
       else box.append(close, Object.assign(document.createElement('img'), { src, alt: a.firstElementChild.alt }));
       box.addEventListener('click', (x) => { if (!/^(IMG|I|EM)$/.test(x.target.tagName)) box.close(); });
       box.addEventListener('close', () => { box.remove(); a.focus(); });
