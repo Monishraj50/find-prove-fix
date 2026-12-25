@@ -121,7 +121,8 @@ debugging" on the phone, connect it and tap "Allow". The app is installed, used,
 settings back. A small helper that reads the screen (6 KB, source in `src/apps/reader`) is copied to the phone and deleted at
 the end. Use a phone without private data. An app that is already on the phone is only touched with `--replace`.
 Buttons such as "Delete" or "Buy" are not pressed, except by "Random use", which taps anywhere. So log in with a test account.
-Trying every screen takes up to 15 minutes. For a large app, allow more: `node cli.js my-app.apk --phone --minutes 60`.
+Trying every screen takes up to 15 minutes. For a large app, allow more: `node cli.js my-app.apk --phone --minutes 60`. A complete
+test with journeys and personas takes 15 to 45 minutes, and on a slow virtual phone an hour.
 
 **No phone?** Google's free [Android Studio](https://developer.android.com/studio) contains virtual phones. Open its
 Device Manager, create a phone and start it. QA Tester finds it by itself, and Platform-Tools are already included.

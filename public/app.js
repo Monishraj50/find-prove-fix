@@ -70,7 +70,7 @@
     $('flows').placeholder = kind === 'web' ? 'test: Buy something\nopen /shop\nclick Put in cart\nexpect text In your cart' : 'test: Log in\nclick Sign in\nfill Email with me@example.com\nexpect text Welcome';
     $('more-info').textContent = kind === 'web' ? 'Pages, screens, personas, login, journeys, API and visitors' : 'Personas, login, journeys and time';
     drawPeople();
-    const long = phone() ? ['15 minutes', '8 minutes'] : TIME[l], about = (t) => (/^\d/.test(t) ? `about ${t}` : t);
+    const long = phone() ? ['15 to 45 minutes', '10 to 25 minutes'] : TIME[l], about = (t) => (/^\d/.test(t) ? `about ${t}` : t);
     picked[l] ||= new Set(every.map((m) => m.id));
     const mine = possible.filter((m) => picked[l].has(m.id));
     $('full-info').textContent = `${many(possible.length, 'test')}, ${long[0]}`;
