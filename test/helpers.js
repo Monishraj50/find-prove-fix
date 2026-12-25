@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const assert = require('node:assert');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const { runTest } = require('../src/web');
 
 // Tests never leave this computer: every other address goes to a proxy that does not exist.
@@ -76,6 +76,19 @@ async function check(routes, run = {}, { tls, start = '/', keep } = {}) {
   }
 }
 
+/** Starts the dashboard on its own port and with its own folder of reports. */
+async function dashboard(use) {
+  const port = 3900 + Math.floor(Math.random() * 90), dir = tmp(), base = `http://localhost:${port}`;
+  const program = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT: port, QA_REPORTS: dir, DEMO_PORT: 0, ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: path.join(dir, '..', path.basename(dir) + '-phone') } });
+  const get = async (p, o) => { const r = await fetch(base + p, o); return { status: r.status, type: r.headers.get('content-type'), text: await r.text(), get json() { return JSON.parse(this.text); } }; };
+  const post = (p, b) => get(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  const events = async (id) => (await get(`/api/tests/${id}/events`)).text.trim().split('\n\n').map((e) => JSON.parse(e.slice(e.indexOf('data: ') + 6)));
+  try {
+    for (let i = 0; i < 60 && !(await fetch(base).catch(() => 0)); i++) await wait(100);
+    await use({ port, base, dir, get, post, events, send: async (file, name = path.basename(file)) => get(`/api/files?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fs.readFileSync(file) }) });
+  } finally { program.kill('SIGTERM'); await new Promise((r) => { program.on('close', r); setTimeout(r, 3000); }); fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 /** Findings whose "method: title detail" matches. */
 const find = (r, re) => r.pages.flatMap((p) => p.issues.map((i) => ({ ...i, page: p.url }))).filter((i) => re.test(`${i.method}: ${i.title} ${i.detail}`));
 const show = (list) => list.map((i) => `${i.severity} ${i.method}: ${i.title} | ${String(i.detail).slice(0, 160)} (${i.page})`).join('\n');
@@ -84,4 +97,4 @@ const none = (r, ...patterns) => { for (const re of patterns) assert.equal(show(
 /** Everything except notes, which are hints and not problems. */
 const problems = (r) => show(find(r, /./).filter((i) => i.severity !== 'info'));
 
-module.exports = { SAFE, BASE, html, good, serve, check, find, show, has, none, problems, tmp, wait };
+module.exports = { SAFE, BASE, html, good, serve, check, find, show, has, none, problems, tmp, wait, dashboard };

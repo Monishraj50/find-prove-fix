@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
-const { good, serve, wait, tmp } = require('./helpers');
+const { good, serve, wait, tmp, dashboard } = require('./helpers');
 const ROOT = path.join(__dirname, '..'), APPS = path.join(__dirname, 'apps');
 const reports = tmp();
 test.after(() => fs.rmSync(reports, { recursive: true, force: true }));
@@ -36,19 +36,6 @@ test('command line: exit codes, choice of tests and output folder', async () => 
   // QA_REPORTS decides where reports go: "mine" and one folder for each of the other two.
   assert.equal(fs.readdirSync(reports).filter((d) => fs.existsSync(path.join(reports, d, 'report.json'))).length, 3);
 });
-
-/** Starts the dashboard on its own port and with its own folder of reports. */
-async function dashboard(use) {
-  const port = 3900 + Math.floor(Math.random() * 90), dir = tmp(), base = `http://localhost:${port}`;
-  const program = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: port, QA_REPORTS: dir, DEMO_PORT: 0, ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: path.join(dir, '..', path.basename(dir) + '-phone') } });
-  const get = async (p, o) => { const r = await fetch(base + p, o); return { status: r.status, type: r.headers.get('content-type'), text: await r.text(), get json() { return JSON.parse(this.text); } }; };
-  const post = (p, b) => get(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
-  const events = async (id) => (await get(`/api/tests/${id}/events`)).text.trim().split('\n\n').map((e) => JSON.parse(e.slice(e.indexOf('data: ') + 6)));
-  try {
-    for (let i = 0; i < 60 && !(await fetch(base).catch(() => 0)); i++) await wait(100);
-    await use({ port, dir, get, post, events, send: async (file, name = path.basename(file)) => get(`/api/files?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fs.readFileSync(file) }) });
-  } finally { program.kill('SIGTERM'); await new Promise((r) => { program.on('close', r); setTimeout(r, 3000); }); fs.rmSync(dir, { recursive: true, force: true }); }
-}
 
 test('dashboard: wrong input is refused before anything starts', () => dashboard(async ({ get, post, send, dir }) => {
   const web = { kind: 'web', target: 'http://localhost:1' };

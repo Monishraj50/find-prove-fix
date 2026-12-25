@@ -3,8 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
-const { good, serve, wait, tmp } = require('./helpers');
+const { good, serve, dashboard } = require('./helpers');
 const { keep } = require('../src/settings');
 const { parseFlows } = require('../src/web/journeys');
 const { parseApiList } = require('../src/web/api');
@@ -31,11 +30,10 @@ test('a run does not start while a password is missing', () => {
 
 test('"Test again" in the dashboard', { timeout: 120000 }, async () => {
   const site = await serve({ '/': good('<a href="/account">Account</a>'), '/account': good('<form><label>User <input name="u"></label><label>Password <input type="password" name="p"></label><button>Log in</button></form>') });
-  const port = 3800 + Math.floor(Math.random() * 90), dir = tmp(), program = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT: port, QA_REPORTS: dir } }), browser = await launch();
-  try {
-    const base = `http://localhost:${port}`, p = await browser.newPage(), bad = [];
+  const browser = await launch();
+  try { await dashboard(async ({ base, dir }) => {
+    const p = await browser.newPage(), bad = [];
     p.on('pageerror', (e) => bad.push(e.message)); p.setDefaultTimeout(15000);
-    for (let i = 0; i < 60 && !(await fetch(base).catch(() => 0)); i++) await wait(100);
     await p.goto(base);
     const login = `open /account\nfill User with mia\nfill Password with green-leaf-77\nclick Log in`, now = () => p.evaluate(() => { const v = (id) => document.getElementById(id).value, on = (q) => [...document.querySelectorAll(q)].filter((i) => i.checked).map((i) => i.value); return { address: v('address'), login: v('login'), flows: v('flows'), pages: v('most-pages'), depth: on('[name=depth]')[0], tests: [...document.querySelectorAll('[data-test]')].filter((i) => i.checked).map((i) => i.dataset.test).sort(), screens: on('#screens input'), people: on('#crowd input'), again: document.getElementById('again').checked }; });
     await p.fill('#address', site.url); await p.click('#more > summary'); await p.fill('#login', login); await p.fill('#flows', 'open /\nexpect text Account'); await p.fill('#most-pages', '3'); await p.uncheck('#screens [value=tablet]'); await p.uncheck('#crowd [value=blind]'); await p.uncheck('#again');
@@ -57,5 +55,5 @@ test('"Test again" in the dashboard', { timeout: 120000 }, async () => {
     assert.deepEqual(bad, []);
     const files = fs.readdirSync(dir, { recursive: true }).filter((f) => /\.(json|html|csv|xml)$/.test(f));
     assert.ok(files.length >= 8); for (const f of files) assert.ok(!fs.readFileSync(path.join(dir, f), 'utf8').includes('green-leaf-77'), f);
-  } finally { await browser.close(); program.kill('SIGTERM'); await new Promise((r) => { program.on('close', r); setTimeout(r, 3000); }); await site.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  }); } finally { await browser.close(); await site.close(); }
 });
