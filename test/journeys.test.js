@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const { good, check, has, tmp } = require('./helpers');
 const { parseFlows } = require('../src/web/journeys');
+const { sentence } = require('../src/steps');
 
 const login = { '/': good('<form action="/in" method="post"><label>User <input name="u"></label><label>Password <input name="p" type="password"></label><label>Color <select name="c"><option>Red<option>Blue</select></label><label><input type="checkbox" name="t"> Terms</label><button>Log in</button></form>'), '/in': { ...good('<p>Welcome back</p><p><a href="/home">Home</a></p>'), headers: { 'set-cookie': 'id=7; HttpOnly' } }, '/home': (q) => (/id=7/.test(q.headers.cookie || '') ? good('<p>Your orders</p><p><a href="/inside">Inside</a></p>', { title: 'Home' }) : good('<p>Please log in</p>', { title: 'Login' })), '/inside': good('<button onclick="secretBug()">Try me</button>', { title: 'Inside' }) };
 test('journeys: every kind of step works, failures are explained, passwords stay secret', async () => {
@@ -27,4 +28,9 @@ test('login steps open the pages behind the login for all tests', async () => {
 });
 test('a journey with an unknown step is refused with its line number', () => {
   assert.throws(() => parseFlows('open /\ndance'), /line 2.*Use for example/);
+});
+test('written steps become plain sentences for the report', () => {
+  const [{ steps }] = parseFlows('open /shop\nfill Email with a@b.com\nfill Name with Bo Smith\nfill Password with green\nchoose Blue in Color\ncheck Terms\nuncheck News\nclick Log in\npress Enter\nwait 1\nexpect text Welcome\nexpect no text Error\nexpect url /home\nexpect title Shop');
+  assert.deepEqual(steps.map((s) => sentence(s)), ['Open /shop', 'Type a@b.com into "Email"', 'Type "Bo Smith" into "Name"', 'Type •••• into "Password"', 'Choose "Blue" in "Color"', 'Tick "Terms"', 'Take away the tick from "News"', 'Click "Log in"', 'Press Enter', 'Wait 1 second', 'Look for the text "Welcome"', 'Check that the text "Error" is not there', 'Check that the address contains /home', 'Check that the title contains "Shop"']);
+  assert.deepEqual([sentence(steps[7], true), sentence({ action: 'press', target: 'back' }, true)], ['Tap "Log in"', 'Go back']);
 });

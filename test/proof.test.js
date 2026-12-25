@@ -93,7 +93,7 @@ test('passwords and keys never get into a proof', async () => {
   const r = await check({ '/': page(''), '/login': async (q) => (q.method === 'POST' ? page(`Wrong password: ${(await body(q)).get('p')}`) : page('')) }, { only: ['journeys'], flows: 'fill User with mia\nfill Password with green-leaf-7\nclick Log in\nexpect text Hello' });
   const p = proofOf(r, /User journey fails/);
   assert.ok(!JSON.stringify({ ...r, hits: null }).includes('green-leaf-7'));
-  assert.ok(p.picture && p.steps.some((s) => s === 'Fill Password with ••••'), JSON.stringify(p));
+  assert.ok(p.picture && p.steps.some((s) => s === 'Type •••• into "Password"'), JSON.stringify(p));
   assert.equal(hide('{"access_token":"abc123","name":"Mia"} /x?key=secret1&a=2 Authorization: Bearer abcdefgh12'), '{"access_token":"••••","name":"Mia"} /x?key=••••&a=2 Authorization: Bearer ••••');
   assert.equal(hide('password: document.getElementById("p")'), 'password: document.getElementById("p")');
 });

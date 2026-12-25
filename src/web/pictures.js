@@ -21,7 +21,7 @@ function album(outDir) {
   const count = new Map(), same = new Map(), folder = path.join(outDir, 'proof');
   fs.mkdirSync(folder, { recursive: true });
   return {
-    next: () => `proof/${++last}.jpg`,
+    next: (type = 'jpg') => `proof/${++last}.${type}`,
     at: (file) => path.join(outDir, file),
     /** Two pictures that look exactly the same need only one file. Returns the name of the file that stays. */
     once(file) {

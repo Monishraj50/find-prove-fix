@@ -7,6 +7,7 @@ const { guardedContext, clearOverlays } = require('./browser');
 const { onlyReads } = require('./safety');
 const { snap, inside } = require('./pictures');
 const { HIDE } = require('../settings');
+const { sentence } = require('../steps');
 const { firstLine } = require('../util');
 
 const MINUTES = 5;
@@ -124,13 +125,13 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   const luck = String(Math.floor(1e5 + Math.random() * 9e5)), fill = (t) => (typeof t === 'string' ? t.replaceAll('$RANDOM', luck) : t);
   flow = { ...flow, steps: flow.steps.map((s) => ({ ...s, target: fill(s.target), value: fill(s.value) })) }; // for things that work only once, such as a new account
   const began = Date.now(), r = { name: flow.name, passed: true, steps: [], actions: 0, keys: 0, popups: 0, problems: [], errors: [], cut: [], erred: false };
-  const secret = (text) => flow.steps.filter((s) => s.secret && s.value).reduce((t, s) => [s.value, encodeURIComponent(s.value)].reduce((x, v) => x.split(v).join(HIDE), t), String(text)), sentence = (s) => s.line[0].toUpperCase() + s.line.slice(1);
+  const secret = (text) => flow.steps.filter((s) => s.secret && s.value).reduce((t, s) => [s.value, encodeURIComponent(s.value)].reduce((x, v) => x.split(v).join(HIDE), t), String(text)), say = (s) => sentence(s, touch);
   /** Something a person would notice, with a picture of this moment. */
   const problem = async (id, detail, places) => {
     if (r.problems.some((p) => p.id === id && p.detail === detail)) return;
     const p = { id, detail };
     r.problems.push(p);
-    p.proof = { ...(await snap(page, book, places)), did: flow.steps.slice(0, now + 1).map(sentence) };
+    p.proof = { ...(await snap(page, book, places)), did: flow.steps.slice(0, now + 1).map(say) };
   };
   const set = { ...options, ...screen, ...(has('dark') && { colorScheme: 'dark' }), ...(has('zone') && { locale: 'is-IS', timezoneId: zone, extraHTTPHeaders: { 'Accept-Language': 'is-IS,is;q=0.9,en-US;q=0.8,en;q=0.7' } }) };
   const size = touch || has('large') ? screen.viewport : { width: 1024, height: 640 }, video = film ? { recordVideo: { dir: shotDir, size } } : {};
@@ -277,7 +278,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   const measure = async (el, s) => {
     const m = await el.evaluate((e) => { const b = e.getBoundingClientRect(), c = getComputedStyle(e); return { far: b.top / innerHeight, button: e.matches('button,input,[role=button]'), cut: c.overflowX !== 'visible' && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 2 }; }, undefined, { timeout: 2000 }).catch(() => ({}));
     if (m.button && m.far > 3.5) r.far = Math.max(r.far || 0, Math.round(m.far)), r.farStep = s.line;
-    if (m.cut) { r.cut.push(place(s)); if (book) (r.cutAt ||= {})[place(s)] = { ...(await snap(page, book, [await el.elementHandle().catch(() => null)])), did: flow.steps.slice(0, now + 1).map(sentence) }; }
+    if (m.cut) { r.cut.push(place(s)); if (book) (r.cutAt ||= {})[place(s)] = { ...(await snap(page, book, [await el.elementHandle().catch(() => null)])), did: flow.steps.slice(0, now + 1).map(say) }; }
   };
   const hit = async (el, s, time = limit) => {
     if (has('keys')) return keyPress(el, place(s));
@@ -477,7 +478,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
       const raw = await page.evaluate(() => document.body.innerText).catch(() => ''), text = has('translated') ? untranslate(raw) : raw, wrong = text.match(BROKEN_NAME);
       if (r.renamed && wrong) await problem('brokenName', `"${text.slice(Math.max(0, wrong.index - 5), wrong.index + 20).replace(/\s+/g, ' ').trim()}" instead of "${r.renamed}"`, [{ text: wrong[0], words: wrong[0] }]);
       if (r.date && written(r.date.typed).some((d) => text.includes(d))) r.date.right = true;
-      else if (r.date) for (const move of [-1, 1]) { const d = written(r.date.typed, move).find((x) => text.includes(x)); if (d && !r.date.other) { r.date.other = d; r.date.proof = { ...(await snap(page, book, [{ text: d, words: d }])), did: flow.steps.slice(0, now + 1).map(sentence) }; } }
+      else if (r.date) for (const move of [-1, 1]) { const d = written(r.date.typed, move).find((x) => text.includes(x)); if (d && !r.date.other) { r.date.other = d; r.date.proof = { ...(await snap(page, book, [{ text: d, words: d }])), did: flow.steps.slice(0, now + 1).map(say) }; } }
     }
   };
   /** When a step fails on an error page, that page is the reason. */
@@ -503,7 +504,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   await page.screenshot({ path: path.join(shotDir, shot), timeout: 10000 }).then(() => { r.screenshot = `screenshots/${shot}`; }).catch(() => {});
   if (!r.passed) r.proof = {
     ...(r.screenshot && window_ && { picture: r.screenshot, size: [window_.width, window_.height], marks: [box && inside([box.x, box.y, box.width, box.height], [window_.width, window_.height])].filter(Boolean) }),
-    did: flow.steps.slice(0, r.steps.length).map(sentence), see: secret(r.error), log: [['Address at the end', secret(r.url)], ['Console', secret([...new Set(r.errors)].slice(0, 4).join('\n'))]],
+    did: flow.steps.slice(0, r.steps.length).map(say), see: secret(r.error), log: [['Address at the end', secret(r.url)], ['Console', secret([...new Set(r.errors)].slice(0, 4).join('\n'))]],
   };
   if (keepSession) r.session = await ctx.storageState();
   const films = ctx.pages().map((p) => p.video()).filter((v) => v && v !== film1); // only the first tab is shown

@@ -68,18 +68,44 @@ function readCrashes(log, pkg) {
     } else if (tag === 'DEBUG') {
       const p = text.match(/>>> ([\w.]+)\S* <<</);
       if (p) out.push(now = { kind: 'native', key: `${time}/${pid}`, process: p[1], lines: [] });
-      else if (now?.kind === 'native' && /^signal \d+/.test(text)) now.message = text.split(',')[0];
-      else if (now?.kind === 'native' && !now.at && /#00 pc/.test(text)) now.at = text.replace(/^\s*#00 pc \w+\s+/, '').split('/').pop();
+      else if (now?.kind === 'native') {
+        if (/^\s*(signal \d|Cause: |Abort message: |#\d\d pc )/.test(text)) now.lines.push(text.trim().replace(/ \/\S*\/(?=[^/\s]+)/, ' ')); // without the long folder of the app on the phone
+        if (/^signal \d+/.test(text)) now.message = text.split(',')[0];
+        else if (!now.at && /#00 pc/.test(text)) { now.at = text.replace(/^\s*#00 pc \w+\s+/, '').split('/').pop(); now.mark = now.lines.at(-1); }
+      }
     }
   }
   return out.filter((c) => c.process === pkg).map((c) => {
-    if (c.kind === 'freeze') return { ...c, title: 'App freezes', text: c.message || 'No answer for several seconds' };
+    if (c.kind === 'freeze') return { ...c, title: 'App freezes', text: c.message || 'No answer for several seconds', lines: [c.message].filter(Boolean) };
     if (c.kind === 'native') return { ...c, title: 'App crashes in its native code', text: `${c.message || ''}${c.at ? ` in ${c.at}` : ''}` };
     // The last "Caused by" names the real reason. The first line of the app's own code shows the place.
     const from = Math.max(0, c.lines.findLastIndex((l) => /^Caused by: /.test(l))), [, error = 'unknown error', message = ''] = (c.lines[from] || '').match(/^(?:Caused by: )?([\w.$]+)(?::\s*(.*))?$/) || [];
-    const frames = c.lines.slice(from + 1).filter((l) => /^at /.test(l)), at = (frames.find((l) => l.startsWith(`at ${pkg.split('.').slice(0, 2).join('.')}`)) || c.lines.find((l) => l.startsWith(`at ${pkg.split('.').slice(0, 2).join('.')}`)) || frames[0] || '').slice(3);
-    return { ...c, title: `App crashes: ${error.split('.').pop()}`, text: `${message}${at ? ` at ${at}` : ''}` };
+    const frames = c.lines.slice(from + 1).filter((l) => /^at /.test(l)), mark = frames.find((l) => l.startsWith(ownCode(pkg))) || c.lines.find((l) => l.startsWith(ownCode(pkg))) || frames[0] || '', at = mark.slice(3);
+    return { ...c, mark: mark || c.lines[from], title: `App crashes: ${error.split('.').pop()}`, text: `${message}${at ? ` at ${at}` : ''}` };
   });
+}
+/** How a place in the app's own code begins. Its parts often have names of their own below the first two words. */
+const ownCode = (pkg) => `at ${pkg.split('.').slice(0, 2).join('.')}`;
+/** What an app was doing when it froze, from "dumpsys dropbox --print data_app_anr": the part about its main thread. Returns { lines, mark }, the marked one is in the app's own code. */
+function mainThread(text, pkg) {
+  const last = text.split(/^={20,}\r?$/m).filter((t) => t.split(/\r?\n/).includes(`Process: ${pkg}`)).at(-1) || '', from = last.search(/^"main" /m);
+  const lines = from < 0 ? [] : last.slice(from).split(/\r?\n\r?\n/)[0].split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('|'));
+  return { lines, mark: lines.find((l) => l.startsWith(ownCode(pkg))) || lines.find((l) => /^at /.test(l)) };
+}
+/** What a developer reads first, line by line: each error with the places right below it, and every place in the app's own code. The place that the report names is marked. */
+function crashLines({ lines, mark }, pkg) {
+  const marked = lines.lastIndexOf(mark), out = [];
+  let below = 0, left = false;
+  for (const [i, l] of lines.entries()) {
+    const place = /^(at |- |#\d\d pc |\.\.\. \d+ more)/.test(l);
+    below = place ? below + 1 : 0;
+    if (below > 2 && i !== marked && !l.startsWith(ownCode(pkg)) && !(l.startsWith('#') && below < 9)) { if (!left) out.push(['', '    …']); left = true; continue; }
+    left = false;
+    out.push(['', `${place ? '    ' : ''}${l.slice(0, 220)}`, ...(i === marked ? [1] : [])]);
+  }
+  if (out.length <= 22) return out;
+  const from = Math.max(3, Math.min(out.findIndex(([, , wrong]) => wrong) - 8, out.length - 18)); // the marked place must be among the lines that are shown
+  return [...out.slice(0, 3), ...(from > 3 ? [['', '    …']] : []), ...out.slice(from, from + 18)];
 }
 
 const plain = (s) => s.replace(/&#x?([\da-f]+);/gi, (m, n) => String.fromCodePoint(parseInt(n, /x/i.test(m) ? 16 : 10))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -144,4 +170,4 @@ function aim(n, bars = []) {
   return [[5, 5], [5, 8], [5, 2], [2, 5], [8, 5], [2, 8], [8, 8], [5, 9.5], [5, 0.5]].map(([x, y]) => [a + (c - a) * x / 10, b + (d - b) * y / 10]).find(([x, y]) => !above.some((o) => x >= o[0] && x <= o[2] && y >= o[1] && y <= o[3])) || null;
 }
 
-module.exports = { listPhones, pickPhone, readCrashes, readScreen, spoken, called, aim, tapArea, quote };
+module.exports = { listPhones, pickPhone, readCrashes, crashLines, mainThread, readScreen, spoken, called, aim, tapArea, quote };

@@ -3,19 +3,20 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { find, show, has, tmp } = require('./helpers');
+const { find, show, has, tmp, proofOf, markedIn, unproven } = require('./helpers');
 const { runAppTest } = require('../src/apps');
 const { PNG } = require('pngjs');
-const { readCrashes, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
+const { readCrashes, crashLines, readScreen, called, pickPhone, aim } = require('../src/apps/adb');
 const { checkScreen, underBars, tooLarge, signature, risky, visible, belowZero } = require('../src/apps/phone');
+const { phonePictures, tapOn } = require('../src/apps/phone-proof');
 
 const JOURNEY = 'test: Log in\nfill Email with bo@example.com\nfill Password with abc\nclick Log in\nexpect text Welcome bo@example.com\ncheck Newsletter\npress back\nclick Products\nclick Hat\nexpect text 20 euros\nexpect no text Umbrella\npress back\nclick Umbrella\nexpect text umbrella\npress back\nclick Red shoes';
 async function phone(app, { mode = '', installed, ...opts } = {}) {
-  const memory = `${tmp()}/phone.json`;
+  const memory = `${tmp()}/phone.json`, dir = tmp();
   if (installed) fs.writeFileSync(memory, JSON.stringify({ log: [], set: {}, installed: true, t: 0, history: [], leaked: 1 }));
   Object.assign(process.env, { ADB_PATH: path.join(__dirname, 'fake-adb.js'), FAKE_PHONE: memory, FAKE_APP: app, FAKE_MODE: mode, QA_PHONE_PACE: '0.04' });
-  const { report } = await runAppTest(path.join(__dirname, 'apps/shop.apk'), { phone: true, seed: 7, outDir: tmp(), ...(!opts.only && !opts.everything && { skip: ['personas'] }), ...opts });
-  return { ...report, phone: JSON.parse(fs.readFileSync(memory, 'utf8')), note: (id) => report.methods.find((m) => m.id === id).note };
+  const { report } = await runAppTest(path.join(__dirname, 'apps/shop.apk'), { phone: true, seed: 7, outDir: dir, ...(!opts.only && !opts.everything && { skip: ['personas'] }), ...opts });
+  return { ...report, dir, phone: JSON.parse(fs.readFileSync(memory, 'utf8')), note: (id) => report.methods.find((m) => m.id === id).note };
 }
 const onPhone = (r) => show(find(r, /./).filter((i) => i.device && i.severity !== 'info'));
 
@@ -29,6 +30,22 @@ test('a buggy app: everything planted is found, risky buttons stay untouched, se
   assert.deepEqual([p.installed, p.night, p.airplane, p.saver, p.battery, p.set['system font_scale'], p.set['system accelerometer_rotation'], p.set['system user_rotation'], p.set['global animator_duration_scale']], [false, 'no', false, false, 'reset', '1.0', '1', undefined, undefined]);
   assert.match(r.pages.map((x) => x.url).join(), /Main,Home,Products,Product/);
   assert.ok(r.pages[1].screenshots.phone);
+  // Every problem has its proof: the way there, the marked place, and what Android wrote down.
+  assert.deepEqual(unproven(r).filter((t) => t !== 'Say which data the app collects'), []);
+  const begin = ['Install the app on Pretend Phone, Android 16', 'Open it'], fields = 'Type test@example.com into "Email", any password into "password"', way = (re) => { const p = proofOf(r, re); return [p.steps.slice(begin.length), p.see]; }, menu = proofOf(r, /clicking: App crashes: NullPointerException/);
+  assert.deepEqual([menu.steps, menu.see, menu.size, menu.marks], [[...begin, fields, 'Tap the button without a name (menu)'], 'The app closes by itself', [360, 720], [[310, 30, 24, 24]]]);
+  assert.deepEqual(markedIn(menu), [['Crash log (adb logcat)', '', 'at com.demo.shop.Menu.show(Menu.java:42)']]); assert.deepEqual(menu.log, [['Full log', 'adb logcat -d -b crash']]);
+  assert.deepEqual(way(/Product until the number is below zero/), [[fields, 'Tap "Products"', 'Tap "Red shoes"', 'Tap "Fewer" 3 times, until the number is below zero'], 'The app closes by itself']);
+  assert.deepEqual(way(/While refusing a permission/)[0], [fields, 'Tap "Take photo"', 'Refuse what the app asks for: "Allow Shop to take pictures?"']);
+  assert.deepEqual(way(/While typing a very long text/)[0], ['Type a text of 448 letters into the fields', 'Tap "Log in"']);
+  assert.deepEqual(way(/App freezes/), [[fields, 'Tap "Products"', 'Tap "Red shoes"', 'Tap "Check stock"'], 'It does not react any more']);
+  assert.deepEqual(way(/Typed text is lost/), [['Type Turned42 into "Email"', 'Turn the phone sideways'], '"Email" is empty again']);
+  assert.deepEqual(way(/User journey fails/), [['Tap "Products"', 'Look for the text "Unicorn"'], 'The text "Unicorn" did not appear']);
+  assert.deepEqual(proofOf(r, /battery saver/).steps, [begin[0], 'Switch on the battery saver of the phone', 'Open the app']); assert.match(JSON.stringify(proofOf(r, /random use/).log), /adb shell monkey -p com\.demo\.shop -s 7 .* 600"/);
+  assert.match(markedIn(proofOf(r, /written to the phone log/))[0][2], /login with test@example\.com ••••$/); assert.match(markedIn(proofOf(r, /Buttons without a name/))[0][2], /<ImageButton resource-id="menu" text="" content-desc=""> +24 x 24 dp$/);
+  assert.deepEqual(proofOf(r, /largest text size/).marks, [[16, 690, 328, 30]]); assert.ok(!['report.json', 'index.html', 'problems.csv'].some((f) => fs.readFileSync(path.join(r.dir, f), 'utf8').includes('geheim')), 'the typed password is nowhere in the report');
+  const used = r.proofs.map((p) => p.picture).filter(Boolean);
+  assert.ok(used.length > 12 && used.every((f) => fs.existsSync(path.join(r.dir, f)))); assert.deepEqual(fs.readdirSync(path.join(r.dir, 'proof')).filter((f) => !used.includes(`proof/${f}`)), [], 'no picture is left over');
 });
 test('what happens only once: a crash still counts, everything else does not', async () => {
   const r = await phone('clean', { mode: 'flaky', flows: JOURNEY }), list = (l) => l.map((p) => `${p.method}: ${p.title}`).sort(), open = r.problems.filter((p) => p.severity !== 'info' && p.where[0].device);
@@ -131,6 +148,7 @@ test('problems with the connection are explained', async () => {
 test('formats of older and newer phones', () => {
   const log = ['12-23 10:00:01.123  900  920 E ActivityManager: ANR in com.a.b (com.a.b/.Main)', '12-23 10:00:01.123  900  920 E ActivityManager: PID: 77', '12-23 10:00:01.123  900  920 E ActivityManager: Reason: Input dispatching timed out', '12-23 10:00:02.000  500  500 F DEBUG   : pid: 77, tid: 77, name: com.a.b  >>> com.a.b <<<', '12-23 10:00:02.000  500  500 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0', '12-23 10:00:02.000  500  500 F DEBUG   :       #00 pc 0000000000012345  /data/app/com.a.b/lib/arm64/libgame.so (draw+12)', '12-23 10:00:03.000  12  12 E AndroidRuntime: FATAL EXCEPTION: main', '12-23 10:00:03.000  12  12 E AndroidRuntime: Process: com.other, PID: 12', '12-23 10:00:03.000  12  12 E AndroidRuntime: java.lang.Error: x'].join('\n');
   assert.deepEqual(readCrashes(log, 'com.a.b').map((c) => `${c.title}: ${c.text}`), ['App freezes: Input dispatching timed out', 'App crashes in its native code: signal 11 (SIGSEGV) in libgame.so (draw+12)']);
+  assert.deepEqual(crashLines(readCrashes(log, 'com.a.b')[1], 'com.a.b'), [['', 'signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0'], ['', '    #00 pc 0000000000012345  libgame.so (draw+12)', 1]]);
   const ui = readScreen(`<hierarchy rotation="0"><node text="" resource-id="a:id/row" class="android.widget.LinearLayout" package="a" content-desc="" clickable="true" enabled="true" bounds="[0,0][100,90]"><node text="Tom &amp; &quot;Jo&quot; &#10;x" class="android.widget.TextView" package="a" bounds="[0,-5][100,50]" /></node></hierarchy>`);
   assert.deepEqual([ui.length, called(ui[0]), ui[1].box], [2, 'Tom & "Jo" x', [0, -5, 100, 50]]); assert.equal(readScreen('ERROR: could not get idle state.'), null);
   assert.deepEqual(readScreen('<hierarchy><node text="a > b/>" class="x.EditText" bounds="[0,0][1,1]" /><node text="c" /></hierarchy>').map((n) => n.text), ['a > b/>', 'c']);
@@ -153,6 +171,23 @@ test('an app that forbids pictures of its screens is still tested completely', a
   const r = await phone('clean', { mode: 'secret', only: ['clicking'] }), way = (x) => x.pages.slice(1).flatMap((p) => p.actions.map((a) => `${a.label}: ${a.result}`));
   assert.match(r.methods.find((m) => m.id === 'clicking').note, /forbids pictures of its screens/);
   assert.ok(way(r).length > 5); assert.ok(!way(r).some((x) => /hidden|no reaction/.test(x)), way(r).join('; '));
+});
+test('an app that forbids pictures gets no black ones as a proof, but the way and the log', async () => {
+  const p = proofOf(await phone('buggy', { mode: 'secret', only: ['clicking'], again: false }), /App crashes: NullPointerException/);
+  assert.equal(p.picture, undefined); assert.match(p.steps.at(-1), /^Tap the button without a name \(menu\)$/); assert.equal(markedIn(p).length, 1);
+});
+test('pictures for the proof: large ones become smaller, equal ones are kept once, places are in the units of the app', () => {
+  const dir = tmp(), film = phonePictures(dir, [1080, 2160], 3), png = (w, h, [r, g, b]) => { const p = new PNG({ width: w, height: h }); for (let i = 0; i < p.data.length; i += 4) p.data.set([r, g, b, 255], i); return PNG.sync.write(p); }, seen = (f) => { const p = PNG.sync.read(fs.readFileSync(path.join(dir, f))); return [p.width, p.height, ...p.data.subarray(0, 3)]; };
+  const red = film.view({ png: png(1080, 2160, [200, 10, 20]), boxes: [[0, 90, 540, 240], [-30, 0, 60, 60], [0, 0, 1080, 2160], [0, 3000, 90, 3090]] });
+  assert.deepEqual([red.size, red.marks], [[360, 720], [[0, 30, 180, 50], [0, 0, 20, 20]]], 'a mark around everything, or outside of the screen, says nothing'); assert.deepEqual(seen(red.picture), [540, 1080, 200, 10, 20]);
+  assert.equal(film.view({ png: png(1080, 2160, [200, 10, 20]) }).picture, red.picture); assert.deepEqual(fs.readdirSync(path.join(dir, 'proof')).length, 1);
+  assert.deepEqual(film.view({ png: png(1080, 2160, [0, 0, 0]) }), {}, 'black: the app forbids pictures');
+  film.has('screenshots/sideways.png', png(2160, 1080, [9, 9, 9])); assert.deepEqual(film.view({ file: 'screenshots/sideways.png', boxes: [[300, 300, 600, 600]] }), { picture: 'screenshots/sideways.png', size: [720, 360], marks: [[100, 100, 100, 100]] });
+  assert.deepEqual(film.view({ file: 'screenshots/unknown.png' }), {});
+});
+test('taps are described the way a person sees them', () => {
+  const says = (label, more) => tapOn({ label, ...more });
+  assert.deepEqual([says('Log in'), says('Offers', { low: 2 }), says('System (next to "Theme")'), says('menu', { nameless: true }), says('Switch (bottom right, number 2)', { nameless: true }), says('Size (large)')], ['Tap "Log in"', 'Scroll down and tap "Offers"', 'Tap "System" (next to "Theme")', 'Tap the button without a name (menu)', 'Tap the button without a name (Switch, bottom right, number 2)', 'Tap "Size (large)"']);
 });
 test('a control counts only if there is something to see at its place', () => {
   const at = (paint, box, size = [100, 200]) => { const png = new PNG({ width: 200, height: 400 }); for (let y = 0; y < 400; y++) for (let x = 0; x < 200; x++) png.data.set([...paint(x, y), 255], (y * 200 + x) * 4); return visible(PNG.sync.write(png), box, size); }; // the picture has twice as many dots
@@ -227,6 +262,10 @@ test('personas in a clean app: everybody arrives, nothing is reported, and the p
 test('personas in a buggy app: double screens, lost text, silence after a mistake, buttons without a name', async () => {
   const r = await phone('buggy', { ...only, flows: `${PEOPLE}\ntest: Menu\nclick login\nclick stock` });
   has(r, /personas: A double tap opens the same screen twice Impatient person, "Look at a hat", At "click Products"/, /Typed text is lost after leaving the app for a while Older person, "Log in", Empty again: Email, Password/, /Login works with a wrong password Careless person/, /spoken names alone Blind person, "Log in", at "fill Password/);
+  const away = proofOf(r, /Typed text is lost after leaving/), wrong = proofOf(r, /Login works with a wrong password/), stuck = proofOf(r, /spoken names alone/);
+  assert.deepEqual([away.marks, away.see], [[[16, 80, 328, 50], [16, 140, 328, 50]], 'Typed text is lost. Empty again: Email, Password']); assert.match(away.steps[2], /^Leave the app before the last step/);
+  assert.deepEqual(wrong.steps.slice(2), ['Type bo@example.com into "Email"', 'Type a wrong password into "Password"', 'Tap "Log in"']); assert.ok(wrong.picture);
+  assert.deepEqual([stuck.steps.slice(2), stuck.see], [['Switch on TalkBack, the screen reader of Android', 'Type bo@example.com into "Email"', 'Type •••• into "Password"'], '"Password" was not found on the screen']); assert.ok(fs.existsSync(path.join(r.dir, stuck.picture)));
   has(await phone('buggy', { ...only, mode: 'login', personas: ['careless'], flows: PEOPLE.split('\ntest')[0] }), /A mistake gets no message Careless person, "Log in", After a wrong password/);
   assert.match(r.personas.people[1].results[1].notes.join(), /only on an emulator/);
 });

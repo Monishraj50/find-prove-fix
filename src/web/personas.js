@@ -6,6 +6,7 @@ const { RISKY_LABEL, isRiskyAddress } = require('./safety');
 const { HABITS, habit } = require('../personas');
 const { HIDE } = require('../settings');
 const { issue, pool, some } = require('../util');
+const { sentence } = require('../steps');
 
 const MOST_GOALS = 5;
 // What a persona notices although the goal is reached. Titles stay the same between runs.
@@ -41,7 +42,6 @@ const noticed = (kind, habits, x, steps) => {
   const did = (x.proof?.did || steps).map((s) => (x.id === 'anyPassword' ? s.replace(HIDE, 'a wrong password') : s)), said = NOTICED[x.id][2];
   return asPersona(kind, habits, { ...x.proof, did, see: /^Empty again/.test(x.detail) ? `${said}. ${x.detail}` : said }, BY[x.id] || []);
 };
-const sentences = (goal) => goal.steps.map((s) => s.line[0].toUpperCase() + s.line.slice(1));
 
 /** Without own journeys: find the most important pages of the menu. Nothing is sent or changed. */
 async function menuGoals(browser, startUrl, pages, site, options) {
@@ -127,7 +127,7 @@ async function tryPersonas(browser, { startUrl, flows, passed, login, people, pa
       const h = why ? habit(why) : { level: 'major', stuck: 'Goal cannot be reached by one kind of visitor', fix: 'Watch the film in the report. Each habit alone causes no trouble, only all of them together.' };
       add(why === 'back' && r.loadedAgain ? 'minor' : h.level, h.stuck, p.name, goal, `at ${say1(r)}`, h.fix, asPersona('web', p.habits, r.proof, why && [why]));
     }
-    for (const x of problems) { const [level, title, , fix] = NOTICED[x.id]; add(level, title, p.name, goal, x.detail, fix, noticed('web', p.habits, x, sentences(goal))); }
+    for (const x of problems) { const [level, title, , fix] = NOTICED[x.id]; add(level, title, p.name, goal, x.detail, fix, noticed('web', p.habits, x, goal.steps.map((s) => sentence(s)))); }
     cell.notes = [...new Set(problems.map((x) => NOTICED[x.id][2]))];
     if (!cell.notes.length) delete cell.notes;
     return cell;
@@ -146,4 +146,4 @@ async function tryPersonas(browser, { startUrl, flows, passed, login, people, pa
   return { issues, table: { goals: goals.map((g) => g.name), auto, people: table }, note: `${reached} of ${tried} tries reached the goal${auto ? '. No journeys were written, so they looked for pages of the menu' : ''}${left > 0 ? `. ${left} more ${left === 1 ? 'journey was' : 'journeys were'} not tried` : ''}` };
 }
 
-module.exports = { tryPersonas, NOTICED, asPersona, noticed, sentences };
+module.exports = { tryPersonas, NOTICED, asPersona, noticed };

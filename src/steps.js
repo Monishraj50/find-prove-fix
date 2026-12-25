@@ -1,6 +1,7 @@
 // How to see a problem with your own eyes: short steps for a person, and what they will see.
 // A check can hand over its own steps: did (after the page is open) and see. The rest is known from the kind of test.
 const DEVICES = require('./devices');
+const { HIDE } = require('./settings');
 
 const TOOLS = 'Open the developer tools (F12)', NETWORK = `${TOOLS}, tab Network, and load the page again`, SOURCE = 'Show the source of the page (Ctrl + U)', HEADERS = `${TOOLS}, tab Network, load the page again and click its first entry`;
 const SCREENS = { Tablet: 'a tablet', 'iPhone size': 'an iPhone', 'Small Android': 'a small Android phone', 'Phone sideways': 'a phone that is turned sideways' };
@@ -10,6 +11,16 @@ const USUAL = {
   functional: [`${TOOLS}, tab Console and tab Network, and load the page again`], security: [HEADERS], speed: [`${TOOLS}, tab Performance, and record while the page loads`], privacy: [`${TOOLS}, tab Network`], api: [NETWORK], accessibility: [SOURCE], seo: [SOURCE], memory: [`${TOOLS}, tab Memory`],
 };
 const SAME = 'Run the same test again', SAID = { load: SAME, stress: SAME };
+
+/** A step of a written journey in plain words. finger: it is done on a phone. */
+function sentence({ action, target, value, secret, line }, finger) {
+  const text = secret ? HIDE : /\s/.test(value) ? `"${value}"` : value, said = {
+    open: `Open ${target}`, fill: value === '' ? `Leave "${target}" empty` : `Type ${text} into "${target}"`, choose: `Choose "${target}" in "${value}"`, check: `Tick "${target}"`, uncheck: `Take away the tick from "${target}"`,
+    click: `${finger ? 'Tap' : 'Click'} "${target}"`, press: finger && /^back$/i.test(target) ? 'Go back' : `Press ${target}`, wait: `Wait ${target} ${target === '1' ? 'second' : 'seconds'}`,
+    text: `Look for the text "${target}"`, noText: `Check that the text "${target}" is not there`, url: `Check that the address contains ${target}`, title: `Check that the title contains "${target}"`,
+  };
+  return said[action] || line[0].toUpperCase() + line.slice(1);
+}
 
 function web(r, page, i) {
   const f = i.proof || {}, url = f.page || page.url, steps = [], screen = Object.values(DEVICES).find((d) => d.name === i.device), size = screen?.options.viewport;
@@ -31,7 +42,7 @@ const INSIDE = { android: 'Open the app file in Android Studio, menu Build, Anal
 /** An app: on a phone it is installed and opened, and then comes what was done. A finding in the file has a place in the file. */
 function app(r, page, i) {
   const f = i.proof || {}, inside = [].concat(f.code || []).find((c) => c?.open)?.open;
-  if (f.phone) return { steps: f.did ? [`Install the app on ${f.phone}`, 'Open it', ...f.did] : [], see: f.see };
+  if (f.phone) return { steps: f.did ? [`Install the app on ${f.phone}`, ...(f.closed ? [] : ['Open it']), ...f.did] : [], see: f.see }; // closed: something is done before it is opened
   return { steps: f.did || (inside ? [INSIDE[r.kind], `Look at ${inside}`] : (f.log || []).some(([name]) => name === 'Command') ? [`${r.kind === 'ios' ? 'On a Mac, open' : 'Open'} a terminal in the folder with the app file`, 'Run the command from the technical details'] : []), see: f.see };
 }
 /** Source code: a command to run, or the line to look at. */
@@ -41,4 +52,4 @@ function code(r, page, i) {
 }
 
 const stepsOf = (r, page, i) => ({ web, android: app, ios: app, code })[r.kind]?.(r, page, i) || { steps: [] };
-module.exports = { stepsOf, NETWORK };
+module.exports = { stepsOf, sentence, NETWORK };

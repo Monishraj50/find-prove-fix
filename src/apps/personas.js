@@ -1,10 +1,13 @@
 // Lets every persona try to reach every goal in an app on a phone. One after the other, because there is only one phone.
 // Whatever goes wrong is tried a second time, compared with a normal user, and followed back to the habit that is the reason.
 const { HABITS, habit } = require('../personas');
-const { NOTICED } = require('../web/personas');
+const { NOTICED, asPersona, noticed } = require('../web/personas');
 const { some } = require('../util');
+const { sentence } = require('../steps');
 
 const MOST_GOALS = 4;
+/** How somebody with these habits comes to the same place. "No account" needs no words: the first step installs the app anyway. only: the habits that are the reason. */
+const theirWay = (habits, proof, only) => (habits?.length ? asPersona('android', habits.filter((h) => h !== 'guest'), proof, only) : proof);
 /** tools: { journey(flow, name, who), can(habit) -> reason why not or '', add, log, loggedIn, login() }. Returns { none } or { table, note }. */
 async function tryOnPhone({ flows, login, goals: found, people, minutes }, { journey, can, add, log, relogin }) {
   const auto = !flows.length && !login, own = [...(login ? [{ ...login, name: 'Log in', login: true }] : []), ...flows];
@@ -23,7 +26,7 @@ async function tryOnPhone({ flows, login, goals: found, people, minutes }, { jou
 
   if (auto) goals = goals.filter((g) => normal.get(g).passed).slice(0, MOST_GOALS); // for example a page behind a form
   if (!goals.length) return { none: 'No journeys were written, and no screen was found that can be a goal' };
-  const findings = [], report = (level, title, who, goal, detail, fix) => { const same = findings.find((f) => f.title === title && f.goal === goal.name && f.detail === detail); if (same) same.who.push(who); else findings.push({ level, title, who: [who], goal: goal.name, detail, fix }); };
+  const findings = [], report = (level, title, who, goal, detail, fix, proof) => { const same = findings.find((f) => f.title === title && f.goal === goal.name && f.detail === detail); if (same) same.who.push(who); else findings.push({ level, title, who: [who], goal: goal.name, detail, fix, proof }); };
   const attempt = async (p, goal, id) => {
     const cell = { goal: goal.name, state: 'reached' }, base = normal.get(goal), skip = (why) => Object.assign(cell, { state: 'skipped', why }), facts = (r) => Object.assign(cell, { actions: r.actions, ms: r.ms, ...(r.screenshot && { screenshot: r.screenshot }), ...(r.video && { video: r.video }) });
     if (Date.now() > end) { late++; return skip('The time was over'); }
@@ -52,10 +55,10 @@ async function tryOnPhone({ flows, login, goals: found, people, minutes }, { jou
       }
       const h = why ? habit(why, 'android') : { level: 'major', stuck: 'Goal cannot be reached by one kind of user', fix: 'Watch the film in the report. Each habit alone causes no trouble, only all of them together.' };
       Object.assign(cell, { state: 'stuck', at: again.failedAt, why: again.error, ...(why && { reason: h.name }) });
-      report(h.level, h.stuck, p.name, goal, `at ${say(again)}`, h.fix);
+      report(h.level, h.stuck, p.name, goal, `at ${say(again)}`, h.fix, theirWay(habits, again.proof, why && [why]));
     }
     const sure = r.problems.filter((x) => again.problems.some((y) => y.id === x.id) || x.id === 'anyPassword');
-    for (const x of sure) { const [level, title, , fix] = NOTICED[x.id]; report(level, title, p.name, goal, x.detail, fix); }
+    for (const x of sure) { const [level, title, , fix] = NOTICED[x.id]; report(level, title, p.name, goal, x.detail, fix, noticed('android', habits.filter((h) => h !== 'guest'), again.problems.find((y) => y.id === x.id) || x, goal.steps.map((s) => sentence(s, true)))); }
     if (sure.length) cell.notes = [...not, ...new Set(sure.map((x) => NOTICED[x.id][2]))];
     return cell;
   };
@@ -64,9 +67,9 @@ async function tryOnPhone({ flows, login, goals: found, people, minutes }, { jou
   const order = table.map((t, i) => i).sort((a, b) => people[a].habits.includes('guest') - people[b].habits.includes('guest'));
   for (const i of order) for (const [j, g] of goals.entries()) { log(`${people[i].name}: ${g.name}`, done++ / (people.length * goals.length)); table[i].results[j] = await attempt(people[i], g, `persona-${i + 1}-${j + 1}`); }
   if (away && login) await relogin();
-  for (const f of findings) add(f.level, f.title, `${f.who.join(' and ')}, "${f.goal}", ${f.detail}`, f.fix);
+  for (const f of findings) add(f.level, f.title, `${f.who.join(' and ')}, "${f.goal}", ${f.detail}`, f.fix, f.proof);
   const cells = table.flatMap((t) => t.results), tried = cells.filter((c) => c.state !== 'skipped');
   if (!tried.length) return { none: `Nobody could try a goal. ${some([...new Set(cells.map((c) => c.why))], 1)}` };
   return { table: { goals: goals.map((g) => g.name), auto, people: table }, note: `${tried.filter((c) => c.state === 'reached').length} of ${tried.length} tries reached the goal${auto ? '. No journeys were written, so they looked for screens of the app' : ''}${late ? `. The time was over for ${late} more` : ''}` };
 }
-module.exports = { tryOnPhone };
+module.exports = { tryOnPhone, theirWay };
