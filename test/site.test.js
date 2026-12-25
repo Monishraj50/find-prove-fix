@@ -82,6 +82,9 @@ test('regression: the second run is compared with the first, by problems and by 
     assert.match(c.added.map((x) => x.title).join(), /Buttons must have/);
     assert.equal(c.visual.length, 1);
     assert.ok(fs.existsSync(`${keep}/2/${c.visual[0].diff}`));
+    const [w, h] = c.visual[0].size, page = fs.readFileSync(`${keep}/2/index.html`, 'utf8');
+    assert.ok(w > 1000 && h > 500 && page.includes(`loading="lazy" width="${w}" height="${h}"`), 'the space for the pictures is kept free');
+    assert.match(page, /Compared with the test of \d+ \w+ 20\d\d at \d\d:\d\d</);
     approveLook(`${keep}/2`);
     const again = (await runTest(site.url, { ...opts, outDir: `${keep}/3` })).report.comparison;
     assert.deepEqual([again.added, again.fixed, again.visual], [[], [], []], 'nothing changed, so nothing may be reported');
