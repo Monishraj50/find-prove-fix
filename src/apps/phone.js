@@ -34,7 +34,8 @@ const ODD = [['leaving the fields empty', ''], ['typing signs into the fields', 
 async function runOnPhone(app, phone, t) {
   const { on, chosen, page, pages, extra, outDir } = t, mine = METHODS.android.filter((m) => m.phone).map((m) => m.id);
   let far = 0;
-  const log = (message, part = far) => { far = part; t.log(message, part); };
+  let busy = [];
+  const log = (message, part = far, tests = busy) => { far = part; busy = tests; t.log(message, part, tests.filter(on)); };
   // "Stop" ends the running command, and then the phone gets its settings back.
   let ending = false;
   const go = (how) => async (what, o) => { if (t.signal?.aborted && !ending) throw new Error('Stopped'); return phone[how](what, { timeout: 60000 * Math.max(1, pace / 2), ...o, signal: ending ? undefined : t.signal }); }, sh = go('shell'), raw = go('raw');
@@ -135,7 +136,7 @@ async function runOnPhone(app, phone, t) {
   const type = async (text) => { if (/[^\x20-\x7e]/.test(text)) throw new Error('Only plain letters, digits and signs can be typed on the phone'); for (const part of text.split(/(?<=%)(?=s)/).flatMap((x) => x.match(/.{1,90}/g))) await sh(`input text ${quote(part.replace(/ /g, '%s'))}`); };
   const clear = (n) => sh(`input keyevent 123${' 67'.repeat(Math.min(80, Math.max(20, n.text.length + 1)))}`); // to the end, then delete
   const picture = async () => { const png = await raw(['exec-out', 'screencap', '-p'], { binary: true, timeout: 40000 * Math.max(pace, 1) }); return png.toString('latin1', 1, 4) === 'PNG' ? png : null; };
-  const shot = async (name) => { const file = `screenshots/${name}.png`, png = await picture(); if (!png) return null; fs.writeFileSync(path.join(outDir, file), png); return file; };
+  const shot = async (name) => { const file = `screenshots/${name}.png`, png = await picture(); if (!png) return null; fs.writeFileSync(path.join(outDir, file), png); t.show?.(file); return file; };
   /** A password that was typed into the app must not appear in the log of the phone. */
   const leak = async () => {
     if (!typedSecret || leaked || !on('security')) return;
@@ -215,7 +216,7 @@ async function runOnPhone(app, phone, t) {
   const moves = []; // how smoothly each tried screen scrolled
   try {
     // ---- install and start ----
-    log('Installing on the phone', 0.02);
+    log('Installing on the phone', 0.02, ['start']);
     if (/INJECT_EVENTS/.test(await key('KEYCODE_WAKEUP'))) return noneOf('The phone does not let this program tap and type. Switch on "USB debugging (Security settings)" too. It is next to "USB debugging" in the developer options, for example on phones from Xiaomi');
     await sh('wm dismiss-keyguard; svc power stayon usb; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system show_password 0'); // the last typed letter of a password must not appear in a video
     density = Number((await sh('wm density')).match(/(\d+)\s*$/)?.[1] || 320) / 160;
@@ -238,7 +239,7 @@ async function runOnPhone(app, phone, t) {
     if (/\b1 file pushed/.test(await raw(['push', path.join(__dirname, 'reader', 'reader.dex'), READER]))) reader = 2;
     if (!main) return noneOf('The app has no start screen');
     await raw(['logcat', '-c']);
-    log('Starting the app', 0.05);
+    log('Starting the app', 0.05, ['start']);
     const first = await start();
     await settle(2500);
     const alive = async () => !!(await sh(`pidof ${quote(app.pkg)}`)).trim(), running = await alive(), crashed = await crashes('start');
@@ -264,7 +265,7 @@ async function runOnPhone(app, phone, t) {
 
     // ---- speed: before anything else runs ----
     if (on('speed')) {
-      log('Measuring the start time', 0.1);
+      log('Measuring the start time', 0.1, ['speed']);
       const cold = [], warm = [];
       for (let i = 0; i < 3; i++) { await sh(`am force-stop ${quote(app.pkg)}`); await settle(800); const r = await start(); if (r.ms) cold.push(r.ms); await settle(1200); }
       for (let i = 0; i < 3; i++) { await key('KEYCODE_HOME'); await settle(800); const r = await start(); if (r.ms) warm.push(r.ms); await settle(600); }
@@ -281,7 +282,7 @@ async function runOnPhone(app, phone, t) {
 
     // ---- login ----
     if (t.login) {
-      log('Logging in', 0.14);
+      log('Logging in', 0.14, ['journeys']);
       const id = on('journeys') ? 'journeys' : 'start';
       await sure(id, 'Login steps', async () => {
         const r = await journey({ ...t.login, name: 'Login steps' }, 'login');
@@ -317,7 +318,7 @@ async function runOnPhone(app, phone, t) {
       else {
         extra.flows = [];
         for (const [i, f] of t.flows.entries()) {
-          log(`Journey: ${f.name}`, 0.55 + 0.05 * (i / t.flows.length));
+          log(`Journey: ${f.name}`, 0.55 + 0.05 * (i / t.flows.length), ['journeys']);
           await sure('journeys', f.name, async () => {
             const r = await journey(f, second ? 'again' : i);
             if (second) extra.flows[i].again = r.passed ? 'passed' : 'failed'; else extra.flows.push(r);
@@ -332,11 +333,11 @@ async function runOnPhone(app, phone, t) {
     if (on('personas')) {
       await personas();
     }
-    if (on('interruptions')) { log('Turning the phone, leaving and coming back', 0.64); await sure('interruptions', 'turning the phone, leaving and coming back', interruptions); }
-    if (on('textsize')) { log('Largest text and dark theme', 0.72); await sure('textsize', 'largest text and dark theme', textSize); }
-    if (on('offline')) { log('Switching off the connection', 0.79); await sure('offline', 'without a connection', noConnection); }
-    if (on('memory')) { log('Measuring memory', 0.85); await sure('memory', 'memory', memory); }
-    if (on('monkey')) { log('Random use', 0.92); await monkey(); }
+    if (on('interruptions')) { log('Turning the phone, leaving and coming back', 0.64, ['interruptions']); await sure('interruptions', 'turning the phone, leaving and coming back', interruptions); }
+    if (on('textsize')) { log('Largest text and dark theme', 0.72, ['textsize']); await sure('textsize', 'largest text and dark theme', textSize); }
+    if (on('offline')) { log('Switching off the connection', 0.79, ['offline']); await sure('offline', 'without a connection', noConnection); }
+    if (on('memory')) { log('Measuring memory', 0.85, ['memory']); await sure('memory', 'memory', memory); }
+    if (on('monkey')) { log('Random use', 0.92, ['monkey']); await monkey(); }
   } catch (e) {
     add(mine.find((x) => on(x) && !chosen.get(x).note) || 'package', 'info', 'The test on the phone stopped early', firstLine(e), 'Check the cable and start the test again.');
     noneOf(`Not finished. ${firstLine(e)}`, mine.filter((x) => on(x) && !chosen.get(x).note));
@@ -358,7 +359,7 @@ async function runOnPhone(app, phone, t) {
     let secret = false, taps = 0, stuck = 0, blind = 0, empty = 0, from = null, ready = null, last = null, stay = null; // stay: it only scrolled, so it is still the same screen
     const scrolled = new Map();
     while (taps < most.taps && stuck < 10 && blind < 3 && Date.now() - begin < long) {
-      log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * Math.max(taps / most.taps, (Date.now() - begin) / long));
+      log(`Trying every screen: ${known.size} found, ${taps} taps`, 0.15 + 0.4 * Math.max(taps / most.taps, (Date.now() - begin) / long), ['clicking', 'forms', 'accessibility', 'speed']);
       let ui = ready || await look(); // what was seen after the last tap is good enough for the next one
       ready = null;
       if (!ui) { blind++; await key(4); await settle(); continue; }
@@ -737,7 +738,7 @@ async function runOnPhone(app, phone, t) {
     if (homeZone) await setZone(homeZone);
     const can = (h) => (h === 'slow' && !phone.emulator ? 'Slow connection only on an emulator' : h === 'zone' && !zoneWorks ? 'This phone does not allow another time zone' : '');
     const relogin = async () => { loggedIn = false; const r = await journey({ ...t.login, name: 'Login steps' }, 'login-again', { habits: [], clear: true }); loggedIn = r.passed; };
-    const r = await tryOnPhone({ flows: loggedIn || !t.login ? t.flows || [] : [], login: loggedIn ? t.login : null, goals, people: t.people, minutes: t.minutes || 20 * Math.min(Math.max(pace, 1), 3) }, { journey, can, relogin, log: (m, part) => log(m, 0.6 + 0.04 * part), add: (...a) => add('personas', ...a) });
+    const r = await tryOnPhone({ flows: loggedIn || !t.login ? t.flows || [] : [], login: loggedIn ? t.login : null, goals, people: t.people, minutes: t.minutes || 20 * Math.min(Math.max(pace, 1), 3) }, { journey, can, relogin, log: (m, part) => log(m, 0.6 + 0.04 * part, ['personas']), add: (...a) => add('personas', ...a) });
     for (const f of fs.readdirSync(path.join(outDir, 'screenshots')).filter((x) => /^(try-\d+|login-again)\./.test(x))) fs.rmSync(path.join(outDir, 'screenshots', f));
     if (r.none) return none('personas', r.none);
     extra.personas = r.table;

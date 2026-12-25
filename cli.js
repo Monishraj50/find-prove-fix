@@ -79,7 +79,7 @@ const stop = (message) => { console.error(message); process.exit(1); };
   // The first Ctrl+C gives a phone its settings back. The second one ends at once.
   process.on('SIGINT', () => { if (!v.phone || stopping.signal.aborted) process.exit(130); console.error('\nStopping. The phone gets its settings back first'); stopping.abort(); });
   let shown = '';
-  opts.onProgress = ({ message, percent = 0 }) => { const now = `${String(percent).padStart(3)}%  ${message}`; if (message !== 'Done' && now !== shown) console.log(shown = now); };
+  opts.onProgress = ({ message, percent = 0 }) => { const now = `${String(percent).padStart(3)}%  ${message}`; if (message && message !== 'Done' && now !== shown) console.log(shown = now); };
   const { report: r, outDir } = await TESTS[kind].run(where, opts);
 
   const place = (p) => { const [w] = p.where; return `${p.whole ? '' : `${w.page} `}${w.detail}`.trim().slice(0, 150); };

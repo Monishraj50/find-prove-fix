@@ -1,8 +1,10 @@
 // The dashboard. All data comes from `api`, so the prototype can use the same page with recorded results.
 (function () {
   'use strict';
-  const { render, wire, headline, esc, mark, when, many } = window.QAView;
-  const $ = (id) => document.getElementById(id), all = (q, el = document) => [...el.querySelectorAll(q)];
+  const { render, wire, headline, esc, icon, logo, mark, when, many, names, counts, KIND, PEOPLE } = window.QAView;
+  const $ = (id) => document.getElementById(id), all = (q, el = document) => [...el.querySelectorAll(q)], html = (el, text) => { el.innerHTML = text; };
+  all('[data-icon]').forEach((e) => { e.outerHTML = icon(e.dataset.icon, e.dataset.class); });
+  all('[data-logo]').forEach((e) => { e.outerHTML = logo(); });
 
   // ---- the server ----
   const ask = async (path, options) => {
@@ -14,7 +16,8 @@
   const api = window.QA_API || {
     methods: () => ask('/api/methods'), phones: () => ask('/api/phones'), running: () => ask('/api/tests'), start: (settings) => send('/api/tests', settings), stop: (id) => send(`/api/tests/${id}/stop`, {}),
     reports: () => ask('/api/reports'), report: (id) => ask(`/api/reports/${id}`), remove: (id) => ask(`/api/reports/${id}`, { method: 'DELETE' }), folder: (id) => `/reports/${id}/`,
-    downloads: (id) => [['Save as PDF', `/api/reports/${id}/pdf`], ['Save everything (ZIP)', `/api/reports/${id}/zip`], ['Save the list (CSV)', `/api/reports/${id}/csv`]],
+    fine: (id, what) => send(`/api/reports/${id}/fine`, what), unfine: (id, entry) => ask(`/api/reports/${id}/fine/${entry}`, { method: 'DELETE' }), look: (id, what) => send(`/api/reports/${id}/look`, what),
+    downloads: (id) => [['Save as PDF', `/api/reports/${id}/pdf`, 'pdf'], ['Everything (ZIP)', `/api/reports/${id}/zip`, 'zip'], ['List (CSV)', `/api/reports/${id}/csv`, 'table']],
     upload: (file, onPart) => new Promise((resolve, reject) => {
       const x = new XMLHttpRequest();
       x.open('POST', `/api/files?name=${encodeURIComponent(file.name)}`);
@@ -32,6 +35,19 @@
     },
   };
 
+  /** A short message at the bottom of the page. action: [text, what happens]. */
+  let quiet;
+  function toast(text, action) {
+    const box = $('news');
+    clearTimeout(quiet);
+    box.className = 'toast'; box.textContent = '';
+    const line = document.createElement('span');
+    line.textContent = text; box.append(line);
+    if (action) { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: action[0] }); b.addEventListener('click', () => { hush(); action[1](); }); box.append(b); }
+    const hush = () => { clearTimeout(quiet); box.className = 'unseen'; box.textContent = ''; }, later = () => { quiet = setTimeout(() => (box.matches(':hover,:focus-within') ? later() : hush()), action ? 12000 : 5000); };
+    later();
+  }
+
   // ---- the form ----
   let known, kind = 'web', phones = null, unwatch = null;
   const without = new Set(); // personas that are switched off
@@ -41,8 +57,8 @@
   const allowed = () => $(kind === 'code' ? 'trusted' : 'allowed').checked;
   const phone = () => $('phone')?.value || '';
   /** Why a test cannot run with the present settings, or ''. */
-  const blocked = (m) => (m.mac ? 'Needs a Mac with Xcode. Not possible yet' : m.phone && !phone() ? 'Needs a connected Android phone' : m.permission && !allowed() ? 'Needs the permission above' : '');
-  const TIME = { web: ['about 2 to 5 minutes', 'about 1 minute'], android: ['a few seconds', 'a few seconds'], ios: ['a few seconds', 'a few seconds'], code: ['under a minute', 'a few seconds'] };
+  const blocked = (m) => (m.mac ? 'Needs a Mac with Xcode. Not possible yet' : m.phone && !phone() ? 'Needs a connected Android phone' : m.permission && !allowed() ? `Switch on "${kind === 'code' ? 'Also run the project\'s own tests' : 'This is my website'}" for this test` : '');
+  const TIME = { web: ['2 to 5 minutes', '1 minute'], android: ['a few seconds', 'a few seconds'], ios: ['a few seconds', 'a few seconds'], code: ['under a minute', 'a few seconds'] };
 
   function refresh() {
     const l = list(), every = known.methods[l], possible = every.filter((m) => !blocked(m)), quick = possible.filter((m) => m.quick || (m.phone && !m.long)), own = depth() === 'own', now = [kind, phone() && 'phone'];
@@ -50,48 +66,65 @@
     all('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === kind));
     $('login').placeholder = `${kind === 'web' ? 'open /login\n' : ''}fill Email with me@example.com\nfill Password with my-password\nclick Log in`;
     $('flows').placeholder = kind === 'web' ? 'test: Buy something\nopen /shop\nclick Put in cart\nexpect text In your cart' : 'test: Log in\nclick Sign in\nfill Email with me@example.com\nexpect text Welcome';
+    $('more-info').textContent = kind === 'web' ? 'Pages, screens, personas, login, journeys, API and visitors' : 'Personas, login, journeys and time';
     drawPeople();
-    const long = phone() ? ['about 15 minutes', 'about 8 minutes'] : TIME[l];
+    const long = phone() ? ['15 minutes', '8 minutes'] : TIME[l], about = (t) => (/^\d/.test(t) ? `about ${t}` : t);
+    picked[l] ||= new Set(every.map((m) => m.id));
+    const mine = possible.filter((m) => picked[l].has(m.id));
     $('full-info').textContent = `${many(possible.length, 'test')}, ${long[0]}`;
     $('quick-info').textContent = `${many(quick.length, 'test')}, ${long[1]}`;
-    picked[l] ||= new Set(every.map((m) => m.id));
-    $('own-info').textContent = own ? `${possible.filter((m) => picked[l].has(m.id)).length} of ${possible.length} selected` : 'Pick each test yourself';
-    // The same list twice: to choose from, or to show what the chosen test covers.
-    const columns = (line) => `<div class="choose">${Object.entries(known.groups).map(([g, title]) => { const some = every.filter((m) => m.group === g); return some.length ? `<fieldset><legend>${esc(title)}</legend>${some.map((m) => line(m, blocked(m))).join('')}</fieldset>` : ''; }).join('')}</div>`;
-    $('own').hidden = !own; $('covers').hidden = own;
+    $('own-info').textContent = own ? `${mine.length} of ${possible.length} selected` : 'Pick each test yourself';
+    drawPlan(l, every, { full: possible, quick, own: mine }[depth()], about(long[depth() === 'quick' ? 1 : 0]));
+    $('own').hidden = !own;
     if (own) {
       const focus = document.activeElement?.dataset?.test;
-      $('choose').innerHTML = columns((m, no) => `<label><input type="checkbox" data-test="${m.id}"${no ? ' disabled' : picked[l].has(m.id) ? ' checked' : ''}><span>${esc(m.name)}<small>${esc(no || m.about)}</small></span></label>`);
+      html($('choose'), `<div class="choose">${Object.entries(known.groups).map(([g, title]) => { const some = every.filter((m) => m.group === g); return some.length ? `<fieldset><legend>${icon(g)}${esc(title)}</legend>${some.map((m) => { const no = blocked(m); return `<label class="tick"><input type="checkbox" data-test="${m.id}"${no ? ' disabled' : picked[l].has(m.id) ? ' checked' : ''}><span>${esc(m.name)}<small>${esc(no || m.about)}</small></span></label>`; }).join('')}</fieldset>` : ''; }).join('')}</div>`);
       if (focus) document.querySelector(`[data-test="${focus}"]`)?.focus();
-    } else {
-      const run = depth() === 'quick' ? quick : possible;
-      $('covers').innerHTML = `<div><h2 style="margin-bottom:20px">${run.length} of ${every.length} tests will run</h2>${columns((m, no) => { const yes = run.includes(m); return `<p class="${yes ? '' : 'soft'}">${yes ? mark('ok') : '<span></span>'}<span>${esc(m.name)}<small>${esc(no || (yes ? m.about : 'Only in the full test'))}</small></span></p>`; })}</div>`;
     }
+  }
+  /** What will be tested: one dot for each test. The dots stay the same elements, so that they can change softly. */
+  function drawPlan(l, every, run, time) {
+    const box = $('plan');
+    if (box.dataset.list !== l) {
+      box.dataset.list = l;
+      html(box, `<p class="total"><b></b><span></span></p>${Object.entries(known.groups).map(([g, title]) => { const some = every.filter((m) => m.group === g); return some.length ? `<details name="plan"><summary>${icon(g)}<span>${esc(title)} <span class="unseen" data-count="${g}"></span></span><span class="dots" aria-hidden="true">${some.map((m) => `<i data-dot="${m.id}"></i>`).join('')}</span>${icon('down', 'turn')}</summary><ul>${some.map((m) => `<li data-line="${m.id}"><b>${esc(m.name)}</b><small></small></li>`).join('')}</ul></details>` : ''; }).join('')}`);
+    }
+    box.querySelector('.total b').textContent = run.length;
+    html(box.querySelector('.total span'), `${run.length === every.length ? `${run.length === 1 ? 'test' : 'tests'} will run` : `of ${every.length} tests will run`}<small>${esc(time)}</small>`);
+    for (const m of every) {
+      const yes = run.includes(m), line = box.querySelector(`[data-line="${m.id}"]`);
+      box.querySelector(`[data-dot="${m.id}"]`).className = yes ? 'on' : '';
+      line.className = yes ? '' : 'out';
+      line.querySelector('small').textContent = yes ? m.about : blocked(m) || (depth() === 'own' ? 'Not selected' : 'Only in the full test');
+    }
+    all('[data-count]', box).forEach((e) => { const some = every.filter((m) => m.group === e.dataset.count); e.textContent = `${some.filter((m) => run.includes(m)).length} of ${some.length} tests`; });
   }
   /** The personas for this kind of product. What was switched off stays off. */
   function drawPeople() {
-    const people = known.personas[kind === 'app' ? 'android' : 'web'], box = $('personas');
-    if (box.dataset.kind === kind) return;
-    box.dataset.kind = kind;
-    box.innerHTML = people.map((p) => `<label title="${esc(p.about)}"><input type="checkbox" value="${esc(p.id)}"${without.has(p.id) ? '' : ' checked'}>${esc(p.name)}</label>`).join('');
+    const people = known.personas[kind === 'app' ? 'android' : 'web'], box = $('crowd');
+    if (box.dataset.people === kind) return;
+    box.dataset.people = kind;
+    html(box, people.map((p) => `<label>${icon(PEOPLE[p.name] || 'person')}<span><b>${esc(p.name)}</b><small>${esc(p.about)}</small></span><input type="checkbox" value="${esc(p.id)}"${without.has(p.id) ? '' : ' checked'}></label>`).join(''));
   }
   async function lookForPhones() {
-    $('phone-box').innerHTML = '<p class="soft">Looking for a connected phone …</p>';
+    html($('phone-box'), '<p class="soft">Looking for a connected phone …</p>');
     const { phones: found, why } = await api.phones().catch((e) => ({ phones: [], why: e.message }));
     phones = found;
     const ready = found.filter((p) => p.state === 'device');
-    $('phone-box').innerHTML = ready.length ? `<label class="field"><span>Where to test</span><select id="phone"><option value="">Only the app file</option>${ready.map((p) => `<option value="${esc(p.serial)}">The app file and this ${/^emulator-/.test(p.serial) ? 'virtual phone' : 'phone'}: ${esc(p.model)}${ready.some((x) => x !== p && x.model === p.model) ? ` (${esc(p.serial)})` : ''}</option>`).join('')}</select></label>`
-      : `<details class="more"><summary>${found.length ? `${esc(found[0].model)} is connected but not ready (${esc(found[0].state)})` : 'Also use the app on an Android phone: none is connected'}</summary><div><p>${why ? esc(why) : 'On the phone, switch on "USB debugging" in the developer options. Connect it with a cable, unlock it and tap "Allow". Best use a phone without private data: the app is installed, used at random and removed again. No phone? A virtual phone from Google\'s free Android Studio works too.'}</p><p><button type="button" id="look">Look again</button></p></div></details>`;
+    html($('phone-box'), ready.length ? `<label class="field"><span>Where to test</span><select id="phone" class="sheet"><option value="">Only the app file</option>${ready.map((p) => `<option value="${esc(p.serial)}">The app file and this ${/^emulator-/.test(p.serial) ? 'virtual phone' : 'phone'}: ${esc(p.model)}${ready.some((x) => x !== p && x.model === p.model) ? ` (${esc(p.serial)})` : ''}</option>`).join('')}</select></label>`
+      : `<details class="phone-help"><summary>${icon('phone')}<span><b>${found.length ? `${esc(found[0].model)} is connected but not ready (${esc(found[0].state)})` : 'Also use the app on an Android phone'}</b><small>${found.length ? 'Open this to see what to do' : 'None is connected. Open this to see how'}</small></span>${icon('down', 'turn')}</summary><p>${why ? esc(why) : 'On the phone, switch on "USB debugging" in the developer options. Connect it with a cable, unlock it and tap "Allow". Best use a phone without private data: the app is installed, used at random and removed again. No phone? A virtual phone from Google\'s free Android Studio works too.'}</p><p><button type="button" id="look">${icon('again')}Look again</button></p></details>`);
     $('phone')?.addEventListener('change', refresh);
     $('look')?.addEventListener('click', lookForPhones);
     refresh();
   }
-  const complain = (text) => { $('error').hidden = !text; $('error').innerHTML = text ? `${mark('critical')}<span>${esc(text)}</span>` : ''; };
+  const complain = (text) => { $('error').hidden = !text; html($('error'), text ? `${mark('critical')}<span>${esc(text)}</span>` : ''); };
   const choose = (to) => { kind = to; complain(''); if (kind === 'app' && !phones) lookForPhones(); refresh(); };
 
   all('[data-kind]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.kind)));
   for (const id of ['depth', 'allowed', 'trusted', 'file']) $(id).addEventListener('change', () => { complain(''); refresh(); });
-  $('personas').addEventListener('change', (e) => without[e.target.checked ? 'delete' : 'add'](e.target.value));
+  $('file').addEventListener('change', (e) => { const [f] = e.target.files; html($('file-name'), f ? `${esc(f.name)}<small>${(f.size / 1e6).toFixed(1)} MB</small>` : 'Choose the app file, or drop it here<small>APK, AAB, APKS, XAPK or IPA</small>'); });
+  for (const [event, on] of [['dragenter', true], ['dragleave', false], ['drop', false]]) $('file').addEventListener(event, (e) => e.target.parentElement.classList.toggle('over', on));
+  $('crowd').addEventListener('change', (e) => without[e.target.checked ? 'delete' : 'add'](e.target.value));
   $('choose').addEventListener('change', (e) => { picked[list()][e.target.checked ? 'add' : 'delete'](e.target.dataset.test); refresh(); });
   $('all').addEventListener('click', () => { picked[list()] = new Set(known.methods[list()].map((m) => m.id)); refresh(); });
   $('nothing').addEventListener('click', () => { picked[list()] = new Set(); refresh(); });
@@ -100,8 +133,8 @@
     event.preventDefault();
     complain('');
     const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), l = list();
-    const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', authorized: allowed(), seed: number('seed'), login: $('login').value, flows: $('flows').value };
-    if (kind !== 'code') Object.assign(s, { personas: ticks('personas'), ownPersonas: $('own-personas').value });
+    const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', again: $('again').checked, authorized: allowed(), seed: number('seed'), login: $('login').value, flows: $('flows').value };
+    if (kind !== 'code') Object.assign(s, { personas: ticks('crowd'), ownPersonas: $('own-personas').value });
     if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
     if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), minutes: number('minutes'), replace: $('replace').checked });
     if (depth() === 'own') { s.only = known.methods[l].filter((m) => picked[l].has(m.id) && !blocked(m)).map((m) => m.id); if (!s.only.length) return complain('Select at least one test'); }
@@ -118,80 +151,138 @@
     return undefined;
   });
 
-  // ---- earlier tests ----
-  const KIND = { web: 'Website', android: 'Android app', ios: 'iPhone app', code: 'Source code' };
+  // ---- earlier tests: one row for each product, with its older tests inside ----
+  const KINDS = { web: 'Website', android: 'Android app', ios: 'iPhone app', code: 'Source code' };
   function trend(scores) {
     if (scores.length < 2) return '';
-    const x = (i) => 4 + (i * 112) / (scores.length - 1), y = (v) => 28 - (v * 24) / 100;
-    return `<svg class="spark" viewBox="0 0 120 32" role="img" aria-label="Points in the last tests: ${scores.join(', ')}"><path d="M${scores.map((v, i) => `${x(i)} ${y(v)}`).join('L')}"/><circle cx="116" cy="${y(scores.at(-1))}" r="4"/></svg>`;
+    const x = (i) => 5 + (i * 138) / (scores.length - 1), y = (v) => 46 - (v * 40) / 100, line = `M${scores.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L')}`;
+    return `<svg class="spark" viewBox="0 0 150 52" role="img" aria-label="Points in the last tests: ${scores.join(', ')}"><path class="under" d="${line}L143 49L5 49z"/><path d="${line}"/><circle cx="143" cy="${y(scores.at(-1))}" r="5"/></svg>`;
   }
   async function earlier() {
-    const [reports, running] = await Promise.all([api.reports(), api.running()]), box = $('earlier');
-    box.hidden = !reports.length && !running.length;
-    const row = (r) => {
-      const scores = reports.filter((o) => o.kind === r.kind && o.key === r.key && o.startedAt <= r.startedAt).slice(0, 10).map((o) => o.score).reverse();
-      return `<tr><td><a class="wrap" href="#report-${esc(r.id)}"><b>${esc(r.target)}</b></a><br><span class="soft small">${r.onlyApi ? 'API' : KIND[r.kind]}${r.quick ? ', quick test' : ''}, ${esc(when(r.startedAt))}</span></td><td data-l="Grade:"><span class="g">${esc(r.grade)}</span></td><td class="n" data-l="Points:">${r.score}</td><td>${trend(scores)}</td><td><ul class="counts small">${['critical', 'major', 'minor'].filter((s) => r.totals[s]).map((s) => `<li>${mark(s)}${r.totals[s]} ${s}</li>`).join('') || `<li>${mark('ok')}No problems</li>`}</ul></td><td class="n"><button type="button" data-remove="${esc(r.id)}" aria-label="Delete the report of ${esc(r.target)}, ${esc(when(r.startedAt))}">Delete</button></td></tr>`;
-    };
-    box.innerHTML = `<div>${running.length ? `<h2>Running now</h2><ul class="changes" style="margin:14px 0 34px">${running.map((j) => `<li><span></span><a class="wrap" href="#run-${esc(j.id)}">${esc(j.name)}: ${j.status === 'waiting' ? 'waiting' : `${j.percent}%`}</a></li>`).join('')}</ul>` : ''}
-${reports.length ? `<h2 style="margin-bottom:14px">Earlier tests</h2><div class="scroll"><table class="stack history"><thead><tr><th>Tested</th><th>Grade</th><th class="n">Points</th><th>Trend</th><th>Problems</th><th><span class="unseen">Delete</span></th></tr></thead><tbody>${reports.map(row).join('')}</tbody></table></div>` : ''}</div>`;
+    const [reports, running] = await Promise.all([api.reports(), api.running()]), box = $('earlier'), products = new Map();
+    for (const r of reports) { const key = `${r.kind}|${r.key}`; if (!products.has(key)) products.set(key, []); products.get(key).push(r); }
+    box.hidden = !reports.length && !running.length; $('to-earlier').hidden = box.hidden;
+    const bin = (r) => `<button type="button" class="bin" data-remove="${esc(r.id)}" aria-label="Delete the report of ${esc(r.target)}, ${esc(when(r.startedAt))}">${icon('trash')}</button>`, totals = (r) => `<ul class="counts small">${counts({ ...r.totals, info: 0 })}</ul>`;
+    const row = ([r, ...older]) => `<li><a class="thumb${r.kind === 'web' ? '' : ' upright'}" href="#report-${esc(r.id)}" tabindex="-1" aria-hidden="true">${r.picture ? `<img src="${esc(api.folder(r.id) + r.picture)}" alt="" loading="lazy">` : icon(r.onlyApi ? 'api' : KIND[r.kind])}</a><div><h3><a class="wrap" href="#report-${esc(r.id)}">${esc(r.target)}</a></h3><p class="soft small">${r.onlyApi ? 'API' : KINDS[r.kind]}${r.quick ? ', quick test' : ''}, ${esc(when(r.startedAt))}</p>${totals(r)}</div><p class="result"><b>${r.score}</b><span>points, grade ${esc(r.grade)}</span></p><div class="trend">${trend([r, ...older].filter((o) => o.quick === r.quick).slice(0, 10).map((o) => o.score).reverse())}</div>${bin(r)}${older.length ? `<details class="older small"><summary>${many(older.length, 'older test')}</summary><ul>${older.map((o) => `<li><a href="#report-${esc(o.id)}">${esc(when(o.startedAt))}</a><span>${many(o.score, 'point')}, ${esc(o.grade)}</span>${totals(o)}${bin(o)}</li>`).join('')}</ul></details>` : ''}</li>`;
+    html(box, `${running.length ? `<div class="head"><h2>Running now</h2></div><ul class="live">${running.map((j) => `<li><a class="wrap" href="#run-${esc(j.id)}"><b>${esc(j.name)}</b></a>${j.status === 'waiting' ? '<span class="soft">Waiting for its turn</span>' : `<progress max="100" value="${j.percent}" aria-label="Progress of ${esc(j.name)}"></progress><span>${j.percent}%</span>`}</li>`).join('')}</ul>` : ''}
+${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports</h2><p class="soft">${many(reports.length, 'test')} of ${many(products.size, 'product')}</p></div><ul class="tested">${[...products.values()].map(row).join('')}</ul>` : ''}`);
     all('[data-remove]', box).forEach((b) => {
+      const plain = b.innerHTML;
       b.addEventListener('click', async () => {
         if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Really delete?'; return; }
-        await api.remove(b.dataset.remove);
-        await earlier();
-        $('news').textContent = 'The report was deleted';
+        try { await api.remove(b.dataset.remove); await earlier(); toast('The report was deleted'); } catch (e) { toast(e.message); }
       });
-      b.addEventListener('blur', () => { delete b.dataset.sure; b.textContent = 'Delete'; });
+      b.addEventListener('blur', () => { delete b.dataset.sure; b.innerHTML = plain; });
     });
   }
 
   // ---- a running test ----
   function follow(id) {
+    const state = new Map(), busy = new Map(), live = $('live'), base = api.folder(id); // state: what became of each planned test. busy: the tests of each part that runs now
+    let l = 'web', shown = 0, waiting;
+    const board = (first) => {
+      if (!first && !state.size) return;
+      const doing = new Set([...busy.values()].flat()), all1 = known.methods[l], groups = Object.entries(known.groups).map(([g, name]) => [g, name, all1.filter((m) => m.group === g)]).filter(([, , some]) => some.length);
+      if (first) html($('run-board'), groups.map(([g, name, some]) => `<section class="group"><h2>${icon(g)}${esc(name)}</h2><ul class="marks">${some.map((m) => `<li title="${esc(m.name)}"><span class="dot" data-now="${m.id}"><span class="unseen">${esc(m.name)}</span></span></li>`).join('')}</ul><p class="small soft" data-say="${g}"></p></section>`).join(''));
+      for (const m of all1) $('run-board').querySelector(`[data-now="${m.id}"]`).className = `dot ${!state.has(m.id) ? 'out' : doing.has(m.id) ? 'busy' : state.get(m.id) ? 'ready' : ''}`;
+      for (const [g, , some] of groups) { const run = some.filter((m) => state.has(m.id)), now = run.filter((m) => doing.has(m.id)), ready = run.filter((m) => state.get(m.id) && !doing.has(m.id)).length; $('run-board').querySelector(`[data-say="${g}"]`).textContent = now.length ? `Now: ${names(now.slice(0, 3).map((m) => m.name).concat(now.length > 3 ? [`${now.length - 3} more`] : []))}` : !run.length ? 'Not in this test' : ready === run.length ? 'Ready' : ready ? `${ready} of ${run.length} ready` : 'Still to come'; }
+    };
+    /** The latest picture of what is tested, at most two a second. */
+    const show = (e) => {
+      clearTimeout(waiting);
+      const now = () => {
+        shown = Date.now();
+        const img = new Image();
+        img.onload = () => { live.hidden = false; $('live-picture').src = img.src; $('live-picture').className = img.naturalHeight > img.naturalWidth ? 'tall' : ''; $('live-page').textContent = e.page || ''; };
+        img.src = /^data:/.test(e.picture) ? e.picture : base + e.picture;
+      };
+      waiting = setTimeout(now, Math.max(0, 500 - (Date.now() - shown)));
+    };
     const say = (e) => {
-      const p = Math.max(Number($('track').getAttribute('aria-valuenow')) || 0, e.percent || 0);
-      $('percent').textContent = `${p}%`; $('track').setAttribute('aria-valuenow', p); $('track').firstElementChild.style.width = `${p}%`;
+      if (e.kind) { l = e.kind === 'app' ? (/\.ipa$/i.test(e.name) ? 'ios' : 'android') : e.kind; $('run-target').textContent = e.name; html($('run-kind'), icon(KIND[l])); live.className = l === 'web' ? 'window' : 'handset'; board(true); }
+      if (e.plan) { state.clear(); e.plan.forEach((t) => state.set(t, false)); board(); }
+      if (e.tests || e.ready) { // a part that starts with other tests has finished the ones before
+        const before = busy.get(e.phase) || [], now = e.tests || [];
+        for (const t of [...before.filter((x) => !now.includes(x)), ...(e.ready || [])]) if (state.has(t)) state.set(t, true);
+        busy.set(e.phase, now); board();
+      }
+      if (e.picture) show(e);
+      const p = Math.max(Number($('track').getAttribute('aria-valuenow')) || 0, e.percent || 0), text = `${p}%`;
+      if ($('percent').textContent !== text) { $('percent').textContent = text; $('track').setAttribute('aria-valuenow', p); $('track').firstElementChild.style.width = text; }
       const before = $('now-doing').textContent;
       if (!e.message || e.message === 'Done' || e.message === before) return;
       $('now-doing').textContent = e.message;
-      if (before) { const li = document.createElement('li'); li.textContent = before; $('log').prepend(li); }
+      if (before) { const li = document.createElement('li'); li.textContent = before; $('log').prepend(li); if ($('log').children.length > 40) $('log').lastElementChild.remove(); }
     };
-    $('run-name').textContent = 'The test is running'; $('now-doing').textContent = ''; $('log').replaceChildren(); $('track').setAttribute('aria-valuenow', 0); $('stop').hidden = false; $('stop').disabled = false;
+    $('run-name').textContent = 'The test is running'; $('now-doing').textContent = ''; $('track').setAttribute('aria-valuenow', 0); $('stop').hidden = false; $('stop').disabled = false;
+    $('log').replaceChildren(); live.hidden = true; $('live-picture').removeAttribute('src'); $('run-target').textContent = ''; html($('run-kind'), ''); html($('run-board'), '');
     say({ message: 'Starting', percent: 0 });
     unwatch = api.watch(id, (e) => {
       say(e);
       if (!/^(done|error|stopped)$/.test(e.phase)) return;
-      unwatch?.(); unwatch = null;
+      unwatch?.(); unwatch = null; clearTimeout(waiting);
       if (e.phase === 'done') { location.replace(`#report-${id}`); return; }
+      busy.clear(); board();
       $('run-name').textContent = e.phase === 'stopped' ? 'The test was stopped' : 'The test could not finish';
-      $('stop').hidden = true; $('news').textContent = e.message;
+      $('stop').hidden = true;
     });
     $('stop').onclick = async () => { $('stop').disabled = true; $('now-doing').textContent = 'Stopping …'; try { await api.stop(id); } catch (e) { $('now-doing').textContent = e.message; } };
   }
 
   // ---- a report ----
   async function open(id) {
-    const box = $('report');
-    box.innerHTML = '<div class="band"><p>Loading the report …</p></div>';
-    try {
-      const r = await api.report(id), links = api.downloads(id);
-      box.innerHTML = render(r, { base: api.folder(id), actions: `<p class="actions"><button type="button" id="again">Test again</button>${links.map(([name, href]) => `<a class="button" href="${esc(href)}">${esc(name)}</a>`).join('')}</p>` });
-      wire(box, r);
-      $('again').addEventListener('click', () => { choose({ web: 'web', code: 'code' }[r.kind] || 'app'); if (r.kind === 'web') $('address').value = r.target; if ($('sample') && kind === 'app') $('sample').value = r.target; if (r.kind === 'code') $('folder').value = r.folder; location.hash = 'start'; });
+    const box = $('report'), keep = {};
+    html(box, '<div class="stage"><div class="say"><p>Loading the report …</p></div></div>');
+    let r;
+    /** Draws the report again after somebody decided something. The place on the page, open parts and filters stay. */
+    const draw = (now) => {
+      const y = scrollY;
+      r = now;
+      html(box, render(r, { base: api.folder(id), live: true, actions: `<p class="actions"><button type="button" class="main" id="test-again">${icon('again')}Test again</button>${api.downloads(id).map(([name, href, sign]) => `<a class="button" href="${esc(href)}">${icon(sign)}${esc(name)}</a>`).join('')}</p>` }));
+      wire(box, r, { keep, act });
+      $('test-again').addEventListener('click', testAgain);
+      savePdf(box.querySelector('[href$="/pdf"]'));
       document.title = `${headline(r)}: ${r.target}`;
-      const pdf = box.querySelector('[href$="/pdf"]'), name = pdf?.textContent;
-      pdf?.addEventListener('click', async (e) => {
-        e.preventDefault();
-        if (pdf.textContent !== name) return;
-        pdf.textContent = 'Making the PDF …';
-        try {
-          const answer = await fetch(pdf.href);
-          if (!answer.ok) throw new Error();
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(await answer.blob()); a.download = answer.headers.get('content-disposition')?.match(/filename="(.+?)"/)?.[1] || 'report.pdf';
-          a.click(); URL.revokeObjectURL(a.href); pdf.textContent = name;
-        } catch { pdf.textContent = 'The PDF could not be made'; }
-      });
-    } catch (e) { box.innerHTML = `<div class="band"><h1 tabindex="-1">This report cannot be shown</h1><p>${esc(e.message)}</p></div>`; }
+      scrollTo({ top: y, behavior: 'instant' });
+    };
+    const points = (before) => (r.score === before ? `The points stay at ${r.score}` : `The points went from ${before} to ${r.score}`);
+    /** The reader goes on where the problem was: with the next one. */
+    const goOn = (i) => { const rows = all('#problems .problem:not([hidden])', box); (rows[Math.min(i, rows.length - 1)]?.querySelector('summary') || box.querySelector('#fine summary'))?.focus({ preventScroll: true }); };
+    const act = {
+      async fine(what) {
+        const before = r, at = all('#problems .problem:not([hidden])', box).findIndex((p) => p.dataset.k === `${what.method}|${what.title}`);
+        draw(await api.fine(id, what));
+        goOn(at);
+        const entry = r.accepted.find((e) => !(before.accepted || []).some((o) => o.id === e.id));
+        toast(`Marked as fine. ${points(before.score)}`, entry && ['Undo', () => act.unfine(entry.id).catch((e) => toast(e.message))]);
+      },
+      async unfine(entry) { const before = r.score, e = (r.accepted || []).find((x) => x.id === entry); draw(await api.unfine(id, entry)); all('#problems .problem', box).find((p) => p.dataset.k === `${e?.method}|${e?.title}`)?.querySelector('summary').focus({ preventScroll: true }); toast(`It counts again. ${points(before)}`); },
+      async look(what) {
+        draw(await api.look(id, what));
+        const v = r.comparison.visual.findIndex((x) => x.url === what.url && x.screen === what.screen);
+        (box.querySelector(`[data-look="${v}"]`) || box.querySelector('[data-look]'))?.focus({ preventScroll: true });
+        toast(what.undo ? 'The next test compares with the old picture again' : 'The next test compares with the new look', what.undo ? null : ['Undo', () => act.look({ ...what, undo: true }).catch((e) => toast(e.message))]);
+      },
+    };
+    const testAgain = () => { choose({ web: 'web', code: 'code' }[r.kind] || 'app'); if (r.kind === 'web') $('address').value = r.target; if ($('sample') && kind === 'app') $('sample').value = r.target; if (r.kind === 'code') $('folder').value = r.folder; refresh(); location.hash = 'start'; };
+    try { draw(await api.report(id)); } catch (e) { html(box, `<div class="stage"><div class="say"><h1 tabindex="-1">This report cannot be shown</h1><p>${esc(e.message)}</p></div></div>`); }
+  }
+  /** The PDF is made when somebody asks for it. That takes a few seconds, so the button says so. */
+  function savePdf(pdf) {
+    if (!pdf) return;
+    const plain = pdf.innerHTML;
+    pdf.addEventListener('click', async (e) => {
+      e.preventDefault();
+      if (pdf.innerHTML !== plain) return;
+      pdf.textContent = 'Making the PDF …';
+      try {
+        const answer = await fetch(pdf.href);
+        if (!answer.ok) throw new Error();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await answer.blob()); a.download = answer.headers.get('content-disposition')?.match(/filename="(.+?)"/)?.[1] || 'report.pdf';
+        a.click(); URL.revokeObjectURL(a.href); pdf.innerHTML = plain;
+      } catch { pdf.textContent = 'The PDF could not be made'; }
+    });
   }
   // Links inside a report scroll to their part and leave the address as it is.
   $('report').addEventListener('click', (e) => {
@@ -199,15 +290,16 @@ ${reports.length ? `<h2 style="margin-bottom:14px">Earlier tests</h2><div class=
     if (!goal) return;
     e.preventDefault();
     goal.scrollIntoView();
-    goal.tabIndex = -1; goal.focus({ preventScroll: true });
+    if (goal.tagName !== 'DETAILS') goal.tabIndex = -1;
+    (goal.tagName === 'DETAILS' ? goal.firstElementChild : goal).focus({ preventScroll: true });
   });
 
   /** The prototype has recorded results of a few targets. They take the place of the file, and are filled in already. */
   function offerSamples({ web, app, code }) {
     const pick = document.createElement('select');
     pick.id = 'sample'; pick.dataset.for = 'app'; pick.setAttribute('aria-label', 'Sample app');
-    pick.innerHTML = app.map((name) => `<option>${esc(name)}</option>`).join('');
-    $('file').replaceWith(pick);
+    html(pick, app.map((name) => `<option>${esc(name)}</option>`).join(''));
+    $('file').parentElement.replaceWith(pick);
     pick.addEventListener('change', refresh);
     [$('address').value] = web; [$('folder').value] = code;
   }
@@ -218,10 +310,12 @@ ${reports.length ? `<h2 style="margin-bottom:14px">Earlier tests</h2><div class=
     unwatch?.(); unwatch = null;
     for (const p of ['start', 'run', 'report']) $(p).hidden = p !== part;
     document.title = 'QA Tester';
+    if (part !== 'start') $('to-earlier').hidden = false;
     if (part === 'start') await earlier().catch((e) => complain(e.message));
     if (part === 'run') follow(id);
     if (part === 'report') await open(id);
-    scrollTo(0, 0);
+    if (location.hash === '#earlier' && !$('earlier').hidden) { $('earlier').scrollIntoView({ behavior: 'instant' }); return; }
+    scrollTo({ top: 0, behavior: 'instant' });
     const h = document.querySelector(`#${part} h1`);
     if (h && show.again) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
     show.again = true;
@@ -233,8 +327,8 @@ ${reports.length ? `<h2 style="margin-bottom:14px">Earlier tests</h2><div class=
       again.type = 'button'; again.textContent = 'Try again'; again.onclick = () => location.reload();
       $('error').append(again); return;
     }
-    $('screens').innerHTML = known.screens.map((s) => `<label><input type="checkbox" value="${s.id}" checked>${esc(s.name)}</label>`).join('');
-    $('browsers').innerHTML = known.browsers.map((s) => `<label><input type="checkbox" value="${s.id}" checked>${esc(s.name)}</label>`).join('');
+    html($('screens'), known.screens.map((s) => `<label class="tick"><input type="checkbox" value="${s.id}" checked><span>${esc(s.name)}</span></label>`).join(''));
+    html($('browsers'), known.browsers.map((s) => `<label class="tick"><input type="checkbox" value="${s.id}" checked><span>${esc(s.name)}</span></label>`).join(''));
     if (api.samples) offerSamples(api.samples);
     refresh();
     addEventListener('hashchange', show);

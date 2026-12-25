@@ -9,6 +9,7 @@ const { GROUPS, METHODS } = require('../src/methods');
 const { summarize } = require('../src/scoring');
 const { compareWithPrevious } = require('../src/compare');
 const { renderHtml } = require('../src/report');
+const { render, cover } = require('../public/view');
 const { repeats } = require('../src/web/browser');
 const { runAppTest } = require('../src/apps');
 const { runCodeTest } = require('../src/code');
@@ -17,15 +18,17 @@ const EVIL = '<img src=x onerror=alert(1)>"\'&';
 /** A report with everything in it that a website test can give. */
 function full(extra = {}) {
   const url = 'https://shop.example/', issues = METHODS.web.flatMap((m, i) => ({ method: m.id, severity: ['critical', 'major', 'minor', 'info'][i % 4], title: `Problem ${i} ${EVIL}`, detail: `Detail ${EVIL}`, fix: `Fix ${EVIL}`, site: i % 5 === 0 }));
-  const pages = [{ url, title: `Home ${EVIL}`, status: 200, issues, screenshots: { desktop: 'screenshots/a.png', mobile: 'screenshots/b.png' }, metrics: { lcp: 1200, bytes: 250000, requests: 12 }, actions: [{ label: EVIL, result: 'works' }] }, { url: `${url}about?x=${EVIL}`, title: '', status: 404, issues: [], screenshots: {}, metrics: {} }];
+  const pages = [{ url, title: `Home ${EVIL}`, status: 200, issues, screenshots: { desktop: 'screenshots/a.png', mobile: 'screenshots/b.png' }, metrics: { lcp: 1200, bytes: 250000, requests: 12 }, actions: [{ label: EVIL, result: 'works' }] }, { url: `${url}about?x=${EVIL}`, title: '', status: 404, screenshots: {}, metrics: {}, issues: ['twice', 'rare', 'once', 'fine'].map((mark) => ({ method: 'links', severity: 'major', title: `${mark} ${EVIL}`, detail: EVIL, fix: EVIL, device: 'Desktop', [mark]: mark === 'fine' ? 'f1' : true })) }];
   const methods = METHODS.web.map((m) => ({ ...m, ran: m.id !== 'pwa', note: m.id === 'pwa' ? 'Not chosen' : EVIL }));
-  const step = { step: `click ${EVIL}`, ms: 40, ok: true };
+  const step = { step: `click ${EVIL}`, ms: 40, ok: true }, goal = (state, more) => ({ goal: EVIL, state, ms: 900, actions: 3, notes: [], ...more });
   return {
     kind: 'web', target: `https://shop.example/${EVIL}`, runId: 'r1', startedAt: '2026-12-23T10:00:00.000Z', durationMs: 61000, finalUrl: url, devices: ['Desktop'], browsers: ['Chrome', 'Firefox'], pagesTested: 2, linksChecked: 1, seed: 7, groups: GROUPS, opened: true, methods, pages,
     flows: [{ name: EVIL, passed: false, steps: [step, { ...step, ok: false }], failedAt: 'click', error: EVIL, screenshot: 'screenshots/c.png', video: 'screenshots/c.webm' }], login: { passed: true, steps: [step] },
     load: { users: 10, seconds: 5, requests: 1000, perSecond: 200, p50: 20, p95: 40, errors: 0 }, stress: { limit: 40, broke: true, peak: 80, recovered: true, steps: [5, 10, 20, 40].map((users) => ({ users, p50: users, p95: users * 9, perSecond: 100, failed: 0 })) },
+    personas: { auto: false, goals: [EVIL, 'Pay'], people: [{ id: 'blind', name: 'Blind person', habits: ['keyboard only'], results: [goal('stuck', { at: EVIL, why: EVIL, reason: EVIL, screenshot: 'screenshots/c.png', video: 'screenshots/c.webm' }), goal('reached', { keys: 12, again: true, notes: [EVIL] })] }, { id: 'own', name: EVIL, habits: [EVIL], results: [goal('skipped', { why: EVIL }), null] }] },
+    again: { checked: 9, once: 1, ms: 900 }, accepted: [{ id: 'f1', method: 'links', title: `fine ${EVIL}`, severity: 'major', places: ['/about'], why: EVIL, since: '2026-12-20T10:00:00.000Z' }],
     manual: [{ name: 'Colors', how: EVIL }], history: [{ startedAt: '2026-12-20T10:00:00.000Z', score: 40, grade: 'D' }, { startedAt: '2026-12-21T10:00:00.000Z', score: 50, grade: 'D' }],
-    comparison: { previousRun: '2026-12-21T10:00:00.000Z', previousScore: 50, added: [{ severity: 'major', title: EVIL, page: url }], fixed: [], visual: [{ url, screen: 'desktop', percent: 3.2, diff: 'screenshots/d.png', now: 'screenshots/a.png' }] }, ...summarize(pages, methods), ...extra,
+    comparison: { previousRun: '2026-12-21T10:00:00.000Z', previousScore: 50, added: [{ severity: 'major', title: EVIL, page: url }], fixed: [], visual: [{ url, screen: 'desktop', percent: 3.2, diff: 'screenshots/d.png', now: 'screenshots/a.png' }, { url, screen: 'mobile', percent: 2, diff: 'screenshots/d.png', now: 'screenshots/b.png', before: 'screenshots/e.png', since: '2026-12-01T10:00:00.000Z', fine: true }] }, ...summarize(pages, methods), ...extra,
   };
 }
 const body = (html) => html.slice(html.indexOf('<body>'), html.indexOf('<script>'));
@@ -38,7 +41,7 @@ const sound = (html, name) => {
 test('the report shows every part, and text from a website cannot do anything in it', () => {
   const html = renderHtml(full());
   sound(html, 'web');
-  for (const id of ['fix', 'journeys', 'load', 'changes', 'pages', 'byhand', 'tests']) assert.match(html, new RegExp(`<section class="band" id="${id}"`));
+  for (const id of ['fix', 'journeys', 'personas', 'load', 'changes', 'pages', 'byhand', 'tests']) assert.match(html, new RegExp(`<section class="band" id="${id}"`));
   // The dashboard shows the report inside its own page, so no name may be used twice.
   const names = [...(fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8') + body(html)).matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(names.filter((n, k) => names.indexOf(n) !== k), []);
@@ -46,6 +49,22 @@ test('the report shows every part, and text from a website cannot do anything in
   for (const id of [...body(html).matchAll(/href="#([\w-]+)"/g)].map((m) => m[1])) assert.ok(html.includes(`id="${id}"`), `link to #${id} leads nowhere`);
   const links = [...body(html).matchAll(/id="([\w-]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(links).size, links.length, 'an id is used twice');
+});
+test('what was seen only once and what is fine are shown apart, and only the dashboard has buttons for them', () => {
+  const r = full(), saved = body(renderHtml(r)), live = render(r, { base: '/reports/r1/', live: true });
+  sound(`<body>${live}<script>`, 'dashboard');
+  const list = saved.slice(saved.indexOf('id="problems"'), saved.indexOf('id="once"'));
+  for (const [title, inList] of [['twice', true], ['rare', true], ['once', false], ['fine', false]]) assert.equal(list.includes(`>${title} &#60;`), inList, title);
+  assert.match(saved, /Seen only once: 1/); assert.match(saved, /Marked as fine: 1/); assert.match(saved, /9 problems were looked at a second time\. 1 came up only once/);
+  assert.doesNotMatch(saved, /data-(?:fine|unfine|look)/);
+  for (const button of [/data-fine/, /data-unfine="f1"/, /data-look="0"(?! data-undo)/, /data-look="1" data-undo/]) assert.match(live, button);
+  assert.doesNotMatch(render({ ...r, opened: false }, { live: true }), /data-fine/);
+  assert.equal(cover(r), 'screenshots/a.png');
+  // Reports of older versions have none of this.
+  const old = full();
+  for (const part of ['again', 'accepted', 'personas', 'next', 'unsure', 'fine']) delete old[part];
+  old.comparison.visual.pop();
+  sound(renderHtml(old), 'an old report');
 });
 test('a report without any problem and one of a dead site read well too', () => {
   const clean = full({ flows: undefined, login: undefined, load: undefined, stress: undefined, comparison: null, history: [] });

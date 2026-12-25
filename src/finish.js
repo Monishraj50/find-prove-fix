@@ -31,7 +31,7 @@ function writeFine(all) {
 /** A list that was named in the settings belongs to this target, whatever the address was when it was made. */
 const fineFor = (r, file) => { const all = readFine(file); return file ? Object.entries(all).filter(([k]) => k.startsWith(`${r.kind}|`)).flatMap(([, l]) => l) : all[targetOf(r)] || []; };
 
-const grade = (r) => Object.assign(r, summarize(r.pages, r.methods), r.opened === false && { score: 0, grade: 'F' });
+const grade = (r) => Object.assign(r, summarize(r.pages, r.methods), r.opened === false && { score: 0, grade: 'F', next: undefined });
 
 /** chosen: the Map from choose(). report needs kind, target and pages. settings: fine (another list), newLook (the pictures of this run are the new standard). */
 function finish(report, chosen, outDir, { opened = true, settings = {} } = {}) {

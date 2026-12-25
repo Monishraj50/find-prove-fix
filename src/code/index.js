@@ -1,7 +1,7 @@
 // Tests a folder with the source code of a website or an app.
 const fs = require('fs');
 const path = require('path');
-const { choose } = require('../methods');
+const { METHODS, choose, planned } = require('../methods');
 const { finish, newRun } = require('../finish');
 const { attempt } = require('../util');
 const { openProject } = require('./files');
@@ -29,11 +29,11 @@ function prepareCode(dir, opts = {}) {
 async function runCodeTest(folder, opts = {}) {
   const dir = path.resolve(folder), { chosen } = prepareCode(dir, opts), { started, runId, outDir } = newRun(opts.outDir), tell = opts.onProgress || (() => {});
   fs.mkdirSync(outDir, { recursive: true });
-  tell({ phase: 'file', message: 'Reading the project', percent: 1 });
+  tell({ phase: 'file', message: 'Reading the project', percent: 1, plan: planned(chosen) });
   const project = await openProject(dir), issues = [], todo = Object.entries(TESTS).filter(([id]) => chosen.get(id).on);
   for (const [i, [id, [run, note, none]]] of todo.entries()) {
-    const percent = Math.round(5 + (90 * i) / todo.length), say = (message) => tell({ phase: 'file', message, percent });
-    say(`Checking: ${id}`);
+    const percent = Math.round(5 + (90 * i) / todo.length), say = (message) => tell({ phase: 'file', message, percent, tests: [id] });
+    say(`Checking: ${METHODS.code.find((m) => m.id === id).name}`);
     await attempt(id, issues, async () => {
       const r = await run(project, { outDir, say, single: opts.again === false });
       if (r === null) { chosen.set(id, { on: false, note: none(project) }); return []; }

@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const DEVICES = require('../devices');
-const { METHODS, choose } = require('../methods');
+const { METHODS, choose, planned } = require('../methods');
 const { finish, newRun } = require('../finish');
 const { toCheck, judge } = require('../again');
 const { manualChecks } = require('../manual');
@@ -47,16 +47,24 @@ function prepare(address, opts = {}) {
   };
 }
 
-/** Shows how far a look is, even when several tests run side by side. */
+/** Shows how far a look is, even when several tests run side by side: { phase, message, percent, tests (running now), ready (just finished), picture }. */
 function progress(tell, total) { // total() can become smaller when a test turns out not to fit
   const parts = new Map();
-  return (name, weight) => (message, done = 0, count = 1) => {
-    parts.set(name, Math.max(parts.get(name) || 0, weight * Math.min(1, done / (count || 1))));
-    tell({ phase: name, message, percent: Math.min(100, (100 * [...parts.values()].reduce((a, b) => a + b, 0)) / Math.max(total(), 1)) });
+  let percent = 0;
+  return (name, weight, tests = []) => {
+    const say = (message, done = 0, count = 1, more) => {
+      parts.set(name, Math.max(parts.get(name) || 0, weight * Math.min(1, done / (count || 1))));
+      percent = Math.min(100, (100 * [...parts.values()].reduce((a, b) => a + b, 0)) / Math.max(total(), 1));
+      tell({ phase: name, message, percent, tests, ...more });
+    };
+    say.picture = (picture, page) => tell({ phase: name, percent, picture, page });
+    say.ready = (message) => say(message, 1, 1, { tests: [], ready: tests });
+    return say;
   };
 }
 
 const WEIGHT = { crawl: 30, clicking: 14, forms: 6, monkey: 6, site: 6, screens: 14, regions: 4, browsers: 14, network: 5, recovery: 4, memory: 5, journeys: 5, access: 6, personas: 20, scan: 6, load: 6, stress: 14 };
+const IN_CRAWL = ['functional', 'content', 'speed', 'accessibility', 'keyboard', 'zoom']; // these look at a page while it is open for the first time
 const FOR_API = ['crawl', 'site', 'scan', 'load', 'stress']; // what is left when there is only an API
 
 /**
@@ -73,16 +81,16 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
   let pages = [], found, start, landed = first?.landed, loginFailed = null, badLinks = first?.badLinks, failedCalls = first?.failedCalls;
   /** Runs one part. If it breaks, the report says so and all other parts still run. */
   const part = async (ids, name, fn) => {
-    const id = [].concat(ids).find(due);
-    if (!id) return;
-    const log = step(name, WEIGHT[name] || 1);
-    await attempt(id, pages[0].issues, () => fn(log).then(() => []));
-    log('Done', 1, 1);
+    const mine = [].concat(ids).filter(due);
+    if (!mine.length) return;
+    const log = step(name, WEIGHT[name] || 1, mine);
+    await attempt(mine[0], pages[0].issues, () => fn(log).then(() => []));
+    log.ready('Done');
   };
   const onSite = (list) => pages[0].issues.push(...list.map((i) => ({ ...i, site: true })));
   const result = () => ({ pages, found, extra, options, landed, badLinks, failedCalls, chosen });
 
-  const log = step('crawl', WEIGHT.crawl);
+  const log = step('crawl', WEIGHT.crawl, IN_CRAWL.filter((id) => due(id)));
   let onlyFirstLogin = null;
   if (o.login && !again) {
     log('Logging in');
@@ -117,7 +125,7 @@ async function look(browser, o, chosen, { shotDir, tell, again }) {
     if (second.dead) problem.twice = true; else { found = second; pages = found.pages; onSite([{ ...problem, once: true }]); }
   }
   if (onlyFirstLogin) onSite([{ ...issue(on('journeys') ? 'journeys' : 'functional', 'critical', 'Login steps failed', `At "${onlyFirstLogin.failedAt}": ${onlyFirstLogin.error}`, 'The second try worked. If this happens again, look for something that is slow or changes on the login page.'), once: true }]);
-  log('Pages found', 1, 1);
+  log.ready('Pages found');
   const { site } = found;
   [start] = pages;
 
@@ -286,12 +294,13 @@ async function lookAgain(browser, o, first, tell) {
 async function runTest(address, opts = {}) {
   const o = prepare(address, opts), { chosen } = o, { started, runId, outDir } = newRun(opts.outDir), shotDir = path.join(outDir, 'screenshots'), tell = opts.onProgress || (() => {});
   fs.mkdirSync(shotDir, { recursive: true });
+  tell({ phase: 'plan', message: 'Starting the browser', percent: 0, plan: planned(chosen) });
   const browser = await launch(), share = o.single ? 99 : FIRST;
   let first, again;
   try {
     if (o.guessed && !(await answers(browser, o.startUrl))) { const plain = o.startUrl.replace(/^https:/, 'http:'); if (await answers(browser, plain)) o.startUrl = plain; }
     first = await look(browser, o, chosen, { shotDir, tell: (e) => tell({ ...e, percent: Math.round((e.percent * share) / 100) }) });
-    if (!o.single) again = await lookAgain(browser, o, first, (e) => tell({ phase: 'again', message: e.message === 'Done' ? 'Done' : `Second look. ${e.message}`, percent: Math.round(share + (e.percent * (99 - share)) / 100) }));
+    if (!o.single) again = await lookAgain(browser, o, first, (e) => e.message && tell({ ...e, phase: 'again', message: e.message === 'Done' ? 'Done' : `Second look. ${e.message}`, percent: Math.round(share + (e.percent * (99 - share)) / 100) }));
   } finally { await browser.close(); }
 
   const { pages, found, extra } = first;

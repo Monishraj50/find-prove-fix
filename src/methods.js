@@ -110,4 +110,7 @@ function choose(kind, { only, skip = [], quick, authorized, phone } = {}) {
   }));
 }
 
-module.exports = { GROUPS, METHODS, choose };
+/** The tests that will run, to show the progress. */
+const planned = (chosen) => [...chosen].filter(([, m]) => m.on).map(([id]) => id);
+
+module.exports = { GROUPS, METHODS, choose, planned };

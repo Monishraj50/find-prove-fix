@@ -25,17 +25,21 @@ const counts = (i) => !i.fine && !i.once;
  * The average is then reduced for every critical problem (by 15%) and every major problem (by 2.5%), so that each fixed
  * problem raises the score. With a critical problem, C is the best possible grade.
  */
+function rate(problems, ran, pages) {
+  const points = new Map(ran.map((m) => [m.id, Math.max(0, Math.round(100 - problems.filter((p) => p.method === m.id)
+    .reduce((s, p) => s + COST[p.severity] * (p.whole ? 1 : 0.5 + 0.5 * (p.pages / Math.max(pages, 1))), 0)))]));
+  const number = (s) => problems.filter((p) => p.severity === s).length, average = ran.length ? [...points.values()].reduce((a, b) => a + b, 0) / ran.length : 0;
+  const score = Math.round(Math.min(average * 0.85 ** number('critical') * 0.975 ** number('major'), number('critical') ? 74 : 100));
+  return { points, score, grade: score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 40 ? 'D' : 'F' };
+}
+
+/** Gives every method its score. next: the result if all problems of the worst level were fixed. */
 function summarize(pages, methods) {
   const problems = groupProblems(pages, counts), unsure = groupProblems(pages, (i) => i.once && !i.fine), fine = groupProblems(pages, (i) => i.fine);
-  const ran = methods.filter((m) => m.ran && m.id !== 'regression');
-  for (const m of ran) {
-    const lost = problems.filter((p) => p.method === m.id)
-      .reduce((s, p) => s + COST[p.severity] * (p.whole ? 1 : 0.5 + 0.5 * (p.pages / Math.max(pages.length, 1))), 0);
-    m.score = Math.max(0, Math.round(100 - lost));
-  }
-  const totals = Object.fromEntries(SEVERITIES.map((s) => [s, problems.filter((p) => p.severity === s).length]));
-  const average = ran.length ? ran.reduce((s, m) => s + m.score, 0) / ran.length : 0;
-  const score = Math.round(Math.min(average * 0.85 ** totals.critical * 0.975 ** totals.major, totals.critical ? 74 : 100));
-  return { score, grade: score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 40 ? 'D' : 'F', totals, problems, unsure, fine };
+  const ran = methods.filter((m) => m.ran && m.id !== 'regression'), { points, score, grade } = rate(problems, ran, pages.length);
+  for (const m of ran) m.score = points.get(m.id);
+  const totals = Object.fromEntries(SEVERITIES.map((s) => [s, problems.filter((p) => p.severity === s).length])), worst = SEVERITIES.slice(0, 3).find((s) => totals[s]);
+  const then = worst && rate(problems.filter((p) => p.severity !== worst), ran, pages.length);
+  return { score, grade, next: then && { level: worst, score: then.score, grade: then.grade }, totals, problems, unsure, fine };
 }
 module.exports = { SEVERITIES, summarize, groupProblems, counts };

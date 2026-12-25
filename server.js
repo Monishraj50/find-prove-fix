@@ -14,6 +14,7 @@ const { markFine, unmarkFine, approveLook } = require('./src/finish');
 const { listPhones } = require('./src/apps/adb');
 const { renderPdf } = require('./src/report');
 const { firstLine } = require('./src/util');
+const { cover } = require('./public/view');
 
 const PORT = Number(process.env.PORT) || 3000, REPORTS = reportsFolder(), MAX_FILE = 1e9;
 const FILES = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-files-')); // apps that were sent to the dashboard
@@ -21,7 +22,7 @@ fs.mkdirSync(REPORTS, { recursive: true });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const refuse = (res, status, error) => res.status(status).json({ error });
 const LOST = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found - QA Tester</title><link rel="stylesheet" href="/style.css"></head>
-<body><main><div class="band"><h1>This page does not exist</h1><p>It may have been deleted. <a href="/">Go to the start page</a></p></div></main></body></html>`;
+<body><main class="stage"><div class="say"><h1>This page does not exist</h1><p>It may have been deleted. <a href="/">Go to the start page</a></p></div></main></body></html>`;
 
 const app = express();
 app.disable('x-powered-by');
@@ -101,7 +102,7 @@ app.post('/api/tests', async (req, res) => {
     const id = newId(), job = { id, kind, name, target: where, opts, outDir: path.join(REPORTS, id), status: 'waiting', events: [], listeners: new Set() };
     jobs.set(id, job);
     line.push(job);
-    if (current) tell(job, { phase: 'waiting', message: `Waiting for ${line.length === 1 ? 'the running test' : `${line.length} other tests`}. Only one runs at a time, so that speed is measured correctly`, percent: 0 });
+    tell(job, { ...(current ? { phase: 'waiting', message: `Waiting for ${line.length === 1 ? 'the running test' : `${line.length} other tests`}. Only one runs at a time, so that speed is measured correctly` } : { phase: 'start', message: 'Starting' }), percent: 0, kind, name });
     next();
     return res.json({ id });
   } catch (e) { return refuse(res, 400, firstLine(e)); }
@@ -149,7 +150,7 @@ function summaries() {
   return fs.readdirSync(REPORTS).map((id) => {
     try {
       const file = path.join(REPORTS, id, 'report.json'), time = fs.statSync(file).mtimeMs;
-      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick } }); }
+      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick, picture: cover(r) } }); }
       return known.get(id).summary; // reports of the first version have no groups and can only be opened as files
     } catch { return null; }
   }).filter(Boolean).sort((a, b) => b.startedAt.localeCompare(a.startedAt));

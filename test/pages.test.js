@@ -30,7 +30,7 @@ test('speed: slow, heavy, jumping and chatty pages are reported', async () => {
   const many = Array.from({ length: 110 }, (_, i) => `<img src="/i${i}.svg" alt="">`).join('');
   const r = await check({
     '/': { ...good('<p><a href="/heavy">Heavy</a> <a href="/many">Many</a> <a href="/jump">Jump</a> <a href="/busy">Busy</a></p>'), delay: 1000 }, '/heavy': good('<img src="/big.svg" alt="big">'), '/many': good(many),
-    '/jump': good('<div id="ad"></div><p style="height:500px">Text that moves down later</p><script>setTimeout(()=>{ad.style.height="450px"},150)</script>'), '/busy': good('<script>addEventListener("load",()=>{});setTimeout(()=>{const t=Date.now();while(Date.now()-t<900);},30)</script>'),
+    '/jump': good('<div id="ad"></div><p style="height:500px">Text that moves down later</p><script>setTimeout(()=>{ad.style.height="450px"},150)</script>'), '/busy': good('<script>addEventListener("load",()=>{});setTimeout(()=>{const t=Date.now();while(Date.now()-t<900);},150)</script>'),
     '/big.svg': svg(3.5e6), '*': (q) => (/\.svg$/.test(q.url) ? svg(1) : undefined),
   });
   has(r, /Slow server response \(TTFB\)/, /Heavy page/, /Many network requests/, /Page jumps while loading/, /Page is frozen while loading/, /Text files are sent uncompressed/);

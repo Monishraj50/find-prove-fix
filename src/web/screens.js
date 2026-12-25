@@ -18,7 +18,7 @@ async function onDevices(browser, pages, names, { shotDir, options, log }) {
         await page.goto(p.url, { waitUntil: 'load', timeout: 30000 });
         await page.waitForTimeout(300);
         const shot = `p${p.index}-${key}.png`;
-        await picture(page, path.join(shotDir, shot)).then(() => { p.screenshots[key] = `screenshots/${shot}`; }).catch(() => {});
+        await picture(page, path.join(shotDir, shot)).then(() => { p.screenshots[key] = `screenshots/${shot}`; log.picture?.(p.screenshots[key], p.url); }).catch(() => {});
         await clearOverlays(page);
         await attempt('phones', found, () => phoneLayout(page, phone));
         if (key === 'mobile') await attempt('phones', found, async () => {
@@ -55,7 +55,7 @@ async function inBrowsers(pages, names, { shotDir, options, log }) {
           await page.goto(p.url, { waitUntil: 'load', timeout: 30000 });
           await page.waitForTimeout(700);
           const shot = `p${p.index}-${key}.png`;
-          await page.screenshot({ path: path.join(shotDir, shot) }).then(() => { p.screenshots[key] = `screenshots/${shot}`; }).catch(() => {});
+          await page.screenshot({ path: path.join(shotDir, shot) }).then(() => { p.screenshots[key] = `screenshots/${shot}`; log.picture?.(p.screenshots[key], p.url); }).catch(() => {});
           const now = await page.evaluate(() => ({ text: document.body.innerText.trim().length, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
           const before = p.dom.texts.join(' ').length;
           if (before > 40 && now.text < before * 0.3) add('critical', `Page is empty or incomplete in ${NAMES[key]}`, `${now.text} characters of text instead of about ${before}`, 'Open the page in this browser and check its console. A feature it does not support often stops the whole script.');

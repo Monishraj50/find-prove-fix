@@ -1,7 +1,7 @@
 // Tests an Android or iPhone app: first the file, then (Android) on a connected phone.
 const fs = require('fs');
 const path = require('path');
-const { choose } = require('../methods');
+const { METHODS, choose, planned } = require('../methods');
 const { finish, newRun } = require('../finish');
 const { manualChecks } = require('../manual');
 const { issue, attempt, kb, number } = require('../util');
@@ -62,10 +62,10 @@ async function runAppTest(file, opts = {}) {
   const { kind, phone, minutes, seed, chosen, login, flows, people } = await prepareApp(file, opts), on = (id) => chosen.get(id).on, name = opts.name || path.basename(file);
   const { started, runId, outDir } = newRun(opts.outDir), tell = opts.onProgress || (() => {}), todo = Object.entries(FILE_TESTS[kind]).filter(([id]) => on(id)), share = phone ? 25 : 95;
   fs.mkdirSync(path.join(outDir, 'screenshots'), { recursive: true });
-  tell({ phase: 'file', message: `Opening ${name}`, percent: 1 });
+  tell({ phase: 'file', message: `Opening ${name}`, percent: 1, plan: planned(chosen) });
   const app = (kind === 'ios' ? ios.openIos : openAndroid)(file), issues = [], extra = {};
   for (const [i, [id, [run, note, none]]] of todo.entries()) {
-    tell({ phase: 'file', message: `Checking: ${id}`, percent: Math.round(2 + (share * i) / todo.length) });
+    tell({ phase: 'file', message: `Checking: ${METHODS[kind].find((m) => m.id === id).name}`, percent: Math.round(2 + (share * i) / todo.length), tests: [id] });
     await new Promise(setImmediate); // lets the dashboard show the progress
     await attempt(id, issues, async () => {
       const r = await run(app, { single: opts.again === false });
@@ -75,7 +75,7 @@ async function runAppTest(file, opts = {}) {
     });
   }
   const page = { url: 'App file', title: `${app.label} ${app.version}`, status: app.format, issues: issues.map((i) => ({ ...i, site: true })), screenshots: {}, metrics: {} }, pages = [page];
-  if (phone) await runOnPhone(app, phone, { file, on, chosen, login, flows, people, page, pages, extra, outDir, seed, again: opts.again, screens: opts.maxPages, minutes, replace: opts.replace, signal: opts.signal, log: (message, part) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part) }) });
+  if (phone) await runOnPhone(app, phone, { file, on, chosen, login, flows, people, page, pages, extra, outDir, seed, again: opts.again, screens: opts.maxPages, minutes, replace: opts.replace, signal: opts.signal, log: (message, part, tests) => tell({ phase: 'phone', message, percent: Math.round(share + (98 - share) * part), tests }), show: (picture, page) => tell({ phase: 'phone', picture, page }) });
   if (opts.signal?.aborted) throw new Error('Stopped');
   const trackers = kind === 'ios' ? app.trackers || [] : on('privacy') || on('security') ? readCode(app).trackers : [];
   return finish({

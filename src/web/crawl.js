@@ -137,7 +137,7 @@ async function testPage(ctx, url, env) {
     const add = (method, fn) => on(method) && attempt(method, rec.issues, fn);
     rec.metrics = await checks.readTimings(page);
     const shot = `p${rec.index}-desktop.png`;
-    await page.screenshot({ path: path.join(env.shotDir, shot) }).then(() => { rec.screenshots.desktop = `screenshots/${shot}`; }).catch(() => {});
+    await page.screenshot({ path: path.join(env.shotDir, shot) }).then(() => { rec.screenshots.desktop = `screenshots/${shot}`; env.log.picture?.(rec.screenshots.desktop, url); }).catch(() => {});
     await Promise.race([Promise.all(raw.jobs), wait(5000)]);
     Object.assign(rec.metrics, { bytes: raw.bytes, requests: raw.requests });
     raw.files.forEach((f) => { f.own = env.site.has(f.url); });
@@ -166,7 +166,7 @@ async function testPage(ctx, url, env) {
  * retry: pages that do not open get a second try. again: { site, pages } of the first look. Then only these pages are visited.
  */
 async function crawl(ctx, startUrl, { maxPages, shotDir, on, chosen = on, log, isApi = async () => false, retry, again }) {
-  const env = { on, chosen, shotDir, isApi, startUrl, site: again?.site || null, before: again && new Map(again.pages.map((p) => [p.url, p])), dead: false, bare: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
+  const env = { on, chosen, log, shotDir, isApi, startUrl, site: again?.site || null, before: again && new Map(again.pages.map((p) => [p.url, p])), dead: false, bare: false, count: 0, taken: new Set(), prints: new Map(), copies: [], scripts: new Map() };
   const pages = [], links = new Map(), status = new Map(), refused = [], queue = [], seen = new Set([startUrl]), tried = new Map();
   const enqueue = (u) => {
     if (!u || seen.has(u) || !env.site.has(u) || FILE.test(new URL(u).pathname) || isRiskyAddress(u)) return;
