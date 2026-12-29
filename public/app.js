@@ -424,7 +424,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     html($('checks'), `the ${checks.length > 1 ? 'names' : 'name'} ${names(checks.map((c) => `<b>${esc(c)}</b>`))}`);
     html($('auto-steps'), !some ? '<li><span>Choose what is in your repository.</span></li>' : [
       ...(keys.length ? [`<li><span>${keys.length > 1 ? 'Save the passwords' : 'Save the password'} ${repo ? `as <a href="${esc(secret)}" target="_blank" rel="noopener">${keys.length > 1 ? 'secrets' : 'a secret'} of the repository</a>,` : 'on GitHub, under Settings, Secrets and variables, Actions,'} with the ${keys.length > 1 ? 'names' : 'name'} ${names(keys.map((k) => `<b class="wrap">${esc(k)}</b>`))}. The file holds only ${keys.length > 1 ? 'these names' : 'this name'}.</span></li>`] : []),
-      `<li><span>${!repo ? `Copy the file, and save it in your repository as <b class="wrap">${esc(FILE)}</b>.` : page.full ? 'Open it on GitHub. The file is filled in already.' : 'Copy the file, open it on GitHub, and paste it there.'}</span></li>`, '<li><span>Press "Commit changes" there. From then on, every change is tested.</span></li>'].join(''));
+      `<li><span>${!repo ? `Copy the file, and save it in your repository as <b class="wrap">${esc(FILE)}</b>.` : page.full ? 'Open it on GitHub. The file is filled in already. If it is empty there, copy it here and paste it.' : 'Copy the file, open it on GitHub, and paste it there.'}</span></li>`, '<li><span>Press "Commit changes" there. From then on, every change is tested.</span></li>'].join(''));
   }
   /** What was typed for a test here is a good start for the file as well. */
   function setUp() {
