@@ -158,7 +158,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
   if (found.bare) {
     extra.onlyApi = true;
     for (const m of METHODS.web) if (on(m.id) && !['api', 'errors', 'security', 'scan', 'load', 'stress', 'regression'].includes(m.id)) none(m.id, 'There is no web page at this address, only an API');
-    if (loginFailed) onSite([{ ...issue('api', 'major', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}`, 'Login steps are for web pages. For an API, write the key into your API tests, such as: header Authorization: Bearer $KEY', loginFailed.proof), twice: !!loginFailed.again }]);
+    if (loginFailed) onSite([{ ...issue('api', 'major', 'Login steps failed', `At "${loginFailed.failedAt}": ${loginFailed.error}`, 'Login steps are for web pages. For an API, write the key into your API tests, such as: header Authorization: Bearer $KEY', loginFailed.proof), what: 'login', twice: !!loginFailed.again }]);
     let fine = [];
     await part('api', 'api', async (say) => {
       fine = await testApi(say);
@@ -322,7 +322,7 @@ async function runTest(address, opts = {}) {
   if (!chosen.get('functional').on && !found.dead) for (const p of pages) for (const i of p.issues) if (i.method === 'functional') i.severity = 'info';
   const report = {
     kind: 'web', target: address, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, finalUrl: found.site?.url,
-    devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, ...extra, ...(again && { again }), manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),
+    devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, untested: found.untested || undefined, ...extra, ...(again && { again }), manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),
     pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions }) => ({ url, title, status, issues: issues.map(({ needs, broke, ...i }) => i), screenshots, metrics, actions })),
   };
   book.tidy(report.pages);

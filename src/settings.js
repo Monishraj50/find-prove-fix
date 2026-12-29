@@ -1,5 +1,5 @@
 // The settings of a run are kept with its report, so that "Test again" can fill them in. Passwords and keys are never written down.
-const KEPT = ['quick', 'again', 'authorized', 'only', 'skip', 'maxPages', 'minutes', 'devices', 'browsers', 'personas', 'ownPersonas', 'login', 'flows', 'api', 'openapi', 'load', 'stress', 'sample'];
+const KEPT = ['product', 'quick', 'again', 'authorized', 'only', 'skip', 'maxPages', 'minutes', 'devices', 'browsers', 'personas', 'ownPersonas', 'login', 'flows', 'api', 'openapi', 'load', 'stress', 'sample'];
 /** Fields for something that nobody else may know. */
 const PRIVATE = /pass|secret|token|\bpin\b|cvv|cvc|card|kennwort|contraseña|senha|wachtwoord|parola/i;
 const LOGIN_HEADER = /auth|key|token|cookie|secret|pass|session/i;

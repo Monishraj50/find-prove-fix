@@ -51,6 +51,7 @@ async function runApiList(request, base, calls) {
       if (r.status() !== c.status) issues.push(issue('api', r.status() >= 500 ? 'critical' : 'major', 'Your API test failed', `${c.line}: the answer was HTTP ${r.status()}`, TELL, { ...(await proof({ wrong: ['status'] })), see: `HTTP ${r.status()} instead of ${c.status}` }));
       else if (c.has && !text.includes(c.has)) issues.push(issue('api', 'major', 'Your API test failed', `${c.line}: the answer does not contain "${c.has}"`, 'Compare the answer with what your app expects.', { ...(await proof()), see: `The answer does not contain "${c.has}"` }));
     } catch (e) { issues.push(issue('api', 'critical', 'Your API test failed', `${c.line}: ${firstLine(e)}`, TELL)); }
+    for (const i of issues.slice(before)) i.what = c.line;
     if (issues.length > before) failed.push(c);
   }
   return { issues, failed, passed: calls.length - failed.length, total: calls.length };

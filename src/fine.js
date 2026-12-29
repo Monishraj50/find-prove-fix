@@ -9,6 +9,8 @@ const MEASURED = new Set(['speed', 'network', 'load', 'stress', 'memory', 'zoom'
 const words = (detail) => String(detail ?? '').replace(/(https?:\/\/[^\s"]+|\/[\w./?=&%:-]+|"[^"]*")|\d+(?:[.,]\d+)*/g, (_, keep) => keep || '#');
 /** What the text says about the thing that is broken, or '' when it only gives numbers. */
 const placeOf = (i) => (MEASURED.has(i.method) ? '' : words(i.detail));
+/** The address of the product. Every copy of it has another one, so it is not a part of what is broken. */
+const home = (r) => { try { return r.kind === 'web' ? new URL(r.finalUrl || r.target).origin : ''; } catch { return ''; } };
 
 /** The same website, app or project, however its address was typed. */
 function targetOf(r) {
@@ -16,13 +18,13 @@ function targetOf(r) {
   return `${r.kind}|${r.kind === 'web' ? host(r.finalUrl || r.target) || r.target : r.app?.Identifier || r.folder || r.target}`;
 }
 /** One place of one finding, written in a way that a later run can recognise. */
-function signOf(r, page, i) {
+function signOf(r, page, i, own = home(r)) {
   let where = '';
   if (!i.site) try { const u = new URL(page.url); where = u.pathname + u.search + u.hash; } catch { where = page.title || page.url; } // screens of an app are known by their title
-  return [where, r.kind === 'web' ? i.device || '' : '', placeOf(i)].join(' | ');
+  return [where, r.kind === 'web' ? i.device || '' : '', own ? placeOf(i).split(own).join('') : placeOf(i)].join(' | ');
 }
 
-const matches = (e, r, page, i) => e.method === i.method && e.title === i.title && LEVELS.indexOf(i.severity) >= LEVELS.indexOf(e.severity) && (!e.places || e.places.includes(signOf(r, page, i)));
+const matches = (e, r, page, i) => e.method === i.method && e.title === i.title && LEVELS.indexOf(i.severity) >= LEVELS.indexOf(e.severity) && (!e.places || e.places.includes(signOf(r, page, i)) || e.places.includes(signOf(r, page, i, ''))); // older lists have the whole address
 
 /** An entry for the list. everywhere: also in places where it turns up later. */
 function fineEntry(r, { method, title, everywhere, why }, now = new Date().toISOString()) {

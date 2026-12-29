@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { PNG } = require('pngjs');
 const pixelmatch = require('pixelmatch');
-const { counts } = require('./scoring');
+const { SEVERITIES, counts } = require('./scoring');
+const { words } = require('./fine');
 
 /** All earlier reports of the same target, oldest first. */
 function earlierRuns(report, outDir) {
@@ -13,17 +14,25 @@ function earlierRuns(report, outDir) {
     if (dir === outDir || !fs.existsSync(file)) continue;
     let r;
     try { r = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
-    // An app is recognised by its identifier, because every version has another file name.
-    const same = report.app?.Identifier ? r.app?.Identifier === report.app.Identifier : (r.folder || r.target) === (report.folder || report.target);
+    // A name belongs to the product, wherever it stands at the moment. An app is recognised by its identifier, because every version has another file name.
+    const same = report.product || r.product ? r.product === report.product : report.app?.Identifier ? r.app?.Identifier === report.app.Identifier : (r.folder || r.target) === (report.folder || report.target);
     if (same && r.kind === report.kind && r.methods?.[0]?.id && r.startedAt < report.startedAt) found.push({ report: r, dir });
   }
   return found.sort((a, b) => a.report.startedAt.localeCompare(b.report.startedAt));
 }
 
+/** The address of a page without the place where the product stands at the moment. So a copy for one change, which has another address, has the same pages. */
+function within(r) {
+  let base;
+  try { base = r.product && r.kind === 'web' && new URL('.', r.finalUrl || r.target).href; } catch { /* it was typed without https:// */ }
+  return base ? (text) => text.split(base).join('/').split(new URL(base).origin).join('') : (text) => text;
+}
 /** Which page of the last run is this one? Many apps have one window for everything, and then the number of a screen only says when it was found. So screens are recognised by their parts (key), or by their title. */
 function pair(report, prev) {
-  const pairs = new Map(), left = new Set(prev.pages), take = (p, q) => { if (q) { pairs.set(p, q); left.delete(q); } }, name = (p) => `${p.url.replace(/ \(\d+\)$/, '')}|${p.title}`;
-  for (const p of report.pages) take(p, [...left].find((q) => (p.key ? q.key === p.key : q.url === p.url)));
+  const pairs = new Map(), left = new Set(prev.pages), take = (p, q) => { if (q) { pairs.set(p, q); left.delete(q); } }, name = (p) => `${p.url.replace(/ \(\d+\)$/, '')}|${p.title}`, [here, there] = [report, prev].map(within);
+  for (const p of report.pages) take(p, [...left].find((q) => (p.key ? q.key === p.key : there(q.url) === here(p.url))));
+  const [first] = report.pages; // the start page is the start page, also when it moved from http to https
+  if (report.kind === 'web' && first && !pairs.has(first) && left.has(prev.pages[0])) take(first, prev.pages[0]);
   const open = report.pages.filter((p) => p.key && !pairs.has(p));
   for (const p of open) { const like = [...left].filter((q) => name(q) === name(p)); if (like.length === 1 && open.filter((x) => name(x) === name(p)).length === 1) take(p, like[0]); }
   return pairs;
@@ -31,6 +40,15 @@ function pair(report, prev) {
 
 /** The tests that gave a result. */
 const ran = (r) => new Set(r.methods.filter((m) => m.ran && m.id !== 'regression').map((m) => m.id));
+
+// The text of these findings names the thing that is broken: a link, a file, a call, a field, a key. So a second one on the same page is new, too.
+const NAMED = new Set(['links', 'functional', 'api', 'clicking', 'forms', 'scan', 'access', 'secrets']);
+/** The thing in a form that stays the same from run to run: without numbers, without the values in an address, and without the letters that a build puts into the names of its files. what: the check named the thing itself. */
+function thing(i, short) {
+  if (!NAMED.has(i.method) || (i.method === 'functional' && i.severity === 'critical')) return ''; // what is critical there is the page itself
+  return words(short(String(i.what ?? i.detail ?? ''))).replace(/"[^"]*"/g, (name) => name.replace(/\d+/g, '#')).replace(/([?&][\w.[\]-]+)=[^&\s"')]*/g, '$1')
+    .replace(/([-.])(?=[\w-]*[A-Z\d])[\w-]{8,}(?=\.\w{2,5}\b)/g, '$1#').replace(/\b(?=\w*\d[a-z])\w{7,}\b|\d{8,}/gi, '#');
+}
 
 function compareWithPrevious(report, outDir) {
   const runs = earlierRuns(report, outDir), now = ran(report), shared = (x) => [...ran(x.report)].filter((id) => now.has(id)).length;
@@ -45,7 +63,7 @@ function compareWithPrevious(report, outDir) {
   const sign = (i, p) => (i.method === 'monkey' ? `monkey|${i.title}|${report.kind === 'web' ? i.detail.split(', after ')[0] : ''}` : `${i.method}|${i.title}|${both.get(p)}`);
   const list = (r, which = () => true) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method) && which(i)).map((i) => [sign(i, p), { method: i.method, severity: i.severity, title: i.title, page: both.get(p) }])));
   // A problem that was seen once, or that somebody marked as fine, is neither new nor fixed.
-  const [a, b, everyA, everyB] = [list(report, counts), list(prev, counts), list(report), list(prev)], visual = [];
+  const [b, everyA] = [list(prev, counts), list(report)], visual = [];
   // Pictures are compared with the last run that did so too. Otherwise a run without this test would turn a new look into the normal one.
   const base = runs.findLast((x) => 'comparison' in x.report) || last, looks = base === last ? pairs : pair(report, base.report);
   for (const p of report.pages) for (const screen of ['desktop', 'mobile', 'phone']) {
@@ -72,7 +90,26 @@ function compareWithPrevious(report, outDir) {
   }
   const history = runs.filter(alike).slice(-19).map(({ report: { startedAt, score, grade } }) => ({ startedAt, score, grade }));
   if (!most && !seen) return { comparison: null, history }; // other tests and no pictures
-  const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) ? prev.score : null, added: [...a].filter(([k]) => !everyB.has(k)).map(([, v]) => v), fixed: [...b].filter(([k]) => !everyA.has(k) && !k.startsWith('monkey|')).map(([, v]) => v), visual };
+  const blocked = report.methods.filter((m) => m.blocked && then.has(m.id)).map((m) => m.id), first = [...now].filter((id) => !then.has(id));
+  const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) ? prev.score : null, added: whatIsNew(report, prev, pairs, sign, new Set([...now].filter((id) => then.has(id)))), fixed: [...b].filter(([k]) => !everyA.has(k) && !k.startsWith('monkey|')).map(([, v]) => v), visual, ...(first.length && { first }), ...(blocked.length && { blocked }) }; // first: tests that ran for the first time, so nobody knows whether their problems are new. blocked: tests that could run last time, but not now
   return { comparison, history };
+}
+
+/** Problems that the last run did not have. was: it is an old one that got worse. */
+function whatIsNew(report, prev, pairs, sign, both) {
+  const [here, there] = [report, prev].map(within), before = new Map(), known = new Set(), found = new Map(), rank = (level) => SEVERITIES.indexOf(level);
+  for (const q of prev.pages) for (const i of q.issues.filter((x) => both.has(x.method) && x.severity !== 'info')) {
+    const kind = sign(i, q), place = `${kind}|${thing(i, there)}`;
+    known.add(i.method === 'monkey' ? kind : `${i.method}|${i.title}`);
+    for (const k of [kind, place]) if (!before.has(k) || rank(i.severity) < rank(before.get(k))) before.set(k, i.severity);
+  }
+  // What is wrong on a page that was not there before is new as well. But when the last run did not reach all pages, or found the screens of an app by trying, the page itself may be old. Then only something counts that was nowhere.
+  const all = report.kind === 'web' && !prev.untested;
+  for (const p of report.pages) for (const i of p.issues.filter((x) => both.has(x.method) && x.severity !== 'info' && counts(x))) {
+    const kind = sign(i, p), place = `${kind}|${thing(i, here)}`, entry = { method: i.method, severity: i.severity, title: i.title, page: p.url };
+    if (i.method === 'monkey') { if (known.has(kind)) continue; } else if (!pairs.has(p)) { if (!all && known.has(`${i.method}|${i.title}`)) continue; } else if (before.has(place)) { if (rank(i.severity) >= rank(before.get(place))) continue; entry.was = before.get(place); }
+    if (!found.has(place)) found.set(place, entry);
+  }
+  return [...found.values()];
 }
 module.exports = { compareWithPrevious };
