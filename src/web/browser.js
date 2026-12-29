@@ -243,6 +243,7 @@ async function patiently(page, limit, job) {
   const drawn = () => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
   for (let n = 1; ; n++) try { return await job(); } catch (e) {
     if (/performing (click|tap) action/.test(e.message)) e.stuck = /(click|tap) action done/.test(e.message) ? 'next' : 'slow';
+    if (e.stuck === 'next' && (await there(page, limit))) return undefined; // the click has taken all the time, and the page needs its own
     if (!undrawn(e)) throw e;
     e.stuck = (await trouble(page)) || (n < 4 && (await comes(page.evaluate(drawn), Math.min(20000, 4 * limit))) ? '' : 'computer');
     if (e.stuck) throw e;

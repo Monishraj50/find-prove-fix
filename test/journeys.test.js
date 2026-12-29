@@ -81,11 +81,13 @@ test('a slow reaction to a click is blamed on the page only when the computer dr
     assert.deepEqual([usual, slow].map((r) => [of(r, /^Slow reaction to a click/), of(r, /^Reactions to clicks could not be timed/)]), [[['major'], []], [[], ['info']]]);
   } finally { delete chromium.launch; }
 });
-test('a button that opens a slow page was pressed all the same', async () => {
-  const later = () => new Promise((done) => { setTimeout(done, 4000, good('<p>Welcome</p>')); });
-  const r = await check({ '/': good('<form action="/in"><button>Log in</button></form><button onclick="location.href=\'/in?x\'">More</button>'), '/in': later }, { only: ['journeys', 'clicking'], maxPages: 1, patience: 1500, flows: 'test: In\nclick Log in\nexpect text Welcome' });
-  assert.equal(r.flows[0].error, '"Log in" was pressed, but the next page did not open in time');
-  assert.deepEqual(r.pages[0].actions.filter((a) => a.label === 'More').map((a) => a.result), ['works']); assert.equal(show(r.pages[0].issues.filter((i) => i.method === 'clicking' && i.severity !== 'info')), '');
+test('a button that opens a slow page was pressed all the same, and the page gets its own time to open', async () => {
+  const after = (ms) => () => new Promise((done) => { setTimeout(done, ms, good('<p>Welcome</p>')); });
+  const run = (ms, more) => check({ '/': good('<form action="/in"><button>Log in</button></form><button onclick="location.href=\'/in?x\'">More</button>'), '/in': after(ms) }, { maxPages: 1, flows: 'test: In\nclick Log in\nexpect text Welcome', ...more });
+  const [soon, late] = await Promise.all([run(3500, { only: ['journeys'], patience: 3000 }), run(7000, { only: ['journeys', 'clicking'], patience: 1500 })]);
+  assert.deepEqual([soon.flows[0].passed, soon.flows[0].error], [true, undefined]);
+  assert.equal(late.flows[0].error, '"Log in" was pressed, but the next page did not open in time');
+  assert.deepEqual(late.pages[0].actions.filter((a) => a.label === 'More').map((a) => a.result), ['works']); assert.equal(show(late.pages[0].issues.filter((i) => i.method === 'clicking' && i.severity !== 'info')), '');
 });
 test('a journey with an unknown step is refused with its line number', () => {
   assert.throws(() => parseFlows('open /\ndance'), /line 2.*Use for example/);
