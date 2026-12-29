@@ -21,6 +21,13 @@ test('a step that fails on an error page names this page', async () => {
   const r = await check({ '/': good('<p><a href="/broken">Cactus</a> <a href="/gone">Fern</a> <a href="/shut">Palm</a> <a href="/fine">Lily</a></p>'), '/broken': { status: 500, body: 'Internal Server Error', headers: { 'content-type': 'text/plain' } }, '/gone': { ...good('<p>Sorry</p>'), status: 404 }, '/shut': { ...good('<p>Sorry</p>'), status: 403 }, '/fine': good('<p>Lily</p>') }, { only: ['journeys'], patience: 1200, flows: ['Cactus', 'Fern', 'Palm', 'Lily'].map((x) => `test: ${x}\nclick ${x}\nclick Put in cart`).join('\n') });
   assert.deepEqual(r.flows.map((f) => f.error), ['"Put in cart" was not found. The page /broken has a server error (HTTP 500)', '"Put in cart" was not found. The page /gone does not exist (HTTP 404)', '"Put in cart" was not found. The page /shut was refused (HTTP 403)', '"Put in cart" was not found']);
 });
+test('a journey starts as soon as the page can be used, and says in plain words why a page did not open', async () => {
+  const r = await check({
+    '/': good('<p>Welcome</p><img src="/picture" alt="A cup" width="40" height="40">'), '/picture': { delay: 5000, type: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' },
+    '/late': { ...good('<p>Here it is</p>'), delay: 1600 }, '/none': () => new Promise(() => {}), '/cut': (q) => { q.socket.destroy(); return ''; },
+  }, { only: ['journeys'], patience: 1000, flows: 'test: Slow\nexpect text Welcome\nopen /late\nexpect text Here it is\ntest: Silent\nopen /none\ntest: Cut\nopen /cut' });
+  assert.deepEqual(r.flows.map((f) => [f.passed, f.error]), [[true, undefined], [false, 'The page did not open in time'], [false, 'The server does not answer (net::ERR_EMPTY_RESPONSE)']]);
+});
 test('the next step waits for what the click before it has called', async () => {
   const later = (r) => new Promise((done) => { setTimeout(done, 500, r); }), steps = (last) => `open /\nclick Log in\n${last}\nexpect text Hello mia`;
   const r = await check({
