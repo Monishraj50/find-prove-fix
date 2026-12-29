@@ -116,23 +116,24 @@ test('the command that starts the product: waited for, stopped afterwards, and s
   const box = await github(), folder = tmp(), port = 4400 + Math.floor(Math.random() * 90), url = `http://localhost:${port}`, more = FEW;
   try {
     fs.writeFileSync(path.join(folder, 'site.js'), `setTimeout(() => require('http').createServer((q, s) => { s.writeHead(q.url === '/' ? 200 : 404, { 'content-type': 'text/html' }); s.end('<title>Shop</title><h1>Shop</h1>'); }).listen(${port}), 700)`);
-    let r = await box.run('push', { target: url, start: 'node site.js', more }, { folder });
+    fs.writeFileSync(path.join(folder, 'fail.js'), "console.log('::add-mask::a\\nPort is taken'); process.exitCode = 3;");
+    let r = await box.run('push', { target: url, start: 'echo Starting\nnode site.js', more }, { folder });
     assert.ok(r.green, r.log); assert.equal(titleOf(r.summary), 'First test of shop'); await assert.rejects(fetch(url), 'it was stopped');
-    r = await box.run('pull', { target: url, start: 'echo ::add-mask::a; echo Port is taken; exit 3', more }, { folder });
-    assert.ok(!r.green); assert.match(r.log, /::stop-commands::[\s\S]*Port is taken[\s\S]*::error title=QA Tester::"echo .*" ended with the code 3 before http:\/\/localhost:\d+ answered/); assert.match(box.comments[0].body, /## shop could not be tested\n\n\*\*"echo/);
+    r = await box.run('pull', { target: url, start: 'node fail.js', more }, { folder });
+    assert.ok(!r.green); assert.match(r.log, /::stop-commands::[\s\S]*Port is taken[\s\S]*::error title=QA Tester::"node fail\.js" ended with the code 3 before http:\/\/localhost:\d+ answered/); assert.match(box.comments[0].body, /## shop could not be tested\n\n\*\*"node fail\.js"/);
     r = await box.run('push', { target: url, wait: '1', more }, { folder });
     assert.ok(!r.green); assert.match(r.log, /did not answer within 1 seconds \(ECONNREFUSED\)\. Is there something that starts it\? The setting "start" can do that\./); assert.equal(box.cache.length, 1, 'nothing to remember');
   } finally { await box.end(); fs.rmSync(folder, { recursive: true, force: true }); }
 });
 
 test('the browsers: more programs are only fetched on Linux, or when a browser does not start', () => {
-  const folder = tmp(), asked = path.join(folder, 'asked.txt');
+  const folder = tmp(), asked = path.join(folder, 'asked.txt'), sh = (file) => (process.platform === 'win32' ? file.replace(/\\/g, '/').replace(/^(\w):/, (_, disk) => `/${disk.toLowerCase()}`) : file); // as the shell on Windows writes it, and as node.sh gives it
   try {
     fs.writeFileSync(path.join(folder, 'npx'), '#!/bin/sh\necho "$@" >> "$ASKED"\necho "words of npx"\n[ "$4" != "$NOT" ]\n', { mode: 0o755 });
     fs.writeFileSync(path.join(folder, 'broken'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     const get = (system, { node = process.execPath, not = '-' } = {}) => {
       fs.rmSync(asked, { force: true });
-      const r = spawnSync('bash', [path.join(ROOT, 'github', 'browsers.sh')], { cwd: folder, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: folder, RUNNER_OS: system, QA_NODE: node, QA_FOLDER: folder, QA_BROWSERS: 'chromium', ASKED: asked, NOT: not } });
+      const r = spawnSync('bash', [path.join(ROOT, 'github', 'browsers.sh')], { cwd: folder, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: folder, RUNNER_OS: system, QA_NODE: sh(node), QA_FOLDER: sh(folder), QA_BROWSERS: 'chromium', ASKED: sh(asked), NOT: not } });
       return [r.status, r.stdout, fs.readFileSync(asked, 'utf8').trim().split('\n').map((l) => l.replace('playwright install ', ''))];
     };
     const plain = '--only-shell chromium', all = '--only-shell --with-deps chromium', ready = 'Ready: chromium\n', broken = path.join(folder, 'broken');

@@ -5,6 +5,16 @@ const issue = (method, severity, title, detail = '', fix = '', proof) => ({ meth
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Gives a job some time, and a signal that tells it to stop. AbortSignal.timeout is not enough for this, because its clock does not keep the program awake:
+ * when the other side hangs up at a bad moment, fetch waits for nothing, and Node.js ends the program without a word and with the code 0.
+ */
+async function inTime(ms, job) {
+  const stop = new AbortController(), late = new Error(`No answer within ${ms / 1000} seconds`);
+  let clock;
+  try { return await Promise.race([job(stop.signal), new Promise((_, no) => { clock = setTimeout(() => { stop.abort(late); no(late); }, ms); })]); } finally { clearTimeout(clock); }
+}
+
 /** Runs fn over items, `size` at a time. */
 async function pool(items, size, fn) {
   let next = 0;
@@ -39,4 +49,4 @@ async function attempt(method, issues, fn, worked) {
 /** A setting that must be a number. Nothing means the normal value. */
 const number = (v, name, min, max, normal) => { if (v === undefined || v === null || v === '') return normal; const n = Number(v); if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${name} must be a number from ${min} to ${max}`); return n; };
 
-module.exports = { attempt, issue, wait, pool, seeded, some, kb, seconds, firstLine, number };
+module.exports = { attempt, issue, wait, inTime, pool, seeded, some, kb, seconds, firstLine, number };

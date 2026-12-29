@@ -1,5 +1,5 @@
 // Android checks that need only the app file: installing, new Android versions, store rules, size, screens, languages, accessibility.
-const { issue, some, kb, wait } = require('../util');
+const { issue, some, kb, wait, inTime } = require('../util');
 const { kids, walk, parseXml } = require('./xml');
 const { findCalls, nice } = require('./dex');
 const show = require('./show');
@@ -243,7 +243,7 @@ async function appLinks(app, { get = fetch, single } = {}) {
   const print = app.signature().cert?.fingerprint256;
   await Promise.all([...hosts].slice(0, 10).map(async (h) => {
     const url = `https://${h}/.well-known/assetlinks.json`, proof = (answer) => ({ did: [`Open ${url}`], see: answer, log: [['Expected in this file', JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: app.pkg, sha256_cert_fingerprints: [print || '…'] } }], null, 1)], ['Command', `curl -i '${url}'`]] });
-    const ask = async () => { const r = await get(url, { redirect: 'manual', signal: AbortSignal.timeout(15000) }); if (r.status !== 200) throw new Error(`HTTP ${r.status}`); return JSON.parse(await r.text()); };
+    const ask = () => inTime(15000, async (signal) => { const r = await get(url, { redirect: 'manual', signal }); if (r.status !== 200) throw new Error(`HTTP ${r.status}`); return JSON.parse(await r.text()); });
     let list;
     try { list = await ask().catch(async (e) => { if (single) throw e; await wait(2000); return ask(); }); } catch (e) { // the website may have been busy for a moment
       out.push(issue('applinks', 'major', 'Links open the browser instead of the app', `${url}: ${String(e.cause?.code || e.message).slice(0, 80)}`, 'Publish this file on the website. Android reads it when the app is installed.', proof(`The website does not give this file: ${String(e.cause?.code || e.message).slice(0, 80)}`))); return;

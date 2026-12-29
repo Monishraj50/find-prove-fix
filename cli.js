@@ -82,6 +82,7 @@ const stop = (message) => { console.error(message); process.exit(1); };
   };
   if (opts.fine && !fs.existsSync(opts.fine)) stop(`The file for --fine cannot be read: ${v.fine}`);
   if (opts.fine) try { readFine(opts.fine); } catch (e) { stop(`--fine: ${firstLine(e)}`); }
+  process.once('beforeExit', () => stop('The test ended before it had a result. Please start it again.')); // a test that was not finished must never look like a good one
   await TESTS[kind].check(where, opts);
 
   // The first Ctrl+C gives a phone its settings back. The second one ends at once.

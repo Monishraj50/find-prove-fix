@@ -44,7 +44,7 @@ function finish(report, chosen, outDir, { opened = true, settings = {} } = {}) {
   try { fine = fineFor(report, settings.fine); } catch (e) { if (settings.fine) throw e; report.pages[0]?.issues.push({ method: 'regression', severity: 'info', title: 'What was marked as fine is shown again', detail: e.message, fix: '', site: true }); }
   applyFine(proofs(report, secretsOf(settings)), fine);
   if (chosen.get('regression').on) {
-    Object.assign(report, compareWithPrevious(report, outDir));
+    Object.assign(report, compareWithPrevious(grade(report), outDir));
     if (settings.newLook) for (const v of report.comparison?.visual || []) v.fine = true;
     Object.assign(report.methods.find((m) => m.id === 'regression'), report.comparison ? { note: `Compared with the test of ${new Date(report.comparison.previousRun).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}` } : { ran: false, note: 'Nothing to compare with yet. The next test is compared with this one' });
   }

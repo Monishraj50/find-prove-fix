@@ -4,7 +4,7 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { randomUUID } = require('crypto');
 const { verdict } = require('../src/verdict');
-const { wait } = require('../src/util');
+const { wait, inTime } = require('../src/util');
 const { renderOne } = require('../src/report');
 const memory = require('./memory');
 const { line } = require('./say');
@@ -18,7 +18,7 @@ const settings = (p, out) => [
 /** Starts the product with the command from the workflow file. What it writes goes into a file, and is only shown when it does not start. */
 function start(p) {
   const log = path.join(p.folder, 'product.log'), to = fs.openSync(log, 'w'), windows = process.platform === 'win32';
-  const child = spawn(p.start, { shell: windows || 'bash', detached: !windows, stdio: ['ignore', to, to] }), product = { ended: null, words: () => fs.readFileSync(log, 'utf8').trim().split('\n').slice(-40).join('\n') };
+  const child = spawn(windows ? p.start.split(/\s*\n\s*/).join(' && ') : p.start, { shell: windows || 'bash', detached: !windows, stdio: ['ignore', to, to] }), product = { ended: null, words: () => fs.readFileSync(log, 'utf8').trim().split('\n').slice(-40).join('\n') };
   child.on('exit', (code) => { product.ended = code ?? 1; }); child.on('error', () => { product.ended = 1; });
   product.end = () => { try { if (windows) execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGTERM'); } catch { /* it has already ended */ } fs.closeSync(to); };
   return product;
@@ -27,7 +27,7 @@ function start(p) {
 async function answers(p, product) {
   const address = /^https?:/i.test(p.target) ? p.target : `${/^(localhost|127\.|\[::1\])/.test(p.target) ? 'http' : 'https'}://${p.target}`, until = Date.now() + p.wait * 1000;
   for (let last = ''; ;) {
-    try { const r = await fetch(address, { redirect: 'manual', signal: AbortSignal.timeout(10000) }); await r.body?.cancel(); if (r.status < 500) return null; last = `error ${r.status}`; } catch (e) { last = e.cause?.code || e.cause?.message || e.message; if (/CERT|SIGNATURE/.test(last)) return null; } // a certificate that nobody knows is an answer too
+    try { const status = await inTime(10000, async (signal) => { const r = await fetch(address, { redirect: 'manual', signal }); await r.body?.cancel(); return r.status; }); if (status < 500) return null; last = `error ${status}`; } catch (e) { last = e.cause?.code || e.cause?.message || e.message; if (/CERT|SIGNATURE/.test(last)) return null; } // a certificate that nobody knows is an answer too
     if (product?.ended) return `"${p.start}" ended with the code ${product.ended} before ${p.target} answered`; // 0 is fine: some commands start something that goes on by itself
     if (Date.now() > until) return /^error/.test(last) ? null : `${p.target} did not answer within ${p.wait} seconds (${last}).${p.start ? '' : ' Is there something that starts it? The setting "start" can do that.'}`; // a server that only gives errors is a result of the test
     await wait(500);

@@ -103,7 +103,7 @@ test('the page writes the file while somebody chooses, and shows no password in 
       assert.equal(await lock(), 'the name Android app', 'the live website is not tested with a change');
       await p.selectOption('#level', 'never'); assert.match(await file(), /stop-at: never/); assert.equal(await lock(), false, 'nothing gets red');
       await p.click('#copy-file'); await p.waitForFunction(() => document.getElementById('copy-file').textContent.trim() === 'Copied');
-      assert.equal((await p.evaluate(() => navigator.clipboard.readText())).trimEnd(), await file());
+      assert.equal((await p.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n').trimEnd(), await file()); // Windows writes the ends of lines in its own way
 
       await p.uncheck('#has-app'); await p.uncheck('#has-live');
       assert.deepEqual([await steps(), await p.isDisabled('#copy-file'), await p.locator('#to-github').isVisible()], [['Choose what is in your repository.'], true, false]);

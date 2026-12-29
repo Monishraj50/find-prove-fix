@@ -40,7 +40,7 @@ test('without the second look nothing is marked, and nothing is asked twice', as
 test('a page that did not open the first time is tested after all', async () => {
   const shop = good('<p>Shop</p><a href="/deep">More</a><button></button>', { title: 'Shop' });
   const r = await check({ '/': good('<a href="/shop">Shop</a><a href="/bad">Bad</a>'), '/shop': atFirst(1, { status: 503, body: 'busy' }, shop), '/bad': { status: 500, body: 'no' }, '/deep': good('<p>Deep</p>', { title: 'Deep' }) }, { ...TWO, only: ['functional', 'accessibility'] });
-  assert.deepEqual(r.pages.map((p) => p.title).sort(), ['', 'Deep', 'Good page', 'Shop']);
+  assert.deepEqual(r.pages.map((p) => p.title).sort(), ['', 'Deep', 'Good page', 'Shop']); assert.deepEqual(r.pages.filter((p) => p.unseen).map((p) => new URL(p.url).pathname), ['/bad'], 'only this one could not be looked at');
   assert.deepEqual(find(r, /Server error/).map((i) => [new URL(i.page).pathname, !!i.once, !!i.twice]).sort(), [['/bad', false, true], ['/shop', true, false]]);
   has(r, /accessibility: Buttons without a name/);
   assert.deepEqual([titles(r.problems).includes('Server error'), titles(r.unsure)], [true, ['Server error']]);
@@ -52,7 +52,7 @@ test('a site that is restarting is tried again after a few seconds', async () =>
   assert.deepEqual([titles(back.problems), titles(back.unsure)], [[], ['Start page gives an error']]);
   const gone = await check({ '/': { status: 502, body: 'down' } }, { ...TWO, only: ['functional'] });
   assert.equal(gone.opened, false);
-  assert.deepEqual([titles(gone.problems), gone.unsure, gone.score], [['Start page gives an error'], [], 0]);
+  assert.deepEqual([titles(gone.problems), gone.unsure, gone.score, gone.pages[0].unseen], [['Start page gives an error'], [], 0, true]);
 });
 
 test('login and journeys get their second try at once', async () => {

@@ -14,7 +14,7 @@ const { markFine, unmarkFine, approveLook } = require('./src/finish');
 const { listPhones } = require('./src/apps/adb');
 const { renderPdf } = require('./src/report');
 const { PRIVATE } = require('./src/settings');
-const { firstLine } = require('./src/util');
+const { firstLine, inTime } = require('./src/util');
 const { cover } = require('./public/view');
 
 const PORT = Number(process.env.PORT) || 3000, REPORTS = reportsFolder(), MAX_FILE = 1e9;
@@ -200,8 +200,8 @@ function listen(port, left = 20) {
     show(`http://localhost:${port}`);
   }).on('error', async (e) => {
     if (!/^(EADDRINUSE|EACCES)$/.test(e.code) || !left) { process.stderr.write(`${e.message}\n`, () => process.exit(1)); return; } // Windows says EACCES when a port is taken, or kept for itself
-    const same = await fetch(`http://127.0.0.1:${port}/api/methods`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((x) => !!(x.groups && x.personas), () => false);
-    if (same) { console.log(`QA Tester is already running: open http://localhost:${port} in your browser.`); show(`http://localhost:${port}`); process.exit(0); }
+    const same = await inTime(3000, (signal) => fetch(`http://127.0.0.1:${port}/api/methods`, { signal }).then((r) => r.json())).then((x) => !!(x.groups && x.personas), () => false);
+    if (same) { show(`http://localhost:${port}`); process.stdout.write(`QA Tester is already running: open http://localhost:${port} in your browser.\n`, () => process.exit(0)); return; }
     listen(port + 1, left - 1);
   });
 }

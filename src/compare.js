@@ -57,6 +57,12 @@ function compareWithPrevious(report, outDir) {
   const most = Math.max(...runs.map(shared)), last = runs.findLast((x) => shared(x) === most), prev = last.report, then = ran(prev);
   const alike = (x) => shared(x) >= 0.8 * Math.max(ran(x.report).size, now.size); // points of other tests say nothing about this run
   let seen = 0;
+  // A page that only gives an error hides its other problems. What was known about it before counts on, from the newest run of this kind that could look at it.
+  const older = runs.filter((x) => x !== last && shared(x) === most).reverse(), at = within(prev);
+  for (const q of prev.pages.filter((p) => p.unseen)) for (const x of older) {
+    const there = within(x.report), page = x.report.pages.find((p) => !p.unseen && there(p.url) === at(q.url));
+    if (page) { Object.assign(q, { issues: [...q.issues, ...page.issues], screenshots: page.screenshots, unseen: false, broke: true, from: x }); break; }
+  }
   // Only pages and methods that ran both times count, otherwise "fixed" would not be true.
   const pairs = pair(report, prev), both = new Map([...pairs].flatMap(([p, q]) => [[p, p.url], [q, p.url]]));
   // Random use meets the same error on another page each time. So it is recognised by its text, and not meeting it does not mean that it was fixed.
@@ -70,7 +76,7 @@ function compareWithPrevious(report, outDir) {
     const q = looks.get(p), x = p.screenshots[screen], y = q?.screenshots[screen];
     if (!x || !y) continue;
     // A new look that nobody has approved is compared with the last approved one again, and not with itself.
-    const open = base.report.comparison?.visual?.find((v) => v.url === q.url && v.screen === screen && v.before && !v.fine), before = path.join(base.dir, open ? open.before : y);
+    const from = q.from || base, open = from.report.comparison?.visual?.find((v) => v.url === q.url && v.screen === screen && v.before && !v.fine), before = path.join(from.dir, open ? open.before : y);
     try {
       const [one, two] = [path.join(outDir, x), before].map((f) => PNG.sync.read(fs.readFileSync(f))), width = Math.max(one.width, two.width), height = Math.max(one.height, two.height), diff = new PNG({ width, height });
       seen++;
@@ -85,13 +91,15 @@ function compareWithPrevious(report, outDir) {
       const [file, kept] = ['diff', 'before'].map((what) => x.replace(/\.png$/, `-${what}.png`));
       fs.writeFileSync(path.join(outDir, file), PNG.sync.write(diff));
       fs.copyFileSync(before, path.join(outDir, kept)); // the older run may be deleted one day
-      visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x, before: kept, size: [width, height], since: open?.since || base.report.startedAt });
+      visual.push({ url: p.url, screen, percent: +percent.toFixed(1), diff: file, now: x, before: kept, size: [width, height], since: open?.since || from.report.startedAt });
     } catch { /* an older screenshot was deleted: nothing to compare */ }
   }
   const history = runs.filter(alike).slice(-19).map(({ report: { startedAt, score, grade } }) => ({ startedAt, score, grade }));
   if (!most && !seen) return { comparison: null, history }; // other tests and no pictures
+  // Nobody knows whether the problems of a page that is broken now are still there. So they are not fixed, and more points would not mean that it got better.
+  const hidden = new Set(report.pages.filter((p) => p.unseen).map((p) => p.url)), down = (q) => !!(q.unseen || q.broke), turned = (now) => [...pairs].some(([p, q]) => !!p.unseen === now && down(q) !== now), odd = (turned(true) && report.score >= prev.score) || (turned(false) && report.score <= prev.score);
   const blocked = report.methods.filter((m) => m.blocked && then.has(m.id)).map((m) => m.id), first = [...now].filter((id) => !then.has(id));
-  const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) ? prev.score : null, added: whatIsNew(report, prev, pairs, sign, new Set([...now].filter((id) => then.has(id)))), fixed: [...b].filter(([k]) => !everyA.has(k) && !k.startsWith('monkey|')).map(([, v]) => v), visual, ...(first.length && { first }), ...(blocked.length && { blocked }) }; // first: tests that ran for the first time, so nobody knows whether their problems are new. blocked: tests that could run last time, but not now
+  const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) && !odd ? prev.score : null, added: whatIsNew(report, prev, pairs, sign, new Set([...now].filter((id) => then.has(id)))), fixed: [...b].filter(([k, v]) => !everyA.has(k) && !k.startsWith('monkey|') && !hidden.has(v.page)).map(([, v]) => v), visual, ...(first.length && { first }), ...(blocked.length && { blocked }) }; // first: tests that ran for the first time, so nobody knows whether their problems are new. blocked: tests that could run last time, but not now
   return { comparison, history };
 }
 
@@ -103,11 +111,11 @@ function whatIsNew(report, prev, pairs, sign, both) {
     known.add(i.method === 'monkey' ? kind : `${i.method}|${i.title}`);
     for (const k of [kind, place]) if (!before.has(k) || rank(i.severity) < rank(before.get(k))) before.set(k, i.severity);
   }
-  // What is wrong on a page that was not there before is new as well. But when the last run did not reach all pages, or found the screens of an app by trying, the page itself may be old. Then only something counts that was nowhere.
+  // What is wrong on a page that was not there before, or that never worked, is new as well. But when the last run did not reach all pages, or found the screens of an app by trying, the page itself may be old. Then only something counts that was nowhere.
   const all = report.kind === 'web' && !prev.untested;
   for (const p of report.pages) for (const i of p.issues.filter((x) => both.has(x.method) && x.severity !== 'info' && counts(x))) {
-    const kind = sign(i, p), place = `${kind}|${thing(i, here)}`, entry = { method: i.method, severity: i.severity, title: i.title, page: p.url, detail: i.detail };
-    if (i.method === 'monkey') { if (known.has(kind)) continue; } else if (!pairs.has(p)) { if (!all && known.has(`${i.method}|${i.title}`)) continue; } else if (before.has(place)) { if (rank(i.severity) >= rank(before.get(place))) continue; entry.was = before.get(place); }
+    const kind = sign(i, p), place = `${kind}|${thing(i, here)}`, entry = { method: i.method, severity: i.severity, title: i.title, page: p.url, detail: i.detail }, q = pairs.get(p);
+    if (i.method === 'monkey') { if (known.has(kind)) continue; } else if (!q || (q.unseen && !p.unseen)) { if (!all && known.has(`${i.method}|${i.title}`)) continue; } else if (before.has(place)) { if (rank(i.severity) >= rank(before.get(place))) continue; entry.was = before.get(place); }
     if (!found.has(place)) found.set(place, entry);
   }
   return [...found.values()];

@@ -323,7 +323,7 @@ async function runTest(address, opts = {}) {
   const report = {
     kind: 'web', target: address, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, finalUrl: found.site?.url,
     devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, untested: found.untested || undefined, ...extra, ...(again && { again }), manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),
-    pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions }) => ({ url, title, status, issues: issues.map(({ needs, broke, ...i }) => i), screenshots, metrics, actions })),
+    pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions, dom }) => ({ url, title, status, ...(!dom && !found.bare && { unseen: true }), issues: issues.map(({ needs, broke, ...i }) => i), screenshots, metrics, actions })), // unseen: it gave an error, so the other tests could not look at it
   };
   book.tidy(report.pages);
   return finish(report, chosen, outDir, { opened: !found.dead, settings: opts });

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const yaml = require('yaml');
-const { issue, some, pool, firstLine } = require('../util');
+const { issue, some, pool, firstLine, inTime } = require('../util');
 const { findSecrets } = require('../secrets');
 const { atLeast } = require('../web/libraries');
 const { excerpt } = require('../proof');
@@ -139,9 +139,11 @@ async function libraries(p, get = fetch) {
   const names = [...list.keys()], found = {};
   for (let i = 0; i < names.length; i += 500) {
     const body = JSON.stringify(Object.fromEntries(names.slice(i, i + 500).map((n) => [n, [...list.get(n)]])));
-    const r = await get('https://registry.npmjs.org/-/npm/v1/security/advisories/bulk', { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(30000) });
-    if (!r.ok) throw new Error(`The npm service answered with status ${r.status}`);
-    Object.assign(found, await r.json());
+    Object.assign(found, await inTime(30000, async (signal) => {
+      const r = await get('https://registry.npmjs.org/-/npm/v1/security/advisories/bulk', { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal });
+      if (!r.ok) throw new Error(`The npm service answered with status ${r.status}`);
+      return r.json();
+    }));
   }
   const rank = ['low', 'moderate', 'high', 'critical'], out = [];
   for (const [name, all] of Object.entries(found)) {

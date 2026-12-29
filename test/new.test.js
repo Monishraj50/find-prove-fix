@@ -16,7 +16,7 @@ function shop() {
   const dir = tmp(), all = METHODS.web.map((m) => m.id);
   let day = 0;
   const run = (pages, { tests = all, blocked = [], origin = 'https://shop.example', ...more } = {}) => {
-    const out = path.join(dir, String(++day)), report = { kind: 'web', target: origin, finalUrl: `${origin}/`, startedAt: `2026-12-${10 + day}T00:00:00.000Z`, score: 50, grade: 'C', methods: all.map((id) => ({ id, ran: tests.includes(id), ...(blocked.includes(id) && { blocked: true, ran: false }) })), pages: Object.entries(pages).map(([url, issues]) => ({ url: origin + url, issues, screenshots: {} })), ...more };
+    const out = path.join(dir, String(++day)), report = { kind: 'web', target: origin, finalUrl: `${origin}/`, startedAt: `2026-12-${10 + day}T00:00:00.000Z`, score: 50, grade: 'C', methods: all.map((id) => ({ id, ran: tests.includes(id), ...(blocked.includes(id) && { blocked: true, ran: false }) })), pages: Object.entries(pages).map(([url, issues]) => ({ url: origin + url, issues, screenshots: {}, ...(issues.unseen && { unseen: true }) })), ...more };
     Object.assign(report, compareWithPrevious(report, out));
     fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report));
     return report;
@@ -48,6 +48,21 @@ test('a problem on a new page is new, unless the last test did not see all pages
     assert.deepEqual(s.fresh({ '/': [], '/a': [link('https://a.example/1')], '/b': [link('https://a.example/1'), server(500)] }, { untested: 7 }), ['Broken link /b', 'Server error /b']);
     // Now it is known that 7 pages were left out. Another choice of pages is no news, only another kind of problem is.
     assert.deepEqual(s.fresh({ '/': [], '/c': [link('https://a.example/1'), server(500)], '/d': [error('x')] }), ['Script error on the page /d']);
+  } finally { s.end(); }
+});
+test('a page that only gives an error hides its other problems: they are not fixed, and not new when it works again', () => {
+  const s = shop(), broken = Object.assign([server(500)], { unseen: true }), a = link('https://a.example/1'), b = link('https://a.example/2'), titles = (l) => l.map((i) => `${i.title} ${new URL(i.page).pathname}`).sort();
+  try {
+    s.run({ '/': [error('x')], '/a': [a, error('x')], '/b': [a], '/never': broken });
+    const { comparison: broke } = s.run({ '/': [], '/a': broken, '/b': [a], '/never': broken }, { score: 60 });
+    assert.deepEqual([titles(broke.added), titles(broke.fixed), broke.previousScore], [['Server error /a'], ['Script error on the page /'], null], 'more points, although something broke');
+    const { comparison: still } = s.run({ '/': [], '/a': broken, '/b': [a], '/never': broken }, { score: 60 });
+    assert.deepEqual([still.added, still.fixed, still.previousScore], [[], [], 60]);
+    // The first link was there before the page broke, the second one was not. And a page that never worked is like a new one.
+    const { comparison: works } = s.run({ '/': [], '/a': [a, b], '/b': [a], '/never': [a] }, { score: 70 });
+    assert.deepEqual([works.added.map((i) => [new URL(i.page).pathname, i.detail]), titles(works.fixed), works.previousScore], [[['/a', b.detail], ['/never', a.detail]], ['Script error on the page /a', 'Server error /a', 'Server error /never'], 60]);
+    const { comparison: again } = s.run({ '/': [], '/a': broken, '/b': [a], '/never': [a] }, { score: 20 });
+    assert.deepEqual([titles(again.added), again.fixed, again.previousScore], [['Server error /a'], [], 70]);
   } finally { s.end(); }
 });
 test('what was seen only once, what is fine and what is only a note are not new', () => {

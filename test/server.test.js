@@ -10,8 +10,8 @@ const ROOT = path.join(__dirname, '..'), APPS = path.join(__dirname, 'apps');
 const reports = tmp();
 test.after(() => fs.rmSync(reports, { recursive: true, force: true }));
 
-const cli = (...args) => new Promise((done) => {
-  const p = spawn(process.execPath, ['cli.js', ...args], { cwd: ROOT, env: { ...process.env, QA_REPORTS: reports } });
+const cli = (...args) => node('cli.js', ...args), node = (...args) => new Promise((done) => {
+  const p = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, QA_REPORTS: reports } });
   let out = '';
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
   p.on('close', (code) => done({ code, out }));
@@ -26,6 +26,14 @@ test('command line: wrong input gets a clear answer and code 1', async () => {
   const all = await Promise.all(cases.map(([args]) => cli(...args)));
   all.forEach(({ code, out }, i) => { assert.equal(code, 1, cases[i][0].join(' ')); assert.match(out, cases[i][1]); assert.doesNotMatch(out, /\n\s+at /, 'shows a program error'); });
 });
+test('a test that ends before it has a result is not a good one, and a time limit keeps the program awake', async () => {
+  const lost = path.join(tmp(), 'lost.js');
+  fs.writeFileSync(lost, `require(${JSON.stringify(path.join(ROOT, 'src', 'run.js'))}).TESTS.web.run = () => new Promise(() => {});`); // it waits for something that never comes, and then there is nothing left to do
+  const [ended, late] = await Promise.all([node('-r', lost, 'cli.js', 'http://localhost:1'), node('-e', "require('./src/util').inTime(200, () => new Promise(() => {})).catch((e) => console.log(e.message))")]);
+  assert.deepEqual([ended, late], [{ code: 1, out: 'The test ended before it had a result. Please start it again.\n' }, { code: 0, out: 'No answer within 0.2 seconds\n' }]);
+  fs.rmSync(path.dirname(lost), { recursive: true, force: true });
+});
+
 test('command line: exit codes, choice of tests and output folder', async () => {
   const out = path.join(reports, 'mine');
   const [bad, never, fine, list] = await Promise.all([cli(path.join(APPS, 'bad.apk'), '--out', out), cli(path.join(APPS, 'bad.apk'), '--fail-on', 'never', '--only', 'store'), cli(path.join(APPS, 'good.apk'), '--fail-on', 'minor'), cli('--list')]);
