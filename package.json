@@ -10,7 +10,7 @@
     "start": "node start.js",
     "test-target": "node cli.js",
     "demo": "node demo-site/serve.js",
-    "test": "node --test --test-concurrency=2 \"test/*.test.js\"",
+    "test": "node --test --test-force-exit --test-concurrency=2 \"test/*.test.js\"",
     "update-data": "node data/update.js"
   },
   "dependencies": {

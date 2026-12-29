@@ -32,7 +32,7 @@ jobs:
         env:
           QA_NODE: node
           QA_BROWSERS: chromium firefox webkit
-      - run: node --test --test-concurrency=2 --test-shard=${{ matrix.part }}/3 "test/*.test.js"
+      - run: node --test --test-force-exit --test-concurrency=2 --test-shard=${{ matrix.part }}/3 "test/*.test.js"
   first:
     name: First start on ${{ matrix.system }}
     strategy:
