@@ -22,7 +22,7 @@ To see a report right away, press "Test the sample shop" on the start page. This
 on your computer. For the command line, `npm run demo` starts it at `http://localhost:4000`. `test/apps/bad.apk` is an app of
 the same kind, and `test/apps/shop-bad.apk` is one for a phone.
 
-It was developed and tested on Linux. Windows and Mac should work the same way, but nobody has tried it there yet.
+It runs on Linux, Windows and Mac. All three are tried on GitHub: the program's own tests, and the first start as on a new computer.
 
 ## What it tests
 
@@ -78,9 +78,10 @@ What you marked as fine is kept in `reports/fine.json`. Copy this file into your
 automatic build: `--fine fine.json`. `--new-look` approves all new pictures of a run.
 
 **What is new, what is fixed.** A run is compared with the newest earlier one that had the same tests. So a quick test in
-between does not hide what changed since the last full test. "Test again" on a report fills in everything as it was. Only
-what you wrote for `fill Password with` and in `header` lines must be written again after the page was closed, because a report
-never contains it. Addresses are shown in the report, so write a key in an address as `$NAME`, see "API tests" below.
+between does not hide what changed since the last full test. When a page only shows an error, its other problems are not called
+fixed, because nobody can see them. "Test again" on a report fills in everything as it was. Only what you wrote for
+`fill Password with` and in `header` lines must be written again after the page was closed, because a report never contains it.
+Addresses are shown in the report, so write a key in an address as `$NAME`, see "API tests" below.
 
 ## Without the dashboard
 
@@ -281,7 +282,7 @@ message about a problem, unless you set `share-report: yes`. To compare, it keep
 in a public repository somebody who tries hard can read them. So for a product that is not public yet, use a private repository.
 
 **What it costs.** Public repositories pay nothing. Private ones have some free minutes each month, and GitHub shows what is left in your settings under "Billing".
-This is how long the samples in this repository take there: 4 minutes for the full test of a small shop, with journeys and personas, 17 minutes for the quick test of
+This is how long the samples in this repository take there: 5 minutes for the full test of a small shop, with journeys and personas, 17 minutes for the quick test of
 a small app on a virtual phone, and 10 seconds for source code. A large product needs longer.
 
 **Good to know.** A change from a copy of the repository (a fork) gets no passwords from GitHub. So what needs one is left out there, such as the login, and the message says so.
@@ -330,7 +331,7 @@ the security holes. The project's code, the app and the reports stay with you. T
 | `src/compare.js`, `src/verdict.js` | What is new, and whether it stops a release |
 | `action.yml`, `github` | The action for GitHub: `plan.js`, `run.js`, `memory.js`, `tell.js` and `end.js` are its steps, in this order. `words.js` writes the message |
 | `public/pipeline.js` | Writes the workflow file for the page "Automatic" |
-| `.github/workflows` | `own-tests.yml` runs `npm test` on Linux, Windows and Mac. `sample.yml` tries the action on the sample shop, on this project and on the sample app |
+| `.github/workflows` | `own-tests.yml` runs the tests of `npm test` in three parts side by side, and the first start as on a new computer. `sample.yml` tries the action on the sample shop, on this project and on the sample app. Every change is tried on Linux and Windows. The Mac takes part when somebody starts them by hand |
 | `public/view.js`, `public/style.css` | The report. The same files draw it in the dashboard, in the saved file and in the prototype |
 | `public/icons.js`, `public/fonts` | Icons from [Lucide](https://lucide.dev) (ISC licence) and a shortened copy of the font [Mona Sans](https://github.com/github/mona-sans) (SIL Open Font License). They are included, so nothing is loaded from the internet |
 | `test` | `npm test`. Every check has a planted mistake that it must find and a clean page on which it must stay silent |

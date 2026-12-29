@@ -3,7 +3,7 @@
 name: Own tests
 on:
   push:
-    branches: [main, pipeline]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3]
-        system: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref_name == 'pipeline') && '["Linux", "Windows", "Mac"]' || '["Linux", "Windows"]') }}
+        system: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["Linux", "Windows", "Mac"]' || '["Linux", "Windows"]') }}
     runs-on: ${{ matrix.system == 'Mac' && 'macos-26-intel' || matrix.system == 'Windows' && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref_name == 'pipeline') && '["Linux", "Windows", "Mac"]' || '["Linux", "Windows"]') }}
+        system: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["Linux", "Windows", "Mac"]' || '["Linux", "Windows"]') }}
     runs-on: ${{ matrix.system == 'Mac' && 'macos-26-intel' || matrix.system == 'Windows' && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
