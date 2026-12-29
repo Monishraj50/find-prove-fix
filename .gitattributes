@@ -1,0 +1,2 @@
+# The same files on every system. Without this, Git on Windows may write other ends of lines, and scripts for the shell break.
+* text=auto eol=lf

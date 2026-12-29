@@ -32,3 +32,19 @@ jobs:
           QA_NODE: node
           QA_BROWSERS: chromium firefox webkit
       - run: npm test
+  first:
+    name: First start on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref_name == 'pipeline') && '["Linux", "Windows", "Mac"]' || '["Linux", "Windows"]') }}
+    runs-on: ${{ matrix.system == 'Mac' && 'macos-26-intel' || matrix.system == 'Windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci && npx playwright install-deps
+        if: runner.os == 'Linux'
+      - run: node test/first-start.js
