@@ -70,7 +70,7 @@ test('when the computer is at its limit and draws nothing for a while, the page 
   assert.deepEqual([short.flows[0].passed, short.flows[0].error], [true, undefined], 'it waits until the browser draws again');
   assert.equal(long.flows[0].error, '"Terms" could not be used, because the browser drew the page too slowly. This computer may be at its limit, or the page is very heavy');
   assert.match(busy.flows[0].error, /^The page (did not react in time|does not react any more)$/); // a page whose own script is busy is something else
-  assert.equal(show(all.pages[0].issues.filter((i) => i.severity !== 'info')), ''); assert.deepEqual(all.pages[0].actions.map((a) => [a.label, a.result]), [['One', 'works'], ['Two', 'works']]);
+  assert.equal(show(all.pages[0].issues.filter((i) => i.method === 'clicking' && i.severity !== 'info')), ''); assert.deepEqual(all.pages[0].actions.map((a) => [a.label, a.result]), [['One', 'works'], ['Two', 'works']]); // times mean nothing here: stopping the drawing mixes up the clocks of the page
 });
 test('a slow reaction to a click is blamed on the page only when the computer draws an empty page quickly', async () => {
   const run = () => check({ '/': good(`<button onclick="const end = Date.now() + 1200; while (Date.now() < end); this.after('!')">Show</button>`) }, { only: ['clicking', 'speed'] }), of = (r, title) => r.pages[0].issues.filter((i) => title.test(i.title)).map((i) => i.severity);

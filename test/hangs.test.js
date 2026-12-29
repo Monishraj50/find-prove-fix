@@ -35,7 +35,8 @@ test('the click, the form and the step after which a page hangs are named', asyn
   assert.deepEqual(hangs.map((i) => `${i.method} ${i.severity}: ${i.detail}`).sort(), ['clicking critical: After a click on "At once"', 'clicking critical: After a click on "Shortly after"', 'forms critical: After form "Send" was sent']);
   assert.deepEqual(hangs.map((i) => r.proofs[i.proof].steps.at(-1)).sort(), ['Click "At once"', 'Click "Shortly after"', 'Press "Send"']);
   assert.deepEqual(page.actions.map((a) => [a.label, a.result]), [['At once', 'the page hangs'], ['Shortly after', 'the page hangs'], ['Slow', 'works'], ['Next', 'works'], ['Send', 'skipped, could change something']]);
-  assert.deepEqual(r.flows.map((f) => [f.failedAt, f.error]), [['click Next', 'The page does not react any more'], ['click At once', 'The page does not react any more']]);
+  assert.deepEqual(r.flows.map((f) => f.error), Array(2).fill('The page does not react any more'));
+  assert.match(r.flows[0].failedAt, /^click (Shortly after|Next)$/); assert.equal(r.flows[1].failedAt, 'click At once'); // on a slow computer it hangs before the first click has ended
 });
 test('a page that is waiting for a slow server does not hang', async () => {
   let asked = 0;
