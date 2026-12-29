@@ -7,6 +7,7 @@ const { parseArgs } = require('util');
 const { choose } = require('../src/methods');
 const { kindOf } = require('../src/run');
 const { LEVELS } = require('../src/verdict');
+const { guardOf, bare } = require('../src/settings');
 const { api } = require('./api');
 const { output, stop } = require('./say');
 
@@ -19,7 +20,7 @@ const split = (text) => (String(text || '').match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/
 
 /** build/*.apk: the newest file that fits. Builds put versions into the names of their files. */
 function newest(pattern) {
-  if (!pattern.includes('*')) return pattern;
+  if (!pattern.includes('*') || /^https?:/i.test(pattern)) return pattern;
   const dir = path.dirname(pattern), fits = new RegExp(`^${path.basename(pattern).split('*').map((s) => s.replace(/[.+^${}()|[\]\\?]/g, '\\$&')).join('.*')}$`);
   if (dir.includes('*')) throw new Error(`"target": * works in the name of the file, but not in the names of folders. It is: ${pattern}`);
   const age = (f) => fs.statSync(f).mtimeMs, [file] = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => fits.test(f)).map((f) => path.join(dir, f)).sort((a, b) => age(b) - age(a));
@@ -52,9 +53,13 @@ async function plan(env) {
   fs.mkdirSync(folder, { recursive: true });
   // GitHub gives no passwords to a change that comes from a copy of the repository, or from Dependabot. What needs one is left out then, and everything else is tested.
   const foreign = !!pull && pull.head?.repo?.full_name !== env.GITHUB_REPOSITORY, poor = foreign || env.GITHUB_ACTOR === 'dependabot[bot]', without = [], files = {};
+  if (kind === 'web') try { guardOf(target, env); } catch (e) {
+    if (!e.missing) throw e;
+    throw new Error(poor ? 'GitHub gives no passwords to this change, so the protected server cannot be tested' : `"target" uses $${e.missing}, but it is empty. Add ${e.missing} to the secrets of the repository, and to "env" of the step that starts this test`);
+  }
   for (const k of ['login', 'journeys', 'api', 'fine']) {
     files[k] = given(env[`QA_${k.toUpperCase()}`], k, folder);
-    const names = k === 'api' ? /\$([A-Z_][A-Z0-9_]*)/g : /^\s*fill\s.+?\swith\s+\$([A-Z_][A-Z0-9_]*)\s*$/gim, [, gone] = (files[k] && k !== 'fine' && [...fs.readFileSync(files[k], 'utf8').replace(/^\s*#.*$/gm, '').matchAll(names)].find(([, n]) => n !== 'RANDOM' && !env[n])) || [];
+    const names = k === 'api' ? /\$([A-Z_][A-Z0-9_]*)/g : /^\s*(?:fill\s.+?\swith\s+|open\s+https?:\/\/(?:[^\s/?#:@]*:)?)\$([A-Z_][A-Z0-9_]*)(?=\s*$|@)/gim, [, gone] = (files[k] && k !== 'fine' && [...fs.readFileSync(files[k], 'utf8').replace(/^\s*#.*$/gm, '').matchAll(names)].find(([, n]) => n !== 'RANDOM' && !env[n])) || [];
     if (gone && !poor) throw new Error(`"${k}" uses $${gone}, but it is empty. Add ${gone} to the secrets of the repository, and to "env" of the step that starts this test`);
     if (gone) { without.push(k); files[k] = undefined; }
   }
@@ -85,6 +90,6 @@ if (require.main === module) plan(process.env).then((p) => {
   const file = path.join(p.folder, 'plan.json');
   fs.writeFileSync(file, JSON.stringify(p, null, 1));
   output({ file, memory: p.memory, key: p.key, before: p.before, browsers: p.browsers.join(' '), android: p.android || '', days: p.days, here: path.join(__dirname, '..') });
-  console.log(`${p.name}: ${p.quick ? 'quick' : 'full'} test of ${p.target === '.' ? 'this repository' : p.target}. ${p.level === 'never' ? 'Nothing stops this run.' : `It stops for ${p.onlyNew ? 'new problems' : 'problems'} from the level "${p.level}" on.`}${p.without.length ? ` GitHub gives no passwords to this change, so this is left out: ${p.without.join(', ')}.` : ''}`);
+  console.log(`${p.name}: ${p.quick ? 'quick' : 'full'} test of ${p.target === '.' ? 'this repository' : bare(p.target)}. ${p.level === 'never' ? 'Nothing stops this run.' : `It stops for ${p.onlyNew ? 'new problems' : 'problems'} from the level "${p.level}" on.`}${p.without.length ? ` GitHub gives no passwords to this change, so this is left out: ${p.without.join(', ')}.` : ''}`);
 }, (e) => stop(e.message));
 module.exports = { plan, split };

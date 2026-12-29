@@ -4,7 +4,7 @@ const Ajv = require('ajv');
 const YAML = require('yaml');
 const { answer, answered, command, excerpt } = require('../proof');
 const { issue, pool, firstLine } = require('../util');
-const { refuseGap } = require('../settings');
+const { refuseGap, shownCall, split, HIDE } = require('../settings');
 
 const TELL = 'Check the server log for this address.';
 
@@ -36,7 +36,8 @@ function parseApiList(text, env = {}) {
     if (!m) throw new Error(`API line ${i + 1} is not understood: "${line}". Example: GET /api/products -> 200 has price`);
     if (m[3]) refuseGap(m[3], `API line ${i + 1}`);
     if (m[3]) try { JSON.parse(m[3]); } catch { throw new Error(`API line ${i + 1}: the data between { } is not valid JSON`); }
-    calls.push({ method: m[1].toUpperCase(), target: fill(m[2], i + 1), body: m[3] && fill(m[3], i + 1), status: Number(m[4]), has: m[5], headers: { ...headers }, shown: { ...shown }, line });
+    const { target, door } = split(m[2], env, `API line ${i + 1}`), own = (list, value) => (door ? { ...Object.fromEntries(Object.entries(list).filter(([k]) => !/^authorization$/i.test(k))), Authorization: `Basic ${value}` } : { ...list });
+    calls.push({ method: m[1].toUpperCase(), target: fill(target, i + 1), body: m[3] && fill(m[3], i + 1), status: Number(m[4]), has: m[5], headers: own(headers, door && Buffer.from(`${door.username}:${door.password}`).toString('base64')), shown: own(shown, HIDE), line: shownCall(line) });
   });
   return Object.assign(calls, { headers, shown }); // a list may also have only headers, such as a key for the calls of the description
 }

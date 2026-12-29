@@ -65,6 +65,12 @@ test('a key in an address or in data stays out of the report too', async () => {
   has(r, /Your API test failed GET \/data\?key=\$KEY -> 200: the answer was HTTP 500/);
   assert.ok(!JSON.stringify({ ...r, hits: null }).includes('k-1234')); // hits: what the small server of this test has seen
 });
+test('a password that was typed into the data of an own API test is sent, but it is never in the report', async () => {
+  const seen = [], r = await check({ '/': json({}), '/login': async (q) => { let sent = ''; for await (const d of q) sent += d; seen.push(sent); return json({ ok: false }, 500); }, '/openapi.json': json({ openapi: '3.0.0', paths: {} }), ...missing }, { only: ['api'], again: false, api: 'POST /login {"user":"mia","password":"green-leaf-77","pin": 48151623} -> 200' });
+  assert.deepEqual(seen, ['{"user":"mia","password":"green-leaf-77","pin": 48151623}']);
+  has(r, /Your API test failed POST \/login \{"user":"mia","password":"••••","pin": "••••"\} -> 200: the answer was HTTP 500/);
+  assert.ok(!/green-leaf-77|48151623/.test(JSON.stringify({ ...r, hits: null })));
+});
 test('files and broken start pages are still refused with a reason', async () => {
   const [picture, broken] = await Promise.all([check({ '/': { type: 'image/png', body: 'x' } }), check({ '/': { status: 404, body: '<h1>Not here</h1>' } })]);
   for (const r of [picture, broken]) assert.deepEqual([r.opened, r.grade], [false, 'F']);

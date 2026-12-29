@@ -94,6 +94,7 @@ const REASONS = [
   [/ERR_TOO_MANY_REDIRECTS/, 'The page redirects in a circle'],
   [/ERR_CERT|ERR_SSL|SSL_ERROR/, 'The secure connection fails'],
   [/ERR_INTERNET_DISCONNECTED|ERR_ADDRESS_UNREACHABLE|ERR_NETWORK_CHANGED|ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY/, 'No connection to this address from this computer'],
+  [/ERR_INVALID_AUTH_CREDENTIALS/, 'The server asks for a name and a password'],
   [/ERR_UNSAFE_PORT/, 'Browsers do not open this port for safety reasons'],
   [/Timeout|ERR_TIMED_OUT/i, 'No answer within 30 seconds'],
 ];

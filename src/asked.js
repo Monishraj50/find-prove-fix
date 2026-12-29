@@ -1,6 +1,6 @@
 // Could this test have met a problem of the last one again? Only then it is true that the problem is fixed.
 // A test may have had less to do than the last one: none of your own tests, another screen, no login, fewer pages or fewer visitors.
-const { GAP, HIDE } = require('./settings');
+const { shownCall } = require('./settings');
 
 const pathOf = (url) => { try { return new URL(url).pathname; } catch { return url; } };
 /** Does a finding about the whole site speak about this page, such as "Several pages have the same title"? A long list was cut, so it may hold it as well. */
@@ -8,7 +8,7 @@ const speaks = ({ site, detail = '' }, url) => !!site && (/ and \d+ more\b/.test
 
 /** now, then: the reports of this test and of the last one. both: the pages that both have seen. Returns a function that answers for one finding of the last test. page: where it is, in the words of this report. */
 function able(now, then, both) {
-  const { accounts = [] } = now, { goals = [], people = [] } = now.personas || {}, calls = String(now.settings?.api || '').split(GAP).join(HIDE).split('\n').map((line) => line.trim()), places = [...(now.devices || []), ...(now.browsers || [])];
+  const { accounts = [] } = now, { goals = [], people = [] } = now.personas || {}, calls = String(now.settings?.api || '').split('\n').map((line) => shownCall(line.trim())), places = [...(now.devices || []), ...(now.browsers || [])];
   const inside = (r) => !!r.login?.passed, fewer = (what, ...numbers) => numbers.some((n) => now[what]?.[n] < then[what]?.[n]), tried = (name, goal) => (people.find((p) => p.name === name)?.results[goals.indexOf(goal)]?.state ?? 'skipped') !== 'skipped';
   // Pages that only give an error now, and those that were left out this time.
   const hidden = [...now.pages.filter((p) => p.unseen), ...(now.untested ? then.pages.filter((q) => !both.has(q)) : [])].map((p) => p.url);

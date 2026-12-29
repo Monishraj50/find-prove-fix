@@ -5,6 +5,7 @@ const { spawn, execFileSync } = require('child_process');
 const { randomUUID } = require('crypto');
 const { verdict } = require('../src/verdict');
 const { wait, inTime } = require('../src/util');
+const { bare } = require('../src/settings');
 const { renderOne } = require('../src/report');
 const memory = require('./memory');
 const { line } = require('./say');
@@ -25,11 +26,11 @@ function start(p) {
 }
 /** Waits until the address answers. Returns what is wrong, or nothing. */
 async function answers(p, product) {
-  const address = /^https?:/i.test(p.target) ? p.target : `${/^(localhost|127\.|\[::1\])/.test(p.target) ? 'http' : 'https'}://${p.target}`, until = Date.now() + p.wait * 1000;
+  const at = bare(p.target), address = /^https?:/i.test(at) ? at : `${/^(localhost|127\.|\[::1\])/.test(at) ? 'http' : 'https'}://${at}`, until = Date.now() + p.wait * 1000;
   for (let last = ''; ;) {
     try { const status = await inTime(10000, async (signal) => { const r = await fetch(address, { redirect: 'manual', signal }); await r.body?.cancel(); return r.status; }); if (status < 500) return null; last = `error ${status}`; } catch (e) { last = e.cause?.code || e.cause?.message || e.message; if (/CERT|SIGNATURE/.test(last)) return null; } // a certificate that nobody knows is an answer too
-    if (product?.ended) return `"${p.start}" ended with the code ${product.ended} before ${p.target} answered`; // 0 is fine: some commands start something that goes on by itself
-    if (Date.now() > until) return /^error/.test(last) ? null : `${p.target} did not answer within ${p.wait} seconds (${last}).${p.start ? '' : ' Is there something that starts it? The setting "start" can do that.'}`; // a server that only gives errors is a result of the test
+    if (product?.ended) return `"${p.start}" ended with the code ${product.ended} before ${at} answered`; // 0 is fine: some commands start something that goes on by itself
+    if (Date.now() > until) return /^error/.test(last) ? null : `${at} did not answer within ${p.wait} seconds (${last}).${p.start ? '' : ' Is there something that starts it? The setting "start" can do that.'}`; // a server that only gives errors is a result of the test
     await wait(500);
   }
 }

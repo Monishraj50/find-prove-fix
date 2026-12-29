@@ -1,6 +1,6 @@
 // User journeys: steps in plain English, one per line. Unlike the other tests, these really submit data.
 const { walk } = require('./walk');
-const { PRIVATE, HIDE, refuseGap } = require('../settings');
+const { PRIVATE, HIDE, refuseGap, split } = require('../settings');
 
 const STEPS = [
   [/^open\s+(\S+)$/i, 'open'], [/^fill\s+(.+?)\s+with\s+(.*)$/i, 'fill'], [/^choose\s+(.+?)\s+in\s+(.+)$/i, 'choose'],
@@ -20,13 +20,14 @@ function parseFlows(text, env = {}) {
     if (!flows.length) flows.push({ name: 'Journey 1', steps: [] });
     const [pattern, action] = STEPS.find(([re]) => re.test(line)) || [];
     if (!action) throw new Error(`Journey line ${i + 1} is not understood: "${line}". Use for example: ${HELP}`);
-    let [, target, value = ''] = line.match(pattern);
+    let [, target, value = ''] = line.match(pattern), door; // door: the login of a protected server that this step opens
+    if (action === 'open') ({ target, door } = split(target, env, `Journey line ${i + 1}`));
     const variable = value !== '$RANDOM' && value.match(/^\$([A-Z_][A-Z0-9_]*)$/);
     if (variable && env[variable[1]] === undefined) throw new Error(`Journey line ${i + 1} uses ${value}, but this environment variable is not set`);
     if (variable) value = env[variable[1]];
     const secret = action === 'fill' && (variable || PRIVATE.test(target));
     if (secret && !variable) refuseGap(value, `Journey line ${i + 1}`);
-    flows[flows.length - 1].steps.push({ action, target, value, secret, line: secret ? `fill ${target} with ${HIDE}` : line });
+    flows[flows.length - 1].steps.push({ action, target, value, secret, door, line: secret ? `fill ${target} with ${HIDE}` : door ? `open ${target}` : line });
   });
   return flows;
 }

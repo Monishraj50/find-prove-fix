@@ -15,6 +15,7 @@ const { checkLinks } = require('./links');
 const { explore, tryForms, monkey } = require('./interact');
 const { parseFlows, runFlows } = require('./journeys');
 const { choosePeople } = require('../personas');
+const { guardOf, split, bare, loginsFor } = require('../settings');
 const { tryPersonas } = require('./personas');
 const { access } = require('./access');
 const api = require('./api');
@@ -30,19 +31,23 @@ const SURE = ['personas', 'load', 'stress']; // people try everything twice them
 
 /** Checks everything the user typed before a test starts. Errors are written for people. */
 function prepare(address, opts = {}) {
-  const text = String(address || '').trim(), local = /^(localhost|127\.|\[::1\])/.test(text);
+  const guard = guardOf(String(address || '').trim(), opts.env), text = bare(address).trim(), local = /^(localhost|127\.|\[::1\])/.test(text), guessed = !/^https?:/i.test(text) && !local;
   let url;
   try { url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `${local ? 'http' : 'https'}://${text}`); } catch { /* reported below */ }
+  if (!url && /@/.test(text)) throw new Error('The name and the password in the address cannot be read. Write / as %2F, ? as %3F and # as %23');
   if (!url || !/^https?:$/.test(url.protocol) || !(/\.|^localhost$|^\[/.test(url.hostname))) throw new Error(`"${text}" is not a web address. Example: https://example.com`);
   const known = (list, all, what) => { const bad = (list || []).filter((x) => !all.includes(x)); if (bad.length) throw new Error(`Unknown ${what}: ${bad.join(', ')}. Choose from: ${all.join(', ')}`); };
   known(opts.devices, Object.keys(DEVICES), 'screen');
   known(opts.browsers, ['firefox', 'webkit'], 'browser');
   const accounts = parseFlows(opts.login, opts.env);
+  // The login of a protected server belongs to this server alone. Nobody else gets it, also when somebody else asks.
+  const flows = parseFlows(opts.flows, opts.env), description = split(opts.openapi || '', opts.env, 'The description of the API'), hosts = [url.host, /^www\./.test(url.host) ? url.host.slice(4) : `www.${url.host}`], origins = (url.protocol === 'https:' && !guessed ? ['https:'] : ['http:', 'https:']).flatMap((p) => hosts.map((h) => `${p}//${h}`));
+  const door = [...(guard ? origins.map((origin) => ({ username: guard.username, password: guard.password, origin })) : []), ...[description, ...[...accounts, ...flows].flatMap((f) => f.steps)].flatMap((x) => x.door || [])];
   return {
-    startUrl: url.href, guessed: !/^https?:/i.test(text) && !local, single: opts.again === false, patience: opts.patience,
+    startUrl: url.href, target: text, guard: guard?.kept, door: door.length ? door : undefined, guessed, single: opts.again === false, patience: opts.patience,
     chosen: choose('web', opts), maxPages: number(opts.maxPages, 'Pages', 1, 500, 20),
     devices: opts.devices || Object.keys(DEVICES), browsers: opts.browsers || ['firefox', 'webkit'],
-    login: accounts[0], accounts, flows: parseFlows(opts.flows, opts.env), people: choosePeople('web', opts.personas, opts.ownPersonas), apiList: api.parseApiList(opts.api, opts.env), openapi: opts.openapi,
+    login: accounts[0], accounts, flows, people: choosePeople('web', opts.personas, opts.ownPersonas), apiList: api.parseApiList(opts.api, opts.env), openapi: description.target,
     load: { users: number(opts.load?.users, 'Visitors', 1, 200, 10), seconds: number(opts.load?.seconds, 'Seconds', 1, 3600, 5) }, stress: { maxUsers: number(opts.stress?.maxUsers, 'Most visitors', 5, 200, 80) },
     seed: number(opts.seed, 'Seed', 0, 4294967295, 1 + Math.floor(Math.random() * 9999)),
   };
@@ -78,7 +83,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
   const wide = (id) => on(id) && (!again || todo.site.has(id)), at = (id, url) => (!again ? on(id) : !!(url ? todo.pages.get(id)?.has(url) : todo.pages.get(id)?.size)), due = (id) => wide(id) || at(id);
   const did = (id, note) => { if (chosen.get(id).on) chosen.get(id).note = note; }, none = (id, note) => chosen.set(id, { on: false, note }), held = (id, note) => chosen.set(id, { on: false, blocked: true, note }); // held: it was wanted, but something is in the way
   const step = progress(tell, () => Object.entries(WEIGHT).reduce((s, [k, w]) => s + ((chosen.has(k) && !on(k)) || (found?.bare && !FOR_API.includes(k)) ? 0 : w), 0));
-  const extra = {}, options = { ignoreHTTPSErrors: true, ...first?.options };
+  const extra = {}, options = { ignoreHTTPSErrors: true, ...(o.door && { httpCredentials: loginsFor(o.door) }), ...first?.options };
   const worked = new Set(), check = (id, fn) => attempt(id, start.issues, fn); // worked: tests that look at each page and got through on at least one
   let pages = [], found, start, landed = first?.landed, loginFailed = null, badLinks = first?.badLinks, failedCalls = first?.failedCalls;
   /** Runs one part. If it breaks, the report says so and all other parts still run. */
@@ -120,7 +125,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
   const ctx = await browser.newContext({ ...DEVICES.desktop.options, ...options, serviceWorkers: 'block' });
   await ctx.addInitScript(recordMetrics);
   const isApi = async (site, body) => !!(o.apiList.length || o.openapi || (await api.readDescription(ctx.request, site.origin, undefined, { url: site.url, body }).catch(() => null)));
-  const visit = (more) => crawl(ctx, o.startUrl, { maxPages: o.maxPages, shotDir, on: at, chosen: on, worked, log, isApi, retry: !again && !o.single, ...more });
+  const visit = (more) => crawl(ctx, o.startUrl, { maxPages: o.maxPages, door: o.door, shotDir, on: at, chosen: on, worked, log, isApi, retry: !again && !o.single, ...more });
   if (!again || first.found.bare) found = await visit();
   else {
     const list = new Set([...todo.pages].filter(([id]) => id !== 'links').flatMap(([, urls]) => [...urls])); // links are asked without opening their pages
@@ -147,7 +152,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
     if (own.length) { say('Running your API tests'); const r = await api.runApiList(ctx.request, site.origin, own); onSite(r.issues); failedCalls = r.failed; notes.push(`${r.passed} of ${r.total} own tests passed`); }
     say('Reading the description of the API');
     const doc = await api.readDescription(ctx.request, site.origin, o.openapi, found.bare ? { url: site.url, body: start.body } : undefined);
-    const r = doc && (await api.testDescription(ctx.request, site.origin, doc, { loggedIn: !!options.storageState, keys, shown: o.apiList.shown }));
+    const r = doc && (await api.testDescription(ctx.request, site.origin, doc, { loggedIn: !!(options.storageState || o.guard), keys, shown: o.apiList.shown }));
     if (r) { extra.described = true; onSite(r.issues); notes.push(`${plural(r.tested, 'request')} from ${doc.from}${r.skipped ? `, ${r.skipped} skipped because an example value is missing` : ''}${r.writes ? `. ${plural(r.writes, 'operation')} that can change data ${r.writes === 1 ? 'was' : 'were'} left out` : ''}`); }
     if (notes.length) did('api', notes.join('; ')); else if (!found.bare) none('api', 'The pages made no background calls, and no API description was found');
     return r?.fine || [];
@@ -157,8 +162,8 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
     await part('scan', 'scan', async (say) => { const r = await scan(ctx, site, again ? first.found : found, say); onSite(r.out); did('scan', r.note); });
     await ctx.close();
     if (!urls.length) for (const id of ['load', 'stress']) if (on(id)) none(id, 'No address answers without an error');
-    await part('load', 'load', async (say) => { say(`Load test with ${o.load.users} visitors`); const r = await loadTest(urls, o.load); extra.load = r.stats; onSite(r.issues); did('load', `${o.load.users} visitors for ${o.load.seconds} seconds`); });
-    await part('stress', 'stress', async (say) => { const r = await stressTest(urls, o.stress, say); extra.stress = r.stats; onSite(r.issues); did('stress', r.stats.broke ? `Limit found at ${r.stats.steps.at(-1).users} visitors` : `Up to ${r.stats.limit} visitors without trouble`); });
+    await part('load', 'load', async (say) => { say(`Load test with ${o.load.users} visitors`); const r = await loadTest(urls, { ...o.load, door: o.door }); extra.load = r.stats; onSite(r.issues); did('load', `${o.load.users} visitors for ${o.load.seconds} seconds`); });
+    await part('stress', 'stress', async (say) => { const r = await stressTest(urls, { ...o.stress, door: o.door }, say); extra.stress = r.stats; onSite(r.issues); did('stress', r.stats.broke ? `Limit found at ${r.stats.steps.at(-1).users} visitors` : `Up to ${r.stats.limit} visitors without trouble`); });
   };
 
   if (found.dead) { for (const m of METHODS.web) if (m.id !== 'functional') none(m.id, 'The site could not be opened'); return result(); }
@@ -176,7 +181,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
     await part(['errors', 'security'], 'site', async (say) => {
       say('Checking wrong addresses and the certificate');
       if (wide('errors')) await check('errors', async () => { onSite(await siteTests.errorPages(ctx, site, { onlyApi: true })); did('errors', '4 wrong addresses tried'); });
-      if (wide('security')) await check('security', async () => { onSite(await siteTests.security(browser, ctx, site, start, found.scripts)); did('security', 'The certificate and the settings of this address'); });
+      if (wide('security')) await check('security', async () => { onSite(await siteTests.security(browser, ctx, site, start, found.scripts, o.door)); did('security', 'The certificate and the settings of this address'); });
     });
     await pressure([...new Set([...(start.status < 400 ? [start.finalUrl] : []), ...fine])].slice(0, 5));
     return result();
@@ -217,7 +222,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
       });
       say('Checking error pages, certificate and search engine files', 0.6);
       if (wide('errors')) await check('errors', async () => { onSite(await siteTests.errorPages(ctx, site)); did('errors', '4 wrong addresses tried'); });
-      if (wide('security')) await check('security', async () => { const { scripts } = again ? first.found : found; onSite(await siteTests.security(browser, ctx, site, start, scripts)); did('security', `${plural(scripts.size, 'script file')} compared with a list of known security holes`); });
+      if (wide('security')) await check('security', async () => { const { scripts } = again ? first.found : found; onSite(await siteTests.security(browser, ctx, site, start, scripts, o.door)); did('security', `${plural(scripts.size, 'script file')} compared with a list of known security holes`); });
       if (wide('seo')) await check('seo', async () => { onSite(await siteTests.seo(ctx, site, again ? first.found : found)); did('seo', `${plural(whole.length, 'page')}, robots.txt and sitemap`); });
     }),
   ]);
@@ -328,12 +333,12 @@ async function runTest(address, opts = {}) {
   // A page that does not open is mentioned also when nobody asked for this test. Then it is only a note: the other tests could not look at it.
   if (!chosen.get('functional').on && !found.dead) for (const p of pages) for (const i of p.issues) if (i.method === 'functional') i.severity = 'info';
   const report = {
-    kind: 'web', target: address, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, finalUrl: found.site?.url,
+    kind: 'web', target: o.target, runId, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started, quick: !!opts.quick, finalUrl: found.site?.url,
     devices: o.devices.map((d) => DEVICES[d].name), pagesTested: pages.length, linksChecked: extra.linksChecked || 0, untested: found.untested || undefined, ...extra, ...(again && { again }), manual: found.dead ? [] : manualChecks(found.bare ? 'api' : 'web', pages),
     pages: pages.map(({ url, title, status, issues, screenshots, metrics, actions, dom }) => ({ url, title, status, ...(!dom && !found.bare && { unseen: true }), issues: issues.map(({ needs, broke, ...i }) => i), screenshots, metrics, actions })), // unseen: it gave an error, so the other tests could not look at it
   };
   book.tidy(report.pages);
-  return finish(report, chosen, outDir, { opened: !found.dead, settings: opts });
+  return finish(report, chosen, outDir, { opened: !found.dead, settings: { ...opts, guard: o.guard, door: o.door } });
 }
 
 async function answers(browser, url) {

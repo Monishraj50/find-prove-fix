@@ -49,6 +49,21 @@ test('a password never gets into the file, and one password has one name', () =>
   assert.deepEqual(Object.keys(env), names);
 });
 
+test('the login of a protected server does not get into the file either', async () => {
+  const { text, names } = workflow({ web: { address: 'https://mia:green%2Fleaf%2077@test.my-shop.com/start', login: 'fill Password with green/leaf 77\nfill PIN with 4711' }, live: 'k-9988@www.my-shop.com', stop: 'never' }, PRIVATE), { website, live } = YAML.parse(text).jobs;
+  assert.deepEqual([step(website).with.target, step(live).with.target, names], ['https://mia:$QA_SERVER_PASSWORD@test.my-shop.com/start', '$QA_SERVER_KEY@www.my-shop.com', ['QA_SERVER_PASSWORD', 'QA_PIN', 'QA_SERVER_KEY']], 'the same password has the same name');
+  assert.deepEqual([Object.keys(step(website).env), Object.keys(step(live).env)], [['QA_SERVER_PASSWORD', 'QA_PIN'], ['QA_SERVER_KEY']]);
+  assert.ok(!/green|leaf|4711|9988/.test(text));
+  assert.equal((await planned(step(website))).target, 'https://mia:$QA_SERVER_PASSWORD@test.my-shop.com/start');
+  const step2 = workflow({ web: { journeys: 'test: Look\nopen https://mia:x-9988@admin.my-shop.com/orders\nopen /a@b\nexpect text Orders' } }, PRIVATE), { with: w, env } = step(YAML.parse(step2.text).jobs.website);
+  assert.deepEqual([w.journeys, env], ['test: Look\nopen https://mia:$QA_SERVER_PASSWORD@admin.my-shop.com/orders\nopen /a@b\nexpect text Orders\n', { QA_SERVER_PASSWORD: '${{ secrets.QA_SERVER_PASSWORD }}' }]);
+  const keys = (address) => { const { text: file, names: saved } = workflow({ live: address }, PRIVATE); return [step(YAML.parse(file).jobs.live).with.target, saved]; };
+  assert.deepEqual(keys('https://key-5511:@api.my-shop.com'), ['https://$QA_SERVER_KEY:@api.my-shop.com', ['QA_SERVER_KEY']], 'some services want a key as the name');
+  assert.deepEqual(keys('https://key-5511:x@api.my-shop.com'), ['https://$QA_SERVER_KEY:$QA_SERVER_PASSWORD@api.my-shop.com', ['QA_SERVER_KEY', 'QA_SERVER_PASSWORD']]);
+  const own = workflow({ web: { address: 'https://$WHO:$SHOP@test.my-shop.com/?mail=a@b.example' } }, PRIVATE);
+  assert.deepEqual([step(YAML.parse(own.text).jobs.website).with.target, own.names], ['https://$WHO:$SHOP@test.my-shop.com/?mail=a@b.example', ['WHO', 'SHOP']]);
+});
+
 test('words that YAML could take for something else stay as they are', () => {
   const odd = ['yes', '3.10', '*.apk', "it's: here", '# not a note', '"quoted"', '{a: b}', '- x', '!x', 'a, b', '1e3', '0x10', '~', 'null'];
   for (const word of odd) {

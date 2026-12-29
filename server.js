@@ -13,7 +13,7 @@ const { TESTS, APP_FILE, withHome, reportsFolder } = require('./src/run');
 const { markFine, unmarkFine, approveLook } = require('./src/finish');
 const { listPhones } = require('./src/apps/adb');
 const { renderPdf } = require('./src/report');
-const { PRIVATE } = require('./src/settings');
+const { PRIVATE, bare } = require('./src/settings');
 const { firstLine, inTime } = require('./src/util');
 const { cover } = require('./public/view');
 
@@ -106,7 +106,7 @@ app.post('/api/tests', async (req, res) => {
     if (!TESTS[kind]) throw new Error('Choose a website, an app or source code');
     if (typeof target !== 'string' || !target.trim()) throw new Error({ web: 'Enter the address of the website or API', app: 'Choose an app file', code: 'Enter the folder of the project' }[kind]);
     const opts = settings(req.body);
-    let where = target.trim(), name = where;
+    let where = target.trim(), name = kind === 'web' ? bare(where) : where;
     if (kind === 'app') { const f = files.get(where); if (!f) throw new Error('The file is no longer here. Choose it again'); where = f.path; opts.name = name = f.name; }
     if (kind === 'code') where = withHome(where);
     await TESTS[kind].check(where, { ...opts, env: process.env });

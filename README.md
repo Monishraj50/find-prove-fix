@@ -83,9 +83,10 @@ between does not hide what changed since the last full test. "Fixed" is only sai
 again. So nothing is called fixed on a page that only shows an error now, on a screen that was not chosen this time, or by a
 run without your login or without the API test or journey that failed.
 
-**"Test again"** on a report fills in everything as it was. Only what you wrote for
-`fill Password with` and in `header` lines must be written again after the page was closed, because a report never contains it.
-Addresses are shown in the report, so write a key in an address as `$NAME`, see "API tests" below.
+**"Test again"** on a report fills in everything as it was. Only passwords must be written again after the page was closed,
+because a report never contains them: what you wrote for `fill Password with`, in `header` lines, as a password in the data of an API test,
+and for a protected server. The rest of an address is shown in the report, also a key such as `?token=`. In an API test you can write
+`$NAME` in its place, see "API tests" below.
 
 ## Without the dashboard
 
@@ -138,6 +139,12 @@ real people, who also tell you what they do not understand.
 behind the login is tested too. This works for websites and for apps on a phone.
 For a website, write the logins of two customers and an admin under `login: Anna`, `login: Bert` and `login: Admin` in this file. Then the
 tool also tries whether one customer can open the data of another, or the pages of the admin. It only reads. See `demo-site/login.txt`.
+
+**A protected test server** asks for a name and a password in a small window of the browser, before any page opens. Write both into the
+address: `https://name:password@test.my-shop.com`. Only this server gets them, and the password does not appear in the report. In a
+password, write `/` as `%2F`, `?` as `%3F` and `#` as `%23`. Or take it from an environment variable:
+`node cli.js 'https://name:$SERVER_PASSWORD@test.my-shop.com'`, in the Windows command prompt without the quotes.
+This also works in an `open` step, in an API test and for `--openapi`.
 
 **API tests** are one line per request: `GET /api/products -> 200 has price`. A line `header Authorization: Bearer $TOKEN`
 applies to all lines after it. `$TOKEN` is taken from an environment variable, also in an address or in data. An OpenAPI
@@ -259,7 +266,8 @@ jobs:
       - run: echo "Here come your own steps that publish the product"
 ```
 
-Is there a test copy on a server? Then leave out `start` and write its address, such as `target: https://test.my-shop.com`.
+Is there a test copy on a server? Then leave out `start` and write its address, such as `target: https://test.my-shop.com`. Does the server ask for
+a name and a password itself? Then write `target: https://name:$SERVER_PASSWORD@test.my-shop.com`, and save `SERVER_PASSWORD` like the other passwords.
 
 ### Settings and limits
 
@@ -290,6 +298,7 @@ This is how long the samples in this repository take there: 5 minutes for the fu
 a small app on a virtual phone, and 10 seconds for source code. A large product needs longer.
 
 **Good to know.** A change from a copy of the repository (a fork) gets no passwords from GitHub. So what needs one is left out there, such as the login, and the message says so.
+A protected server cannot be tested for such a change.
 When nothing was tested for a week, GitHub forgets the last test, and the next one is the new standard. In a public repository without any activity for 60 days, GitHub stops the nights.
 iPhone apps are tested as a file only.
 
@@ -330,7 +339,7 @@ the security holes. The project's code, the app and the reports stay with you. T
 | `src/web`, `src/apps`, `src/code` | The tests themselves |
 | `src/proof.js`, `src/steps.js`, `src/web/pictures.js` | The proof of a problem: code lines, steps, pictures and the marked place |
 | `src/again.js`, `src/fine.js` | The second look, and what somebody marked as fine |
-| `src/settings.js` | What a report keeps of the settings, for "Test again". Passwords are left out |
+| `src/settings.js` | What a report keeps of the settings, for "Test again", without passwords. And the logins of protected servers |
 | `src/scoring.js`, `src/finish.js` | Grade, comparison with the last run, saving |
 | `src/compare.js`, `src/asked.js`, `src/verdict.js` | What is new, what is fixed, and whether a new problem stops a release |
 | `action.yml`, `github` | The action for GitHub: `plan.js`, `run.js`, `memory.js`, `tell.js` and `end.js` are its steps, in this order. `words.js` writes the message |

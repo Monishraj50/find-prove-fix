@@ -50,6 +50,8 @@
   }
 
   // ---- the form ----
+  /** An address without the name and the password of a protected server (src/settings.js). */
+  const bare = (address) => address.replace(/^((?:[a-z][a-z\d+.-]*:)?\/\/)?(?:[^/?#]|\?\?\?)*@/i, '$1');
   let known, kind = 'web', phones = null, unwatch = null, usual = '', shop = '', named = {}; // usual: the phone of the test that is repeated. shop: the address of the sample shop. named: the name of a product, from a report, and its address
   const typed = new Map(); // what was written for each test that was started here, with its passwords. This is not saved anywhere
   const without = new Set(); // personas that are switched off
@@ -88,7 +90,7 @@
   const grouped = (l) => Object.entries(known.groups).map(([g, name]) => [g, name, known.methods[l].filter((m) => m.group === g)]).filter(([, , some]) => some.length);
   /** What lies at the bottom of the pile: the product, by its name as soon as there is one. */
   const thing = (name) => `<b class="wrap" data-thing>${esc(name)}</b><small>${{ web: 'Your website', app: 'Your app', code: 'Your project' }[kind]}</small>`;
-  const nameIt = () => { const box = document.querySelector('#plan [data-thing]'), value = kind === 'app' ? $('sample')?.value || $('file')?.files[0]?.name : $(kind === 'web' ? 'address' : 'folder').value; if (box) box.textContent = (value || '').trim().replace(/^https?:\/\//, '').slice(0, 60) || { web: 'www.my-website.com', app: 'my-app.apk', code: 'my-shop' }[kind]; };
+  const nameIt = () => { const box = document.querySelector('#plan [data-thing]'), value = kind === 'app' ? $('sample')?.value || $('file')?.files[0]?.name : $(kind === 'web' ? 'address' : 'folder').value; if (box) box.textContent = bare((value || '').trim()).replace(/^https?:\/\//, '').slice(0, 60) || { web: 'www.my-website.com', app: 'my-app.apk', code: 'my-shop' }[kind]; };
   /** What will be tested: one key for each test. The keys stay the same elements, so that they can change softly. */
   function drawPlan(l, every, run, time) {
     const box = $('plan');
@@ -141,17 +143,17 @@
   $('nothing').addEventListener('click', () => { picked[list()] = new Set(); refresh(); });
 
   // Passwords are not kept with a report. Where one is missing, the text has "???" (src/settings.js).
-  const shown = (id) => kind !== 'code' && !$(id).closest('[hidden]'), missing = () => ['login', 'flows', 'api'].find((id) => shown(id) && $(id).value.includes('???'));
+  const shown = (id) => kind !== 'code' && !$(id).closest('[hidden]'), missing = () => ['address', 'login', 'flows', 'api', 'openapi'].find((id) => shown(id) && $(id).value.includes('???') && (!/^(address|openapi)$/.test(id) || bare($(id).value) !== $(id).value));
   function askFor(id) {
     const box = $(id), at = box.value.indexOf('???');
-    $('more').open = true;
+    if ($('more').contains(box)) $('more').open = true;
     box.focus(); box.setSelectionRange(at, at + 3); box.scrollIntoView({ block: 'center' });
-    toast('Write the password again. It is not kept with the report');
+    toast(/^(address|openapi)$/.test(id) ? 'Write the name and the password again, as name:password. They are not kept with the report' : 'Write the password again. It is not kept with the report');
   }
   /** Fills in everything as it was in this report. */
   async function repeat(r, id) {
     const to = { web: 'web', code: 'code' }[r.kind] || 'app', l = r.kind, every = known.methods[l].map((m) => m.id);
-    let s = { ...r.settings, ...api.samples?.texts[to], ...typed.get(id) }, target = r.kind === 'code' ? r.folder : r.target;
+    let s = { ...r.settings, ...api.samples?.texts[to], ...typed.get(id) }, target = r.kind === 'code' ? r.folder : s.address || (s.guard ? r.target.replace(/^(https?:\/\/)?/i, (start) => `${start}${s.guard}@`) : r.target);
     if (s.sample) { const x = await api.sample(); shop = target = x.target; s = { ...s, ...x }; } // the shop may have to be started first
     named = { target, product: s.product };
     usual = r.devices?.length && l === 'android' ? r.devices[0] : ''; phones = null;
@@ -184,7 +186,7 @@
     const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), text = (id) => (shown(id) ? $(id).value : ''), l = list();
     const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', again: $('again').checked, authorized: allowed(), seed: number('seed'), login: text('login'), flows: text('flows') };
     if (kind === 'web' && shop && s.target === shop) s.sample = true;
-    if (named.product && s.target === named.target) s.product = named.product;
+    if (named.product && bare(s.target) === bare(named.target)) s.product = named.product;
     if (kind !== 'code') Object.assign(s, { personas: ticks('crowd'), ownPersonas: $('own-personas').value });
     if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
     if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), minutes: number('minutes'), replace: $('replace').checked });
@@ -197,7 +199,7 @@
         s.target = await api.upload(file, (part) => { $('go').textContent = `Sending ${part}%`; });
       }
       const { id, note } = await api.start(s);
-      typed.set(id, { login: s.login, flows: s.flows, api: s.api });
+      typed.set(id, { login: s.login, flows: s.flows, api: s.api, ...(kind === 'web' && { address: s.target, openapi: s.openapi }) });
       location.hash = `run-${id}`;
       if (note) toast(note);
     } catch (e) { complain(e.message); } finally { $('go').disabled = false; $('go').textContent = 'Start test'; }

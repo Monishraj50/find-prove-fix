@@ -4,6 +4,7 @@ const { isLocal } = require('./page-checks');
 const { clearOverlays, visit, NO, YES } = require('./browser');
 const { answered, command, excerpt, lineWith } = require('../proof');
 const { issue, some, pool, firstLine } = require('../util');
+const { loginsFor } = require('../settings');
 
 const get = (ctx, url, opts = {}) => ctx.request.fetch(url, { timeout: 12000, maxRedirects: 5, ...opts }).catch(() => null);
 const SESSION = /sess|auth|token|\bsid\b|jwt|login|connect\.sid/i;
@@ -57,11 +58,11 @@ function oldIssuer([own, ...issuers]) {
   return issue('security', late ? 'major' : 'info', 'Browsers will refuse this certificate from 15 March 2027', `Chrome then stops trusting issuers with a key of the kind P-256, such as "${old.subject.CN || old.subject.O}", and other browsers plan the same. Your certificate ends on ${day}`, late ? 'Ask your certificate provider or your host for a new certificate from another issuer before that day.' : 'It ends before that day. Check that the next certificate comes from another issuer.', { log: [['Certificate', [own, ...issuers].map((c) => `${c.subject.CN || c.subject.O}: ${c.nistCurve ? `key ${c.nistCurve}` : c.bits ? `RSA key, ${c.bits} bits` : 'other key'}, ends on ${new Date(c.valid_to).toISOString().slice(0, 10)}`).join('\n')]] });
 }
 /** Certificate, encryption, cookies and files that should not be public. */
-async function security(browser, ctx, site, start, scripts) {
+async function security(browser, ctx, site, start, scripts, door) {
   const out = [], add = (sev, title, detail, fix, proof) => out.push(issue('security', sev, title, detail, fix, proof));
   const u = new URL(site.url), local = isLocal(u.hostname);
   if (u.protocol === 'https:') {
-    const strict = await browser.newContext(), page = await strict.newPage();
+    const strict = await browser.newContext({ httpCredentials: loginsFor(door) }), page = await strict.newPage();
     try {
       const r = await page.goto(site.url, { waitUntil: 'commit', timeout: 20000 });
       const d = await r?.securityDetails();

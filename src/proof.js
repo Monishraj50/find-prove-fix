@@ -67,7 +67,9 @@ function placeIn(stack) {
  * secrets: Map from passwords and keys of this run to what is shown in their place (settings.js).
  */
 function proofs(r, secrets = new Map()) {
-  const bare = (u) => u.replace(/#.*$|\/$/, ''), count = new Map(), clean = (text) => [...secrets].reduce((t, [value, name]) => t.split(value).join(name), hide(text));
+  const bare = (u) => u.replace(/#.*$|\/$/, ''), count = new Map(), hidden = [...secrets].filter(([value]) => !r.target?.includes(value)); // the password "test" of test.my-shop.com would only break this address
+  const own = r.settings?.guard && r.finalUrl && `'${new URL(r.finalUrl).origin}`, login = (line) => (own && /^curl /.test(line) && line.includes(own) && !/-H 'authorization:/i.test(line) ? line.replace('curl', 'curl -u name:password') : line); // on a protected server a command needs the login too
+  const clean = (text) => hidden.reduce((t, [value, name]) => t.split(value).join(name), hide(text));
   r.proofs = [];
   for (const page of r.pages) for (const i of page.issues) {
     const key = keyOf(i) + (i.once ? ' once' : ''), n = count.get(key) || 0, { picture, url, size, marks, edge, code = [], log = [] } = i.proof || {}, blocks = [].concat(code).filter((c) => c?.lines.length).slice(0, SHOWN + 1);
@@ -75,7 +77,7 @@ function proofs(r, secrets = new Map()) {
     const { steps, see } = n < SHOWN ? stepsOf(r, page, i) : {};
     delete i.proof;
     if (n >= SHOWN) continue;
-    const proof = { ...(picture && { picture, size, marks, ...(edge && { edge }), ...(url && bare(url) !== bare(page.url) && { url: clean(url) }) }), ...(blocks.length && { code: blocks.map((c) => ({ name: clean(c.name), lines: c.lines.slice(0, LINES).map(([n, text, ...wrong]) => [n, clean(text), ...wrong]) })) }), ...(log.length && { log: log.filter(([, t]) => t).slice(0, 8).map(([name, t]) => [name, cut(clean(t), 1200)]) }), ...(steps.length && { steps: steps.map(clean) }), ...(see && { see: clean(see) }) };
+    const proof = { ...(picture && { picture, size, marks, ...(edge && { edge }), ...(url && bare(url) !== bare(page.url) && { url: clean(url) }) }), ...(blocks.length && { code: blocks.map((c) => ({ name: clean(c.name), lines: c.lines.slice(0, LINES).map(([n, text, ...wrong]) => [n, clean(text), ...wrong]) })) }), ...(log.length && { log: log.filter(([, t]) => t).slice(0, 8).map(([name, t]) => [name, cut(login(clean(t)), 1200)]) }), ...(steps.length && { steps: steps.map(clean) }), ...(see && { see: clean(see) }) };
     if (Object.keys(proof).length) i.proof = r.proofs.push(proof) - 1;
   }
   return r;
