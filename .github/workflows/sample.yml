@@ -1,0 +1,72 @@
+# The Action of this repository, tried on products with planted problems: a website, an Android app and source code.
+name: Sample products
+on:
+  push:
+    branches: [main, pipeline]
+    paths: [action.yml, github/**, src/**, demo-site/**, .github/workflows/sample.yml]
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Take the result as the new standard, with all its problems
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: sample-${{ github.ref }}
+jobs:
+  website:
+    name: Website on ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, on: ubuntu-latest, test: full }
+          - { name: Windows, on: windows-latest, test: quick }
+          - { name: Mac, on: macos-latest, test: quick }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        id: qa
+        with:
+          name: Sample shop on ${{ matrix.name }}
+          start: node demo-site/serve.js
+          target: http://localhost:4000
+          test: ${{ matrix.test }}
+          login: |
+            login: Mia
+            open /account
+            fill User with mia
+            fill Password with $SHOP_PASSWORD
+            click Log in
+            expect text Hello mia
+          journeys: demo-site/journeys.txt
+          api: demo-site/api.txt
+          allowed: yes
+          share-report: yes
+        env:
+          SHOP_PASSWORD: green-leaf
+      - run: echo "Grade ${{ steps.qa.outputs.grade }}, ${{ steps.qa.outputs.points }} points, ${{ steps.qa.outputs.new }} new, ${{ steps.qa.outputs.report }}"
+  code:
+    name: Source code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          target: .
+          share-report: yes
+  app:
+    name: Android app on a virtual phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          name: Sample app
+          target: test/apps/shop-*.apk
+          phone: yes
+          share-report: yes
