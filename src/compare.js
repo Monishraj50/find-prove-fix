@@ -106,7 +106,7 @@ function whatIsNew(report, prev, pairs, sign, both) {
   // What is wrong on a page that was not there before is new as well. But when the last run did not reach all pages, or found the screens of an app by trying, the page itself may be old. Then only something counts that was nowhere.
   const all = report.kind === 'web' && !prev.untested;
   for (const p of report.pages) for (const i of p.issues.filter((x) => both.has(x.method) && x.severity !== 'info' && counts(x))) {
-    const kind = sign(i, p), place = `${kind}|${thing(i, here)}`, entry = { method: i.method, severity: i.severity, title: i.title, page: p.url };
+    const kind = sign(i, p), place = `${kind}|${thing(i, here)}`, entry = { method: i.method, severity: i.severity, title: i.title, page: p.url, detail: i.detail };
     if (i.method === 'monkey') { if (known.has(kind)) continue; } else if (!pairs.has(p)) { if (!all && known.has(`${i.method}|${i.title}`)) continue; } else if (before.has(place)) { if (rank(i.severity) >= rank(before.get(place))) continue; entry.was = before.get(place); }
     if (!found.has(place)) found.set(place, entry);
   }

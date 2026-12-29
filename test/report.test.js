@@ -8,7 +8,7 @@ const { tmp } = require('./helpers');
 const { GROUPS, METHODS } = require('../src/methods');
 const { summarize } = require('../src/scoring');
 const { compareWithPrevious } = require('../src/compare');
-const { renderHtml, renderPdf } = require('../src/report');
+const { renderHtml, renderPdf, renderOne } = require('../src/report');
 const { save } = require('../src/save');
 const { render, cover } = require('../public/view');
 const { repeats } = require('../src/web/browser');
@@ -213,6 +213,34 @@ test('the proof of a problem: the ring lies on the place, each place has its own
     const text = await p.evaluate(() => navigator.clipboard.readText()), order = ['## Button does nothing', 'Major, found by the test "Clicking every control"', 'How to fix it: Mend it. See https://help.example/x', '### https://shop.example/\n\nPlace 1', '1. Open https://shop.example/\n2. Click "Buy"', 'What happens: Nothing happens', '  11  const a = 1;\n> 12    b(a);', 'Place in the page:\n```\n#buy', 'Picture: proof/1.png', '### https://shop.example/about, Small Android', '> HTTP 500', 'And in 1 more place:\n- https://shop.example/more: Place 4'].map((x) => text.indexOf(x));
     assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), `${order}\n${text}`);
     assert.match(fs.readFileSync(path.join(dir, 'problems.csv'), 'utf8'), /"Place 2",.*"1\. Open https:\/\/shop\.example\/about on a small phone","","proof\/2\.png"/); assert.match(fs.readFileSync(path.join(dir, 'junit.xml'), 'utf8'), /Place 3\n {2}1\. Open https:\/\/shop\.example\/help\n {2}The answer is 500/);
+  } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('one file holds the whole report: every picture and film, each only once', { timeout: 60000 }, async () => {
+  const dir = tmp(), at = (...p) => path.join(dir, ...p), browser = await launch();
+  try {
+    // Pictures of two kinds and a film. Two problems share a picture.
+    const r = full({ product: 'My shop', flows: [{ name: 'Buy', passed: false, steps: [{ line: 'click Buy', ok: false }], failedAt: 0, error: 'not found', screenshot: 'journeys/stuck.png', video: 'journeys/buy.webm' }], proofs: [{ ...PROOFS[0], picture: 'proof/1.jpg' }, { ...PROOFS[1], picture: 'proof/1.jpg' }, PROOFS[2]] }), json = JSON.stringify(r);
+    const pictures = [...new Set([...json.matchAll(/"([\w/-]+\.(?:png|jpg))"/g)].map((m) => m[1]))], page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.setContent('<h1 style="font-size:120px;background:linear-gradient(teal,gold)">Shop</h1>');
+    for (const p of pictures) { fs.mkdirSync(path.dirname(at(p)), { recursive: true }); await page.screenshot({ path: at(p) }); }
+    fs.writeFileSync(at('journeys/buy.webm'), 'a film'); fs.writeFileSync(at('report.json'), json);
+    const file = await renderOne(dir, at('one.html'));
+    assert.equal(fs.readFileSync(at('report.json'), 'utf8'), json, 'the report itself stays as it is');
+    fs.mkdirSync(at('elsewhere')); fs.renameSync(file, at('elsewhere', 'one.html'));
+
+    const view = await browser.newPage(), asked = [];
+    view.on('request', (q) => { if (!/^(blob|data):/.test(q.url())) asked.push(q.url()); }); view.on('pageerror', (e) => asked.push(e.message));
+    await view.goto(`file://${at('elsewhere', 'one.html')}`);
+    const seen = await view.evaluate(async () => {
+      document.querySelectorAll('details').forEach((d) => { d.open = true; });
+      const all = [...document.images]; all.forEach((i) => { i.loading = 'eager'; });
+      return { broken: (await Promise.all(all.map((i) => i.decode().then(() => '', () => i.outerHTML)))).filter(Boolean), number: all.length, film: document.querySelector('video')?.src.slice(0, 5), title: document.title, kinds: Object.values(JSON.parse(document.getElementById('files').textContent)).map((f) => f[0]).sort() };
+    });
+    assert.deepEqual(asked, [`file://${at('elsewhere', 'one.html')}`], 'nothing else is loaded, and nothing breaks');
+    assert.match(await view.textContent('.who'), /^My shop\s*https:\/\/shop\.example/, 'the name of the product, and then its address');
+    assert.deepEqual([seen.film, seen.title, seen.broken], ['blob:', 'Test report: My shop', []]);
+    assert.ok(seen.number > pictures.length, `${seen.number} places for ${pictures.length} pictures`);
+    assert.deepEqual(seen.kinds, [...pictures.map(() => 'image/webp'), 'video/webm'], 'each file is in it once, and the pictures became smaller');
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('pictures are compared fairly, also when one is a pixel taller', () => {

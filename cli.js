@@ -43,7 +43,8 @@ App
   --minutes 15            at most this long for trying every screen on the phone
   --replace               the app is already on the phone: remove it and its data first
 Result
-  --out folder            where to save the report  --pdf  also as PDF
+  --out folder            where to save the report
+  --pdf   --one-file      also as PDF, also as one HTML file with all pictures inside
   --fine file             what was marked as fine in the dashboard. Copy the file fine.json
                           from the folder reports into your project, to use it elsewhere
   --new-look              the pictures of this run are the new standard for the next one
@@ -59,7 +60,7 @@ When it is part of an automatic check
 Ends with 0 when all is well, 2 when there are problems that count, 1 when a test could not run.`;
 
 const text = { type: 'string' }, yes = { type: 'boolean' };
-const OPTIONS = { quick: yes, once: yes, fine: text, 'new-look': yes, name: text, 'only-new': yes, only: text, skip: text, authorized: yes, pages: text, screens: text, browsers: text, login: text, journeys: text, personas: text, 'own-personas': text, api: text, openapi: text, users: text, seconds: text, 'max-users': text, phone: text, minutes: text, replace: yes, out: text, pdf: yes, 'fail-on': text, seed: text, list: yes, help: { ...yes, short: 'h' } };
+const OPTIONS = { quick: yes, once: yes, fine: text, 'new-look': yes, name: text, 'only-new': yes, only: text, skip: text, authorized: yes, pages: text, screens: text, browsers: text, login: text, journeys: text, personas: text, 'own-personas': text, api: text, openapi: text, users: text, seconds: text, 'max-users': text, phone: text, minutes: text, replace: yes, out: text, pdf: yes, 'one-file': yes, 'fail-on': text, seed: text, list: yes, help: { ...yes, short: 'h' } };
 const stop = (message) => { console.error(message); process.exit(1); };
 
 (async () => {
@@ -106,8 +107,9 @@ const stop = (message) => { console.error(message); process.exit(1); };
   if (off.length) console.log(`\nNot run\n${why(off)}`);
   if (gaps.length) console.log(`\nCould not run, or not complete\n${why(gaps)}`);
   if (v.pdf) await require('./src/report').renderPdf(outDir);
-  console.log(`\nReport: ${path.join(outDir, 'index.html')}`);
+  if (v['one-file']) await require('./src/report').renderOne(outDir);
+  console.log(`\nReport: ${path.join(outDir, v['one-file'] ? 'report-in-one-file.html' : 'index.html')}`);
   const { code, first } = verdict(r, { level: failOn, onlyNew: v['only-new'] });
   if (v['only-new'] && first) console.log(code ? '' : 'This was the first test, so there is nothing to compare with. The next one is compared with this one.');
-  process.exitCode = code;
+  process.stdout.write('', () => process.exit(code)); // not later, when the last connection to the website has ended
 })().catch((e) => stop(`The test could not run. ${firstLine(e)}${/^ERR_PARSE_ARGS/.test(e.code || '') ? '\nSee all settings with --help' : ''}`));
