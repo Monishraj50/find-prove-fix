@@ -50,6 +50,10 @@ function thing(i, short) {
   return words(text).replace(/"[^"]*"/g, (name) => name.replace(/\d+/g, '#')); // the numbers last, because they are a part of the names above
 }
 
+/** Does a finding about the whole site speak about this page, such as "Several pages have the same title"? A long list was cut, so it may hold it as well. */
+const speaks = ({ site, detail = '' }, url) => !!site && (/ and \d+ more\b/.test(detail) || detail.includes(url) || detail.split(/[\s,]+/).includes(pathOf(url)));
+const pathOf = (url) => { try { return new URL(url).pathname; } catch { return url; } };
+
 function compareWithPrevious(report, outDir) {
   const runs = earlierRuns(report, outDir), now = ran(report), shared = (x) => [...ran(x.report)].filter((id) => now.has(id)).length;
   if (!runs.length) return { comparison: null, history: [] };
@@ -61,13 +65,17 @@ function compareWithPrevious(report, outDir) {
   const older = runs.filter((x) => x !== last && shared(x) === most).reverse(), at = within(prev);
   for (const q of prev.pages.filter((p) => p.unseen)) for (const x of older) {
     const there = within(x.report), page = x.report.pages.find((p) => !p.unseen && there(p.url) === at(q.url));
-    if (page) { Object.assign(q, { issues: [...q.issues, ...page.issues], screenshots: page.screenshots, unseen: false, broke: true, from: x }); break; }
+    if (!page) continue;
+    Object.assign(q, { issues: [...q.issues, ...page.issues], screenshots: page.screenshots, unseen: false, broke: true, from: x });
+    const [start] = prev.pages, told = new Set(start.issues.map((i) => i.title));
+    start.issues.push(...x.report.pages[0].issues.filter((i) => speaks(i, page.url) && !told.has(i.title)));
+    break;
   }
   // Only pages and methods that ran both times count, otherwise "fixed" would not be true.
   const pairs = pair(report, prev), both = new Map([...pairs].flatMap(([p, q]) => [[p, p.url], [q, p.url]]));
   // Random use meets the same error on another page each time. So it is recognised by its text, and not meeting it does not mean that it was fixed.
   const sign = (i, p) => (i.method === 'monkey' ? `monkey|${i.title}|${report.kind === 'web' ? i.detail.split(', after ')[0] : ''}` : `${i.method}|${i.title}|${both.get(p)}`);
-  const list = (r, which = () => true, short = within(r)) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method) && which(i)).map((i) => [`${sign(i, p)}|${thing(i, short)}`, { kind: sign(i, p), detail: i.detail, method: i.method, severity: i.severity, title: i.title, page: both.get(p) }])));
+  const list = (r, which = () => true, short = within(r)) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method) && which(i)).map((i) => [`${sign(i, p)}|${thing(i, short)}`, { kind: sign(i, p), detail: i.detail, site: i.site, method: i.method, severity: i.severity, title: i.title, page: both.get(p) }])));
   // A problem that was seen once, or that somebody marked as fine, is neither new nor fixed.
   const [b, everyA] = [list(prev, counts), list(report)], visual = [];
   // Pictures are compared with the last run that did so too. Otherwise a run without this test would turn a new look into the normal one.
@@ -100,7 +108,7 @@ function compareWithPrevious(report, outDir) {
   const hidden = new Set(report.pages.filter((p) => p.unseen).map((p) => p.url)), down = (q) => !!(q.unseen || q.broke), turned = (now) => [...pairs].some(([p, q]) => !!p.unseen === now && down(q) !== now), odd = (turned(true) && report.score >= prev.score) || (turned(false) && report.score <= prev.score);
   // One of two broken links is repaired: then the other one is still on this page, so the detail says which one is gone.
   const kinds = new Set([...everyA.values()].map((v) => v.kind)), fixed = new Map();
-  for (const [k, { kind, detail, ...v }] of b) if (!everyA.has(k) && !k.startsWith('monkey|') && !hidden.has(v.page)) { if (kinds.has(kind)) fixed.set(k, { ...v, detail }); else fixed.set(kind, v); }
+  for (const [k, { kind, detail, site, ...v }] of b) if (!everyA.has(k) && !k.startsWith('monkey|') && !hidden.has(v.page) && ![...hidden].some((url) => speaks({ site, detail }, url))) { if (kinds.has(kind)) fixed.set(k, { ...v, detail }); else fixed.set(kind, v); }
   const blocked = report.methods.filter((m) => m.blocked && then.has(m.id)).map((m) => m.id), first = [...now].filter((id) => !then.has(id));
   const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) && !odd ? prev.score : null, added: whatIsNew(report, prev, pairs, sign, new Set([...now].filter((id) => then.has(id)))), fixed: [...fixed.values()], visual, ...(first.length && { first }), ...(blocked.length && { blocked }) }; // first: tests that ran for the first time, so nobody knows whether their problems are new. blocked: tests that could run last time, but not now
   return { comparison, history };

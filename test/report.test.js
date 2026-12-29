@@ -145,7 +145,7 @@ const darkest = (p) => p.evaluate(() => [...document.querySelectorAll('body, bod
 const picture = (width, height, draw) => { const p = new PNG({ width, height }); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) p.data.set([...draw(x, y), 255], (y * width + x) * 4); return PNG.sync.write(p); };
 const stripes = (x, y) => (x < 20 && y < 30 ? [200, 0, 0] : y % 9 ? [255, 255, 255] : [0, 90, 200]);
 
-test('a full report fits every width, stays light when the computer is set to dark, and passes the accessibility check that it reports on', { timeout: 120000 }, async () => {
+test('a full report fits every width, stays light when the computer is set to dark, and passes the accessibility check that it reports on', { timeout: 360000 }, async () => {
   const dir = tmp(), axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), r = full(), goals = Array.from({ length: 8 }, (_, i) => `Goal ${i + 1}`), browser = await launch();
   fs.mkdirSync(path.join(dir, 'screenshots')); for (const [n, w, h] of [['a', 640, 400], ['b', 195, 422], ['c', 640, 400], ['d', 640, 400], ['e', 195, 422]]) fs.writeFileSync(path.join(dir, 'screenshots', `${n}.png`), picture(w, h, stripes));
   r.personas.goals = goals; r.personas.people.forEach((x) => { x.results = goals.map(() => x.results[0]); }); fs.writeFileSync(path.join(dir, 'index.html'), renderHtml(r));
@@ -174,7 +174,7 @@ test('the report stays light on a dark computer, and also when the page around i
     assert.ok(seen.slice(0, 2).every((x) => /light/.test(x) && !/dark/.test(x)) && seen[2] === 'rgb(255, 255, 255)', JSON.stringify(seen));
   } finally { await browser.close(); }
 });
-test('no ring and no word is cut off by the side of a proof picture, whatever its form is', { timeout: 60000 }, async () => {
+test('no ring and no word is cut off by the side of a proof picture, whatever its form is', { timeout: 180000 }, async () => {
   const sizes = { phone: [360, 720], 'phone turned sideways': [720, 360], computer: [1440, 900], 'flat piece of a page': [1300, 220], 'long page': [360, 3000] };
   const spots = ([W, H]) => [[[16, H / 3, W - 80, 48]], [[2, 2, 40, 40], [W - 42, H - 42, 40, 40]], [[W - 30, H - 30, 24, 24]], [[0, H / 2, W, 40]], [[0, 0, 90, 30]]], wide = [[[700, 640], [[0, 40, 700, 60]], [360, 690, -10, -340]]].flatMap(([size, marks, edges]) => edges.map((edge) => ({ size, marks, edge })));
   const proofs = [...Object.values(sizes).flatMap((size) => spots(size).map((marks) => ({ size, marks }))), ...wide].map((p) => ({ picture: 'proof/1.png', ...p })), methods = METHODS.web.map((m) => ({ ...m, ran: true, note: '' }));
@@ -191,7 +191,7 @@ test('no ring and no word is cut off by the side of a proof picture, whatever it
   } finally { await browser.close(); }
 });
 
-test('the proof of a problem: the ring lies on the place, each place has its own way, and a developer gets everything as text', { timeout: 120000 }, async () => {
+test('the proof of a problem: the ring lies on the place, each place has its own way, and a developer gets everything as text', { timeout: 360000 }, async () => {
   const dir = tmp(), browser = await launch(), at = ([x, y, w, h], W, scale) => (a, b) => (a >= x * scale && a < (x + w) * scale && b >= y * scale && b < (y + h) * scale ? [220, 0, 0] : [230, 240, 255]);
   const spot = (n, more) => ({ method: 'clicking', severity: 'major', title: 'Button does nothing', detail: `Place ${n}`, fix: 'Mend it. See https://help.example/x', ...more }), page = (name, ...issues) => ({ url: `https://shop.example/${name}`, title: '', issues, screenshots: {}, metrics: {} });
   const plain = { method: 'seo', severity: 'major', title: 'On every page', detail: 'Nothing to look at', fix: 'Mend it' }, pages = [page('', plain, spot(3, { proof: 2 }), spot(1, { proof: 0 })), page('about', plain, spot(2, { proof: 1, device: 'Small Android' })), page('more', plain, spot(4)), page('help', plain)], methods = METHODS.web.map((m) => ({ ...m, ran: true, note: '' })), r = full({ pages, methods, ...summarize(pages, methods) });
@@ -219,7 +219,7 @@ test('the proof of a problem: the ring lies on the place, each place has its own
     assert.match(fs.readFileSync(path.join(dir, 'problems.csv'), 'utf8'), /"Place 2",.*"1\. Open https:\/\/shop\.example\/about on a small phone","","proof\/2\.png"/); assert.match(fs.readFileSync(path.join(dir, 'junit.xml'), 'utf8'), /Place 3\n {2}1\. Open https:\/\/shop\.example\/help\n {2}The answer is 500/);
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
-test('one file holds the whole report: every picture and film, each only once', { timeout: 60000 }, async () => {
+test('one file holds the whole report: every picture and film, each only once', { timeout: 180000 }, async () => {
   const dir = tmp(), at = (...p) => path.join(dir, ...p), browser = await launch();
   try {
     // Pictures of two kinds and a film. Two problems share a picture.

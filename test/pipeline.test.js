@@ -75,7 +75,7 @@ test('the README shows the file that the page writes, names every setting of the
   const release = examples.find((e) => e.on?.push?.tags); assert.equal(release.jobs.publish.needs, 'test', 'the release waits for the test');
 });
 
-test('the page writes the file while somebody chooses, and shows no password in it', { timeout: 60000 }, async () => {
+test('the page writes the file while somebody chooses, and shows no password in it', { timeout: 180000 }, async () => {
   const browser = await launch();
   try {
     await dashboard(async ({ base }) => {

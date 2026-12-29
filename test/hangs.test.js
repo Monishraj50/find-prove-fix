@@ -8,18 +8,23 @@ const issuesOf = (r, path) => r.pages.find((p) => new URL(p.url).pathname === pa
 
 test('a page that hangs is reported, and all other pages are tested', async () => {
   const r = await check({
-    '/': good('<nav><a href="/after">After</a> <a href="/early">Early</a> <a href="/always">Always</a> <a href="/fine">Fine</a> <a href="/late">Late</a></nav>'),
-    '/after': good(`<p>Some text</p><button>Buy</button>${later(LOOP)}`), '/early': good(`<p>Some text</p><script>${LOOP}</script>`),
+    '/': good('<nav><a href="/after">After</a> <a href="/always">Always</a> <a href="/fine">Fine</a> <a href="/late">Late</a></nav>'),
+    '/after': good(`<p>Some text</p><button>Buy</button>${later(LOOP)}`),
     '/always': good('<p>Some text</p><script>setInterval(() => { for (;;); }, 100)</script>'), // stopping the script does not help here
     '/fine': good('<p>Some text</p>'), '/late': { ...good('<p>Other text</p>'), delay: 26000 }, // a slow server is something else
   }, { only: ['functional', 'clicking', 'content'] });
-  for (const path of ['/after', '/early', '/always']) assert.deepEqual(issuesOf(r, path).map((i) => `${i.severity} ${i.title}: ${i.detail}`), ['critical Page stops responding: Its script did not come to an end within 20 seconds, so it was stopped'], path);
+  for (const path of ['/after', '/always']) assert.deepEqual(issuesOf(r, path).map((i) => `${i.severity} ${i.title}: ${i.detail}`), ['critical Page stops responding: Its script did not come to an end within 20 seconds, so it was stopped'], path);
   assert.deepEqual([...issuesOf(r, '/'), ...issuesOf(r, '/fine')], []); assert.doesNotMatch(show(issuesOf(r, '/late')), /stops responding|does not open/);
-  assert.deepEqual(r.pages.filter((p) => p.unseen).map((p) => new URL(p.url).pathname).sort(), ['/after', '/always', '/early'], 'the other tests leave these pages out');
+  assert.deepEqual(r.pages.filter((p) => p.unseen).map((p) => new URL(p.url).pathname).sort(), ['/after', '/always'], 'the other tests leave these pages out');
 });
-test('a start page that hangs is the only thing in the report', async () => {
-  const r = await check({ '/': good(`<p>Some text</p>${later(LOOP)}`) }, { only: ['functional', 'clicking'] });
-  assert.deepEqual(r.pages.map((p) => p.issues.map((i) => `${i.severity} ${i.title}`)), [['critical Page stops responding']]);
+test('a page that hangs again at the second try counts, and a start page that hangs is the only thing in the report', async () => {
+  const [some, start] = await Promise.all([
+    check({ '/': good('<p>Some text</p><a href="/care">Care</a>'), '/care': good(`<p>Water them once a week.</p>${later(LOOP)}`) }, { only: ['functional', 'content', 'seo'], again: true }),
+    check({ '/': good(`<p>Some text</p><script>${LOOP}</script>`) }, { only: ['functional', 'clicking'] }),
+  ]);
+  assert.deepEqual(issuesOf(some, '/care').map((i) => [i.severity, i.title, i.once, i.twice]), [['critical', 'Page stops responding', undefined, true]]);
+  assert.doesNotMatch(show(some.pages.flatMap((p) => p.issues)), /several addresses|same title/);
+  assert.deepEqual(start.pages.map((p) => p.issues.map((i) => `${i.severity} ${i.title}`)), [['critical Page stops responding']]);
 });
 test('the click, the form and the step after which a page hangs are named', async () => {
   const r = await check({ '/': good(`<button onclick="${LOOP}">At once</button> <button onclick="this.after('!'); setTimeout(() => { ${LOOP} }, 60)">Shortly after</button>

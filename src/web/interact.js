@@ -1,7 +1,7 @@
 // Uses pages like a curious visitor: clicks controls, tries forms, and does random things.
 // Nothing is changed on the server: guardedContext (browser.js) stops every request that could write.
 const { RISKY_LABEL } = require('./safety');
-const { clearOverlays, reopen, patiently, STUCK, responds, stopScript, HANG } = require('./browser');
+const { clearOverlays, reopen, patiently, atItsLimit, STUCK, responds, stopScript, HANG } = require('./browser');
 const { caught } = require('./pictures');
 const { errorProof } = require('./page-checks');
 const { answered } = require('../proof');
@@ -108,6 +108,7 @@ async function explore({ ctx, blocked, book }, p, tried, max = 40) {
       }
     }
     p.metrics.inp = await page.evaluate(() => window.__qa?.slowest || 0).catch(() => 0);
+    if (p.metrics.inp > 500 && (await atItsLimit(ctx))) { p.metrics.inp = 0; await add('info', 'Reactions to clicks could not be timed', 'This computer is at its limit: even an empty page is drawn slowly', 'Test again when the computer has less to do.', { hint: true }); }
   } catch (e) { await add('info', 'Clicking stopped early', firstLine(e), '', { hint: true }); }
   await page.close().catch(() => {});
   p.actions = actions;

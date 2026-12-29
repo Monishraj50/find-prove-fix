@@ -88,6 +88,18 @@ test('a page that only gives an error hides its other problems: they are not fix
     assert.deepEqual([titles(again.added), again.fixed, again.previousScore], [['Server error /a'], [], 70]);
   } finally { s.end(); }
 });
+test('what several pages have together is not fixed while one of them cannot be looked at, and not new afterwards', () => {
+  const s = shop(), broken = Object.assign([server(500)], { unseen: true }), same = (detail) => ({ site: true, ...issue('seo', 'minor', 'Several pages have the same title', detail) }), said = ({ comparison: c }) => [c.added, c.fixed].map((l) => l.map((i) => i.title));
+  try {
+    s.run({ '/': [same('"Plants" on /a, /b')], '/a': [], '/b': [], '/c': [] });
+    assert.deepEqual(said(s.run({ '/': [], '/a': broken, '/b': [], '/c': [] })), [['Server error'], []]);
+    assert.deepEqual(said(s.run({ '/': [], '/a': broken, '/b': [], '/c': [] })), [[], []]);
+    assert.deepEqual(said(s.run({ '/': [same('"Plants" on /a, /b')], '/a': [], '/b': [], '/c': [] })), [[], ['Server error']]);
+    assert.deepEqual(said(s.run({ '/': [], '/a': [], '/b': [], '/c': broken })), [['Server error'], ['Several pages have the same title']], 'the broken page has nothing to do with it');
+    s.run({ '/': [same('"Plants" on /a, /b, /d and 1 more')], '/a': [], '/b': [], '/c': [], '/d': [] });
+    assert.deepEqual(said(s.run({ '/': [], '/a': [], '/b': [], '/c': broken, '/d': [] })), [['Server error'], []], 'the list was cut, so nobody knows');
+  } finally { s.end(); }
+});
 test('what was seen only once, what is fine and what is only a note are not new', () => {
   const s = shop();
   try {

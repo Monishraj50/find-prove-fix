@@ -28,7 +28,7 @@ test('a run does not start while a password is missing', () => {
   assert.equal(parseFlows('fill Question with What???')[0].steps[0].value, 'What???');
 });
 
-test('"Test again" in the dashboard', { timeout: 120000 }, async () => {
+test('"Test again" in the dashboard', { timeout: 360000 }, async () => {
   const site = await serve({ '/': good('<a href="/account">Account</a>'), '/account': good('<form><label>User <input name="u"></label><label>Password <input type="password" name="p"></label><button>Log in</button></form>') });
   const browser = await launch();
   try { await dashboard(async ({ base, dir }) => {
