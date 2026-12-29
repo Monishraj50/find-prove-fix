@@ -241,7 +241,13 @@ const STUCK = {
 /** Does something for which the browser has to draw, such as a click. When it draws nothing, this waits until it does and tries again. When that does not help, e.stuck says why (a key of STUCK). */
 async function patiently(page, limit, job) {
   const drawn = () => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
-  for (let n = 1; ; n++) try { return await job(); } catch (e) {
+  const see = async (n, t, e) => {
+    const text = e ? String(e.message).replace(/\x1b\[\d+m/g, '').trim().split('\n').slice(2).map((l) => l.trim().replace(/^- /, '')).join(' > ').slice(-420) : 'worked', f = Date.now();
+    const frames = (await comes(page.evaluate(drawn), 20000)) ? `${Date.now() - f} ms` : 'none in 20 s';
+    console.log(`[SEE] try ${n}, limit ${limit} ms, took ${t} ms, two frames now: ${frames} | ${text}`);
+  };
+  for (let n = 1, t; ; n++) try { t = Date.now(); const r = await job(); if (Date.now() - t > 1000) await see(n, Date.now() - t); return r; } catch (e) {
+    await see(n, Date.now() - t, e);
     if (/performing (click|tap) action/.test(e.message)) e.stuck = /(click|tap) action done/.test(e.message) ? 'next' : 'slow';
     if (!undrawn(e)) throw e;
     e.stuck = (await trouble(page)) || (n < 4 && (await comes(page.evaluate(drawn), Math.min(20000, 4 * limit))) ? '' : 'computer');
