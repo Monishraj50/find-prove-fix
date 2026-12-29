@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const DEVICES = require('../devices');
-const { guardedContext, clearOverlays, steady, reopen, patiently, STUCK, responds, there, trouble, stopScript, HANG } = require('./browser');
+const { guardedContext, clearOverlays, steady, reopen, explain, patiently, STUCK, responds, there, trouble, stopScript, HANG } = require('./browser');
 const { onlyReads } = require('./safety');
 const { snap, inside } = require('./pictures');
 const { HIDE } = require('../settings');
@@ -392,14 +392,14 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     const { url, left } = leaving, here = page.url();
     went = true; r.actions += 2;
     await page.evaluate(() => { window.__qaSame = 1; }).catch(() => {});
-    try { await page.goBack({ timeout: limit }); } catch (e) { throw new Stuck(`Going back leads to an error (${firstLine(e)})`); }
+    try { await page.goBack({ timeout: limit }); } catch (e) { throw new Stuck(`Going back leads to an error (${/Timeout/.test(firstLine(e)) ? 'the page did not open in time' : explain(e)})`); }
     await page.waitForTimeout(300);
     if (page.url() === here) return; // the button had no effect, for example because the address was only replaced
     const same = await page.evaluate(() => !!window.__qaSame).catch(() => false), lost = [];
     if (same && page.url() === url) for (const t of left) { const v = await valueOf(t); if (!t.secret && v !== null && v !== t.value) lost.push(t); }
     if (lost.length) await problem('lostBack', `Empty again: ${lost.map((t) => t.s.target).join(', ')}`, await fieldsOf(lost));
     if (!same) r.loadedAgain = true;
-    try { await page.goForward({ timeout: limit }); } catch (e) { throw new Stuck(`Going forward again leads to an error (${firstLine(e)})`); }
+    try { await page.goForward({ timeout: limit }); } catch (e) { throw new Stuck(`Going forward again leads to an error (${/Timeout/.test(firstLine(e)) ? 'the page did not open in time' : explain(e)})`); }
     await page.waitForTimeout(300);
   };
   const lastSend = flow.steps.findLastIndex((s, i) => sender(s) && flow.steps.slice(0, i).some((x) => /^(fill|choose|check)$/.test(x.action))), restAt = lastSend >= 0 ? lastSend : flow.steps.findLastIndex(sender);
@@ -424,9 +424,9 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
 
   // ---- the steps ----
   const open = async (url, strict) => {
-    const res = await reopen(page, url, has('slow') ? { waitUntil: 'commit', timeout: limit * 2 } : {});
+    const res = await reopen(page, url, { waitUntil: 'commit', timeout: limit * (has('slow') ? 2 : 4) });
     if (strict && res && res.status() >= 400) throw new Stuck(`The page answers with HTTP ${res.status()}`);
-    if (has('slow')) await page.waitForLoadState('load', { timeout: limit }).catch(() => {}); // a person waits until something can be seen, but not forever
+    await page.waitForLoadState('load', { timeout: limit }).catch(() => {}); // a person waits a little, and then starts, also when a picture is still missing
     typed.length = 0;
   };
   const press = async (s, i, send) => {
@@ -496,7 +496,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
   };
   /** When a step fails on an error page, that page is the reason. */
   const errorPage = () => (answer?.status >= 400 && answer.url === page.url().split('#')[0] ? `. The page ${new URL(answer.url).pathname} ${answer.status >= 500 ? 'has a server error' : /404|410/.test(answer.status) ? 'does not exist' : 'was refused'} (HTTP ${answer.status})` : '');
-  const clean = (e, s) => { let text = e instanceof Stuck ? e.message : /Timeout/.test(firstLine(e)) ? (s.action === 'open' ? 'The page did not open in time' : `"${place(s)}" could not be used`) : firstLine(e); if (!/HTTP \d/.test(text)) text += errorPage(); return s.secret && s.value ? text.split(s.value).join(HIDE) : text; };
+  const clean = (e, s) => { const line = firstLine(e); let text = e instanceof Stuck ? e.message : /Timeout/.test(line) ? (s.action === 'open' ? 'The page did not open in time' : `"${place(s)}" could not be used`) : /^page\.goto: /.test(line) ? explain(e) : line; if (!/HTTP \d/.test(text)) text += errorPage(); return s.secret && s.value ? text.split(s.value).join(HIDE) : text; };
   try {
     await open(startUrl);
     for (const [i, s] of flow.steps.entries()) {
@@ -510,7 +510,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     if (r.passed && leaving && !went && page.url() !== leaving.url) await backAndForth();
     await page.waitForTimeout(300);
     if (r.passed && !(await responds(page, 5000))) throw new Stuck(HANG.see);
-  } catch (e) { Object.assign(r, { passed: false, failedAt: r.steps.length ? 'the end' : `open ${startUrl}`, error: firstLine(e) }); }
+  } catch (e) { Object.assign(r, { passed: false, failedAt: r.steps.length ? 'the end' : `open ${startUrl}`, error: (await responds(page, 2000)) ? clean(e, { action: 'open' }) : HANG.see }); }
   r.ms = Date.now() - began;
   if (!r.passed && !(await responds(page, 1000))) await stopScript(page); // for the picture of the end
   r.url = page.url();

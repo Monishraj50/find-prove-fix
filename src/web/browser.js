@@ -46,7 +46,7 @@ function recordMetrics() {
   watch('largest-contentful-paint', (e) => { q.lcp = Math.round(e.startTime); q.main = e.element; });
   watch('long-animation-frame', (e) => { for (const s of e.scripts) if (s.duration >= 30) q.busy.push([Math.round(s.duration), [s.sourceURL || s.invoker, s.sourceFunctionName].filter(Boolean).join(', function ')]); });
   watch('longtask', (e) => { q.tbt += Math.max(0, Math.round(e.duration - 50)); });
-  watch('event', (e) => { if (e.interactionId && e.duration < performance.now()) q.slowest = Math.max(q.slowest, e.duration); }, { durationThreshold: 40 }); // longer than the page is open: the browser has mixed up its clocks
+  watch('event', (e) => { if (e.interactionId) q.slowest = Math.max(q.slowest, e.duration); }, { durationThreshold: 40 });
   watch('layout-shift', (e) => { // Google's rule: the worst burst of shifts counts, not the total
     if (e.hadRecentInput) return;
     if (e.startTime - last > 1000 || e.startTime - start > 5000) { start = e.startTime; sum = 0; }
