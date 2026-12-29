@@ -139,9 +139,10 @@ test('dashboard and command line: "This is fine", and taking it back', () => das
 }));
 test('dashboard: takes the next port when one is in use, does not start twice, and opens in the browser', async () => {
   const port = 3500 + Math.floor(Math.random() * 90), dir = tmp(), bin = tmp(), other = require('net').createServer((s) => s.destroy()), running = [], opened = path.join(bin, 'opened');
-  fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\necho "$*" >> '${opened}'\n`, { mode: 0o755 }); // stands in for the program that opens an address on Linux
+  for (const name of ['xdg-open', 'open']) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "$*" >> '${opened}'\n`, { mode: 0o755 }); // stand in for the programs that open an address on Linux and Mac
+  const windows = process.platform === 'win32', show = windows && !process.env.CI ? '' : 1; // Windows has no stand-in. So the real browser opens there, but only on a computer that nobody sits at
   await new Promise((done) => other.listen(port, '127.0.0.1', done));
-  const start = () => { const p = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: port, QA_REPORTS: dir, QA_OPEN: 1, DISPLAY: ':9', PATH: `${bin}${path.delimiter}${process.env.PATH}` } }), r = { p, text: '', end: new Promise((done) => p.on('close', done)) }; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { r.text += d; }); running.push(r); return r; };
+  const start = () => { const p = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: port, QA_REPORTS: dir, QA_OPEN: show, DISPLAY: ':9', PATH: `${bin}${path.delimiter}${process.env.PATH}` } }), r = { p, text: '', end: new Promise((done) => p.on('close', done)) }; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { r.text += d; }); running.push(r); return r; };
   try {
     const one = start();
     for (let i = 0; i < 100 && !/ready/.test(one.text); i++) await wait(100);
@@ -151,6 +152,6 @@ test('dashboard: takes the next port when one is in use, does not start twice, a
     const two = start();
     assert.equal(await two.end, 0); assert.match(two.text, new RegExp(`already running: open ${address} in`));
     const pages = () => (fs.existsSync(opened) ? fs.readFileSync(opened, 'utf8').trim().split('\n') : []);
-    if (process.platform === 'linux') { for (let i = 0; i < 50 && pages().length < 2; i++) await wait(100); assert.deepEqual(pages(), [address, address], 'also when it was running already'); }
+    if (!windows) { for (let i = 0; i < 50 && pages().length < 2; i++) await wait(100); assert.deepEqual(pages(), [address, address], 'also when it was running already'); }
   } finally { for (const r of running) { r.p.kill('SIGTERM'); await r.end; } other.close(); for (const d of [dir, bin]) fs.rmSync(d, { recursive: true, force: true }); }
 });
