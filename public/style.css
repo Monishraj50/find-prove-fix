@@ -73,7 +73,7 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 .band{padding:clamp(44px,5vw,76px) var(--gut)}.band+.band{border-top:1px solid var(--line)}#journeys,#load,#pages{background:var(--zone)}.head{display:flex;flex-wrap:wrap;gap:8px 32px;align-items:baseline;justify-content:space-between;margin-bottom:26px}.head p{max-width:62ch}
 .sub{margin-top:44px;margin-bottom:14px}.next{margin-top:28px}.scroll{overflow-x:auto}.narrow{max-width:720px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,4vw,64px)}.facts+.two{margin-top:44px}.two h3{margin-bottom:12px}
-.plain li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:11px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}.plain .mark{margin-top:4px}.plain small{display:block}
+.plain li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:11px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}.plain .mark{margin-top:4px}.plain small{display:block}.plain small+small{margin-top:5px}
 .bits{display:flex;flex-wrap:wrap;gap:6px}.bits li{background:var(--tint);border-radius:7px;padding:5px 11px;font-size:14px;overflow-wrap:anywhere}
 
 /* problems */
