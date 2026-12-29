@@ -1,8 +1,7 @@
 # Plan
 
 QA Tester gets a website, an app or a folder with source code and gives back one report. This page says which kinds of
-testing it covers, what is missing, and what is worth building next. The research behind it is in
-`research/reports/App and website testing platform features.md`.
+testing it covers, what is missing, and what is worth building next.
 
 ## Every kind of testing, and where it stands
 
@@ -41,7 +40,7 @@ Flutter and web pages inside an app. These tests still have to prove themselves 
 
 ## What is worth building next
 
-Ordered by one question: will somebody fix a real problem sooner because of this? The research report explains the order.
+Ordered by one question: will somebody fix a real problem sooner because of this?
 
 | | Feature | Why | Needs |
 |---|---|---|---|
@@ -54,7 +53,7 @@ Ordered by one question: will somebody fix a real problem sooner because of this
 | 6 | **Security check of source code** | Finds dangerous lines, such as a database question built from typed text | Nothing |
 | 7 | **AI help and AI personas** | Explains problems in simple words, writes journeys from one sentence, and looks for the way to a goal without written steps. Fixed rules keep deciding what counts as a problem | An AI account; costs a little per run |
 
-Built since the research: the check between accounts, personas, a second look at every problem (what does not come back is shown
+Built since the first plan: the check between accounts, personas, a second look at every problem (what does not come back is shown
 apart and does not count), "This is fine" for problems and for the new look of a page, and the proof for every problem: a picture
 with the place marked or the lines of code, the exact steps, and the technical details.
 

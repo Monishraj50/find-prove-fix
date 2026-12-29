@@ -1,5 +1,5 @@
 `js-vulnerabilities.json` is a shortened copy of the vulnerability list of the [Retire.js project](https://github.com/RetireJS/retire.js)
-by Erlend Oftedal and contributors, used under the Apache License 2.0. Changes: only the fields this tool needs were kept.
+by Erlend Oftedal and contributors, used under the Apache License 2.0 (see `LICENSE`). Changes: only the fields this tool needs were kept.
 Run `npm run update-data` now and then to get the newest list.
 
 What is known about holes in Android libraries is written directly in `src/apps/android-code.js`, because only few libraries can

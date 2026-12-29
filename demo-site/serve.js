@@ -65,6 +65,7 @@ const server = http.createServer((req, res) => {
     if (p === '/openapi.json') return send(200, JSON.stringify(API), json);
     if (p === '/.env') return send(200, 'DB_PASSWORD=sample\nMAIL_KEY=sample\n', 'text/plain');
     if (p === '/js/jquery-1.8.1.min.js') return send(200, '/*! jQuery v1.8.1 jquery.com | jquery.org/license */\n(function(w){w.jQuery=w.$=function(){return{}};w.jQuery.fn=w.jQuery.prototype={jquery:"1.8.1"}})(window);', 'text/javascript');
+    // The key is made up, and put together here so that GitHub does not take it for a real one
     if (p === '/js/shop.js') return send(200, `/* ${'shop code '.repeat(70000)}*/\nconst mapsKey = "AIzaSyD-${'sample-'.repeat(4)}123";\n//# sourceMappingURL=shop.js.map`, 'text/javascript');
     if (p === '/js/shop.js.map') return send(200, '{"version":3,"sources":["src/shop.ts"],"sourcesContent":["// internal"],"mappings":""}', json);
     if (p === '/app.webmanifest') return send(200, JSON.stringify({ name: 'Fern & Fig', start_url: '/', display: 'browser', icons: [{ src: '/img/icon-96.png', sizes: '96x96' }] }), 'application/manifest+json');

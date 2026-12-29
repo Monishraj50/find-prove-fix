@@ -7,7 +7,8 @@ report: what is wrong, where, how bad it is and how to fix it, with a grade from
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 22 or newer. Open a terminal in the folder of QA Tester and type:
+You need [Node.js](https://nodejs.org) 22 or newer. On GitHub, press the green button "Code", then "Download ZIP", and unpack the file.
+Open a terminal in the unpacked folder and type:
 
 ```bash
 npm start
@@ -175,7 +176,7 @@ the security holes. The project's code, the app and the reports stay with you. T
 | `public/view.js`, `public/style.css` | The report. The same files draw it in the dashboard, in the saved file and in the prototype |
 | `public/icons.js`, `public/fonts` | Icons from [Lucide](https://lucide.dev) (ISC licence) and a shortened copy of the font [Mona Sans](https://github.com/github/mona-sans) (SIL Open Font License). They are included, so nothing is loaded from the internet |
 | `test` | `npm test`. Every check has a planted mistake that it must find and a clean page on which it must stay silent |
-| `data` | List of JavaScript libraries with known holes. `npm run update-data` fetches the newest one |
+| `data` | List of JavaScript libraries with known holes, from [Retire.js](https://github.com/RetireJS/retire.js) (Apache License 2.0). `npm run update-data` fetches the newest one |
 | `prototype` | `qa-tester-prototype.html` shows the tool without installing it, with recorded results |
 
 The look was checked with the design rules of [Hallmark](https://github.com/nutlope/hallmark) (MIT),
