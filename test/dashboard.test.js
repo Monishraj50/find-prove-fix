@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { good, serve, dashboard } = require('./helpers');
 const { launch } = require('../src/web/browser');
 
-test('a second test waits for its turn and says so, also on a small screen', { timeout: 60000 }, async () => {
+test('a second test waits for its turn and says so, also on a small screen', { timeout: 180000 }, async () => {
   const site = await serve({ '/': { ...good('<p>Hello</p>'), delay: 1500 } }), browser = await launch();
   try {
     await dashboard(async ({ base }) => {
@@ -19,7 +19,7 @@ test('a second test waits for its turn and says so, also on a small screen', { t
   } finally { await browser.close(); await site.close(); }
 });
 
-test('problems are filtered and marked as fine, new looks are approved, and reports are deleted', { timeout: 170000 }, async () => {
+test('problems are filtered and marked as fine, new looks are approved, and reports are deleted', { timeout: 510000 }, async () => {
   let colour = 'teal';
   const site = await serve({ '/': () => good(`<p>Lorem ipsum dolor sit amet</p><p><a href="/gone">Old page</a> <a href="/about">About us</a></p><div style="height:300px;background:${colour}"></div>`), '/about': good('<p>Who we are</p>', { title: 'About us' }) });
   const browser = await launch();

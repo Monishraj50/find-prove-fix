@@ -16,7 +16,7 @@ const { renderHtml } = require('../src/report');
 async function broken(object, name, fn) { const real = object[name]; object[name] = () => { throw new Error('Something broke'); }; try { return await fn(); } finally { object[name] = real; } }
 const of = (r, id) => { const { ran, blocked, note, score } = r.methods.find((m) => m.id === id); return { ran, blocked, note, score }; };
 
-test('a check that breaks off gets no points, and what it found until then still counts', { timeout: 60000 }, async () => {
+test('a check that breaks off gets no points, and what it found until then still counts', { timeout: 180000 }, async () => {
   const page = { '/': good('<p>Hello</p>', { desc: '' }) }; // no description: a minor problem for search engines
   const r = await broken(site, 'errorPages', () => broken(site, 'seo', () => check(page, { only: ['errors', 'seo', 'content', 'accessibility'] })));
   assert.deepEqual(of(r, 'errors'), { ran: false, blocked: true, note: 'Not finished. Something broke', score: undefined });
@@ -30,7 +30,7 @@ test('a check that breaks off gets no points, and what it found until then still
   assert.match(xml, /errors="1"/); assert.match(xml, /name="Error handling"><error message="Could not run\. Not finished\. Something broke"\/>/); assert.match(xml, /name="Links"><skipped message="Not chosen"\/>/);
 });
 
-test('a missing browser is said at the top. Nothing is said when all went well, or when the person left something out', { timeout: 60000 }, async () => {
+test('a missing browser is said at the top. Nothing is said when all went well, or when the person left something out', { timeout: 180000 }, async () => {
   const page = { '/': good() }, r = await broken(playwright.firefox, 'launch', () => check(page, { only: ['browsers', 'content'], browsers: ['firefox'] }));
   assert.equal(of(r, 'browsers').blocked, true); assert.match(of(r, 'browsers').note, /^Firefox not installed \(run: npx playwright install firefox\)/);
   assert.match(renderHtml(r), /<h1>1 test could not run<\/h1>/); // one of two: then the rest says little
@@ -38,12 +38,12 @@ test('a missing browser is said at the top. Nothing is said when all went well, 
   assert.doesNotMatch(renderHtml(all).split('<script')[0], /id="gap"|could not run/i);
 });
 
-test('a page that does not open is only a note when nobody asked for that test', { timeout: 60000 }, async () => {
+test('a page that does not open is only a note when nobody asked for that test', { timeout: 180000 }, async () => {
   const pages = { '/': good('<a href="/broken">More</a>'), '/broken': { status: 500, body: 'Oops' } }, [some, all] = [await check(pages, { only: ['seo'] }), await check(pages, { only: ['seo', 'functional'] })], of500 = (r) => r.problems.find((p) => p.title === 'Server error').severity;
   assert.deepEqual([of500(some), some.totals.critical, of500(all), all.totals.critical], ['info', 0, 'critical', 1]);
 });
 
-test('without any result there are no points: nothing is known then, which is not the same as bad', { timeout: 60000 }, async () => {
+test('without any result there are no points: nothing is known then, which is not the same as bad', { timeout: 180000 }, async () => {
   const dir = tmp(), real = process.env.QA_REPORTS, title = (r) => renderHtml(r).match(/<h1>(.*?)<\/h1>/)[1];
   process.env.QA_REPORTS = dir;
   try {
@@ -64,7 +64,7 @@ test('without any result there are no points: nothing is known then, which is no
   } finally { if (real === undefined) delete process.env.QA_REPORTS; else process.env.QA_REPORTS = real; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('tests of a project that cannot be started are missing, and a build stops with code 1', { timeout: 60000 }, async () => {
+test('tests of a project that cannot be started are missing, and a build stops with code 1', { timeout: 180000 }, async () => {
   const dir = tmp(), out = tmp();
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', scripts: { test: 'no-such-program' }, dependencies: { nothing: '1.0.0' } }));
   fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 1;\n');

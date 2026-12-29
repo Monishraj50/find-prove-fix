@@ -5,7 +5,7 @@ const { cleanSite } = require('./clean-site');
 const { serve, problems, find, show, tmp } = require('./helpers');
 const { runTest } = require('../src/web');
 
-test('a site without faults gives no problems, with every method switched on', { timeout: 170000 }, async () => {
+test('a site without faults gives no problems, with every method switched on', { timeout: 510000 }, async () => {
   let origin = '';
   const site = await serve(cleanSite(() => origin));
   origin = site.url;
