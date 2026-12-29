@@ -46,8 +46,8 @@ const NAMED = new Set(['links', 'functional', 'api', 'clicking', 'forms', 'scan'
 /** The thing in a form that stays the same from run to run: without numbers, without the values in an address, and without the letters that a build puts into the names of its files. what: the check named the thing itself. */
 function thing(i, short) {
   if (!NAMED.has(i.method) || (i.method === 'functional' && i.severity === 'critical')) return ''; // what is critical there is the page itself
-  return words(short(String(i.what ?? i.detail ?? ''))).replace(/"[^"]*"/g, (name) => name.replace(/\d+/g, '#')).replace(/([?&][\w.[\]-]+)=[^&\s"')]*/g, '$1')
-    .replace(/([-.])(?=[\w-]*[A-Z\d])[\w-]{8,}(?=\.\w{2,5}\b)/g, '$1#').replace(/\b(?=\w*\d[a-z])\w{7,}\b|\d{8,}/gi, '#');
+  const text = short(String(i.what ?? i.detail ?? '')).replace(/([?&][\w.[\]-]+)=[^&\s"')]*/g, '$1').replace(/([-.])(?=[\w-]*[A-Z\d])[\w-]{8,}(?=\.\w{2,5}\b)/g, '$1#').replace(/\b(?=\w*\d[a-z])\w{7,}\b|\d{8,}/gi, '#');
+  return words(text).replace(/"[^"]*"/g, (name) => name.replace(/\d+/g, '#')); // the numbers last, because they are a part of the names above
 }
 
 function compareWithPrevious(report, outDir) {
@@ -67,7 +67,7 @@ function compareWithPrevious(report, outDir) {
   const pairs = pair(report, prev), both = new Map([...pairs].flatMap(([p, q]) => [[p, p.url], [q, p.url]]));
   // Random use meets the same error on another page each time. So it is recognised by its text, and not meeting it does not mean that it was fixed.
   const sign = (i, p) => (i.method === 'monkey' ? `monkey|${i.title}|${report.kind === 'web' ? i.detail.split(', after ')[0] : ''}` : `${i.method}|${i.title}|${both.get(p)}`);
-  const list = (r, which = () => true) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method) && which(i)).map((i) => [sign(i, p), { method: i.method, severity: i.severity, title: i.title, page: both.get(p) }])));
+  const list = (r, which = () => true, short = within(r)) => new Map(r.pages.filter((p) => both.has(p)).flatMap((p) => p.issues.filter((i) => i.severity !== 'info' && now.has(i.method) && then.has(i.method) && which(i)).map((i) => [`${sign(i, p)}|${thing(i, short)}`, { kind: sign(i, p), detail: i.detail, method: i.method, severity: i.severity, title: i.title, page: both.get(p) }])));
   // A problem that was seen once, or that somebody marked as fine, is neither new nor fixed.
   const [b, everyA] = [list(prev, counts), list(report)], visual = [];
   // Pictures are compared with the last run that did so too. Otherwise a run without this test would turn a new look into the normal one.
@@ -98,24 +98,31 @@ function compareWithPrevious(report, outDir) {
   if (!most && !seen) return { comparison: null, history }; // other tests and no pictures
   // Nobody knows whether the problems of a page that is broken now are still there. So they are not fixed, and more points would not mean that it got better.
   const hidden = new Set(report.pages.filter((p) => p.unseen).map((p) => p.url)), down = (q) => !!(q.unseen || q.broke), turned = (now) => [...pairs].some(([p, q]) => !!p.unseen === now && down(q) !== now), odd = (turned(true) && report.score >= prev.score) || (turned(false) && report.score <= prev.score);
+  // One of two broken links is repaired: then the other one is still on this page, so the detail says which one is gone.
+  const kinds = new Set([...everyA.values()].map((v) => v.kind)), fixed = new Map();
+  for (const [k, { kind, detail, ...v }] of b) if (!everyA.has(k) && !k.startsWith('monkey|') && !hidden.has(v.page)) { if (kinds.has(kind)) fixed.set(k, { ...v, detail }); else fixed.set(kind, v); }
   const blocked = report.methods.filter((m) => m.blocked && then.has(m.id)).map((m) => m.id), first = [...now].filter((id) => !then.has(id));
-  const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) && !odd ? prev.score : null, added: whatIsNew(report, prev, pairs, sign, new Set([...now].filter((id) => then.has(id)))), fixed: [...b].filter(([k, v]) => !everyA.has(k) && !k.startsWith('monkey|') && !hidden.has(v.page)).map(([, v]) => v), visual, ...(first.length && { first }), ...(blocked.length && { blocked }) }; // first: tests that ran for the first time, so nobody knows whether their problems are new. blocked: tests that could run last time, but not now
+  const comparison = { previousRun: (most ? prev : base.report).startedAt, previousScore: alike(last) && !odd ? prev.score : null, added: whatIsNew(report, prev, pairs, sign, new Set([...now].filter((id) => then.has(id)))), fixed: [...fixed.values()], visual, ...(first.length && { first }), ...(blocked.length && { blocked }) }; // first: tests that ran for the first time, so nobody knows whether their problems are new. blocked: tests that could run last time, but not now
   return { comparison, history };
 }
 
 /** Problems that the last run did not have. was: it is an old one that got worse. */
 function whatIsNew(report, prev, pairs, sign, both) {
-  const [here, there] = [report, prev].map(within), before = new Map(), known = new Set(), found = new Map(), rank = (level) => SEVERITIES.indexOf(level);
+  const [here, there] = [report, prev].map(within), before = new Map(), known = new Map(), found = new Map(), rank = (level) => SEVERITIES.indexOf(level), name = (i) => `${i.method}|${i.title}`;
+  const know = (what, q) => (known.get(what) || known.set(what, new Set()).get(what)).add(q); // on which pages the last run saw it
   for (const q of prev.pages) for (const i of q.issues.filter((x) => both.has(x.method) && x.severity !== 'info')) {
-    const kind = sign(i, q), place = `${kind}|${thing(i, there)}`;
-    known.add(i.method === 'monkey' ? kind : `${i.method}|${i.title}`);
+    const kind = sign(i, q), it = thing(i, there), place = `${kind}|${it}`;
+    know(i.method === 'monkey' ? kind : name(i), q);
+    if (it) know(`${name(i)}|${it}`, q);
     for (const k of [kind, place]) if (!before.has(k) || rank(i.severity) < rank(before.get(k))) before.set(k, i.severity);
   }
-  // What is wrong on a page that was not there before, or that never worked, is new as well. But when the last run did not reach all pages, or found the screens of an app by trying, the page itself may be old. Then only something counts that was nowhere.
-  const all = report.kind === 'web' && !prev.untested;
+  // What is wrong on a page that was not there before, or that never worked, is new as well. But a broken link in the menu is on every page, and what nearly every page has belongs to the site, so a new page is not blamed for it. Only a page that cannot be opened is always meant itself.
+  // When the last run did not reach all pages, or found the screens of an app by trying, the page itself may be old. Then only something counts that was nowhere.
+  const all = report.kind === 'web' && !prev.untested, most = Math.max(2, 0.8 * prev.pages.filter((q) => !q.unseen).length);
+  const old = (i, it) => known.has(name(i)) && (!all || (it ? known.has(`${name(i)}|${it}`) : i.method !== 'functional' && known.get(name(i)).size >= most));
   for (const p of report.pages) for (const i of p.issues.filter((x) => both.has(x.method) && x.severity !== 'info' && counts(x))) {
-    const kind = sign(i, p), place = `${kind}|${thing(i, here)}`, entry = { method: i.method, severity: i.severity, title: i.title, page: p.url, detail: i.detail }, q = pairs.get(p);
-    if (i.method === 'monkey') { if (known.has(kind)) continue; } else if (!q || (q.unseen && !p.unseen)) { if (!all && known.has(`${i.method}|${i.title}`)) continue; } else if (before.has(place)) { if (rank(i.severity) >= rank(before.get(place))) continue; entry.was = before.get(place); }
+    const kind = sign(i, p), it = thing(i, here), place = `${kind}|${it}`, entry = { method: i.method, severity: i.severity, title: i.title, page: p.url, detail: i.detail }, q = pairs.get(p);
+    if (i.method === 'monkey') { if (known.has(kind)) continue; } else if (!q || (q.unseen && !p.unseen)) { if (old(i, it)) continue; } else if (before.has(place)) { if (rank(i.severity) >= rank(before.get(place))) continue; entry.was = before.get(place); }
     if (!found.has(place)) found.set(place, entry);
   }
   return [...found.values()];

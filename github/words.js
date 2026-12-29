@@ -42,7 +42,7 @@ function message(p, result, r, { link } = {}) {
   const known = new Map(r.problems.map((x) => [nameOf(x), x])), place = (page) => (web ? code(pathOf(page)) : plain(r.pages.find((x) => x.url === page)?.title || page));
   const where = (i) => (r.kind === 'code' || known.get(nameOf(i))?.whole ? '' : ` on ${some([...new Set(i.places.map((x) => x.page))].map(place), web ? 'page' : 'screen')}`);
   const long = (i) => [`- **${big(i.severity)}: ${plain(i.title)}**${where(i)}${i.was ? `, was ${i.was} before` : ''}`, i.places[0].detail && code(i.places[0].detail), known.get(nameOf(i))?.fix && plain(known.get(nameOf(i)).fix)].filter(Boolean).join('  \n  ');
-  const short = (i) => `- ${big(i.severity)}: ${plain(i.title)}${where(i)}`, list = (name, l, line) => l.length && `### ${name}\n${l.slice(0, 10).map(line).join('\n')}${l.length > 10 ? `\n- ${l.length - 10} more are in the report` : ''}`;
+  const short = (i) => `- ${big(i.severity)}: ${plain(i.title)}${where(i)}`, gone = (i) => `${short(i)}${i.places.length === 1 && i.places[0].detail ? `: ${code(i.places[0].detail)}` : ''}`, list = (name, l, line) => l.length && `### ${name}\n${l.slice(0, 10).map(line).join('\n')}${l.length > 10 ? `\n- ${l.length - 10} more are in the report` : ''}`;
   const looks = (c?.visual || []).filter((v) => !v.fine || p.main), old = r.problems.filter((x) => x.severity !== 'info' && !added.some((i) => nameOf(i) === nameOf(x))), all = grouped(r.problems.filter((x) => x.severity !== 'info')), hard = stops.filter((s) => !added.some((i) => nameOf(i) === nameOf(s)));
   // When only some of the new problems stop the change, they stand apart, so that nobody has to look for them.
   const must = added.filter((i) => stops.some((s) => nameOf(s) === nameOf(i))), also = added.filter((i) => !must.includes(i)), news = must.length && also.length ? [list('Must be repaired', must, long), list('Also new', also, long)] : [list('New', added, long)];
@@ -52,7 +52,7 @@ function message(p, result, r, { link } = {}) {
       points, link ? `[**Open the report**](${link}) with a picture and the steps for every problem. GitHub keeps it for ${many(p.days, 'day')}.` : 'The report could not be kept with this run. Maybe the storage of your GitHub account is full.',
       p.accept && stops.length && `${many(stops.length, 'problem')} ${stops.length === 1 ? 'counts' : 'count'} as known from now on, because somebody started this test with that wish.`,
       result.ended && `${code(p.start)} ended during the test, so some pages could not be opened. [Its last words](${p.run})`,
-      first, left, ...(p.onlyNew && result.reached ? news : [list('Problems', hard, long), ...(p.onlyNew ? [] : news)]), list('Fixed', fixed, short),
+      first, left, ...(p.onlyNew && result.reached ? news : [list('Problems', hard, long), ...(p.onlyNew ? [] : news)]), list('Fixed', fixed, gone),
       looks.length && `### Looks different\n${some(looks.map((v) => `${place(v.url)}${web ? ` (${v.screen})` : ''}`), 'picture', 8)}. The report shows before and after.`,
       result.gaps?.length && `### Could not be tested\nThis ran last time, so the result is not complete.\n${result.gaps.map((g) => `- ${plain(g.name)}: ${plain(g.note)}`).join('\n')}`,
       p.onlyNew && old.length && `Still there from before: ${count(old)}. They stop nothing.`,
