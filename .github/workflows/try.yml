@@ -25,3 +25,24 @@ jobs:
           QA_NODE: node
           QA_BROWSERS: chromium firefox webkit
       - run: node --test --test-concurrency=2 test/access.test.js test/journeys.test.js test/interaction.test.js test/hangs.test.js test/personas.test.js test/crawl.test.js test/new.test.js
+  rest:
+    name: ${{ matrix.system }}, part ${{ matrix.part }} of 3
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+        system: [Linux, Windows]
+    runs-on: ${{ matrix.system == 'Windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: bash github/browsers.sh
+        shell: bash
+        env:
+          QA_NODE: node
+          QA_BROWSERS: chromium firefox webkit
+      - run: node --test --test-concurrency=2 --test-shard=${{ matrix.part }}/3 "test/*.test.js"
