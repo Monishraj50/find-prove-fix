@@ -69,5 +69,6 @@ your own computer.
 - The second look repeats only the tests that found something, and only where they found it. A problem that is on many pages is
   looked at again on three of them.
 - The pictures for the proof are taken at the end, so they slow no measurement down. They take two minutes at most.
+- A page that hangs holds nothing up. Its script is stopped after 20 seconds, and the test goes on.
 - App files are read directly. A report without a phone takes seconds.
 - "Quick test" leaves out everything slow, for use after every small change.

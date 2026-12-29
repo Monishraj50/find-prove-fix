@@ -92,8 +92,9 @@ async function testPage(ctx, url, env) {
   let result;
   try { result = await testOpen(page, rec, url, env); } catch (e) { if (!hung(page)) throw e; } finally { await page.close().catch(() => {}); }
   if (!hung(page) || result?.skip) return result;
-  // Nobody can use a page that hangs. Like one that gives an error, it is left out by the other tests.
+  // Nobody can use a page that hangs. Like one that gives an error, it is left out by the other tests, and it is not the first of several pages with the same content.
   if (first) env.dead = true;
+  for (const [print, u] of env.prints) if (u === url) env.prints.delete(print);
   return Object.assign(rec, { dom: undefined, issues: [issue('functional', 'critical', HANG.title, HANG.detail, HANG.fix, { did: ['Open the page'], see: HANG.see })] });
 }
 async function testOpen(page, rec, url, env) {
