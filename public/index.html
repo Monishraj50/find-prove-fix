@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA Tester</title>
+<meta name="description" content="Tests websites, apps and source code, and gives a report about it">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Crect width='56' height='56' rx='12' fill='%23dce5ff'/%3E%3Cpath fill='%232a3df0' d='M14 9h6l5 5v6l-5 5h-6l-5-5v-6zM39 10l8 14H31zM17 31l8 8-8 8-8-8z'/%3E%3Cpath fill='%23ee1f74' d='M37.2 45.2l-5.6-5.6 2.2-2.2 3.4 3.4 7-7 2.2 2.2z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar"><a class="home" href="#start"><span data-logo></span>QA Tester</a><nav aria-label="Main"><a href="#start">New test</a><a href="#earlier" id="to-earlier" hidden>Reports</a></nav></header>
+<div id="news" class="unseen" role="status"></div>
+
+<main id="start">
+<form id="form" novalidate>
+  <div class="stage">
+    <div class="say">
+      <h1 tabindex="-1">What do you want to test?</h1>
+      <div class="kinds" role="group" aria-label="Kind of product">
+        <button type="button" data-kind="web" aria-pressed="true"><span data-icon="globe"></span>Website or API</button>
+        <button type="button" data-kind="app" aria-pressed="false"><span data-icon="phone"></span>Mobile app</button>
+        <button type="button" data-kind="code" aria-pressed="false"><span data-icon="code"></span>Source code</button>
+      </div>
+      <div>
+        <div class="go">
+          <input data-for="web" id="address" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" aria-label="Address of the website or API" placeholder="www.my-website.com">
+          <div data-for="app" class="drop" hidden><span data-icon="upload"></span><span id="file-name">Choose the app file, or drop it here<small>APK, AAB, APKS, XAPK or IPA</small></span><input id="file" type="file" accept=".apk,.aab,.apks,.xapk,.ipa" aria-label="App file: APK, AAB, APKS, XAPK or IPA"></div>
+          <input data-for="code" id="folder" type="text" autocapitalize="off" spellcheck="false" aria-label="Folder of the project on this computer" placeholder="~/projects/my-shop" hidden>
+          <button class="main" id="go">Start test</button>
+        </div>
+        <p class="error" id="error" role="alert" hidden></p>
+      </div>
+      <div data-for="android" id="phone-box" hidden></div>
+      <label class="switch" data-for="web"><input type="checkbox" role="switch" id="allowed"><span><b>This is my website, or I may test it</b><small>Adds three tests that put it under pressure: load, stress and a security scan.</small></span></label>
+      <label class="switch" data-for="code" hidden><input type="checkbox" role="switch" id="trusted"><span><b>Also run the project's own tests</b><small>This starts programs from the project. Only do this with code that you trust.</small></span></label>
+      <fieldset class="depth" id="depth"><legend class="unseen">How much should be tested?</legend>
+        <label><input type="radio" name="depth" value="full" checked><b>Everything</b><small id="full-info"></small></label>
+        <label><input type="radio" name="depth" value="quick"><b>Quick test</b><small id="quick-info"></small></label>
+        <label><input type="radio" name="depth" value="own"><b>My choice</b><small id="own-info"></small></label>
+      </fieldset>
+    </div>
+    <section class="show" id="plan" aria-label="What will be tested"></section>
+  </div>
+
+  <section class="band" id="own" hidden><div class="head"><h2>Choose the tests</h2><div class="row"><button type="button" id="all">Select all</button><button type="button" id="nothing">Select none</button></div></div><div id="choose"></div></section>
+
+  <details class="band more" id="more" data-for="web phone"><summary><span data-icon="sliders"></span><h2>More settings<small id="more-info"></small></h2><span data-icon="down" data-class="turn"></span></summary>
+    <div class="settings">
+      <section data-for="web"><h3><span data-icon="layers"></span>Pages and screens</h3>
+        <div class="numbers"><label><span>At most this many pages</span><input id="most-pages" type="number" min="1" max="500" value="20"></label></div>
+        <div class="field" role="group" aria-label="Screens"><span>Screens</span><div class="checks" id="screens"></div></div>
+        <div class="field" role="group" aria-label="Browsers besides Chrome"><span>Browsers besides Chrome</span><div class="checks" id="browsers"></div></div>
+      </section>
+      <section data-for="web phone"><h3><span data-icon="key"></span>Log in first</h3>
+        <p class="soft">Then everything behind the login is tested too. Passwords do not appear in the report.</p>
+        <label><span>Login steps</span><textarea id="login" rows="5" spellcheck="false" autocapitalize="off"></textarea></label>
+        <p class="small soft" data-for="web">Write the steps of several people under "login: Anna", "login: Bert" and "login: Admin". Then it is also tested whether one can open the data of another.</p>
+      </section>
+      <section data-for="web phone"><h3><span data-icon="route"></span>User journeys</h3>
+        <p class="soft">What people do with your product, one step per line. Every person really does these steps, about ten times altogether, so use a test copy.</p>
+        <label><span>Steps</span><textarea id="flows" rows="5" spellcheck="false" autocapitalize="off"></textarea></label>
+        <details class="small"><summary>Steps you can write</summary><p class="soft">"test: Name" starts a new journey. $RANDOM becomes a new number each time.</p><ul class="bits"><li>open /page</li><li>fill Email with a@b.com</li><li>choose Blue in Color</li><li>check Terms</li><li>click Log in</li><li>press Enter</li><li>wait 2</li><li>expect text Welcome</li><li>expect no text Error</li><li>expect url /home</li><li>expect title Shop</li></ul></details>
+      </section>
+      <section data-for="web phone"><h3><span data-icon="everyone"></span>Personas</h3>
+        <p class="soft">Different people try to reach the goals of your journeys. Without journeys they look for your main pages.</p>
+        <div class="crowd" id="crowd" role="group" aria-label="Personas"></div>
+        <label><span>Your own personas</span><textarea id="own-personas" rows="2" spellcheck="false" placeholder="Rosa: phone, large text, slow connection"></textarea></label>
+      </section>
+      <section data-for="web"><h3><span data-icon="api"></span>API</h3>
+        <label><span>Your own API tests</span><textarea id="api" rows="4" spellcheck="false" autocapitalize="off" placeholder="GET /api/products -> 200 has price&#10;GET /api/orders -> 401"></textarea></label>
+        <label><span>Address of the description (OpenAPI), if it is not found by itself</span><input id="openapi" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="/openapi.json"></label>
+      </section>
+      <section data-for="web"><h3><span data-icon="trend"></span>Many visitors at once</h3>
+        <p class="soft">Only used when you switched on "This is my website".</p>
+        <div class="numbers"><label><span>Visitors at the same time</span><input id="users" type="number" min="1" max="200" value="10"></label><label><span>For this many seconds</span><input id="seconds" type="number" min="1" max="3600" value="5"></label><label><span>Raise them to at most</span><input id="max-users" type="number" min="5" max="200" value="80"></label></div>
+      </section>
+      <section data-for="web phone"><h3><span data-icon="twice"></span>How the test runs</h3>
+        <label class="tick"><input id="again" type="checkbox" checked><span><b>Check every problem a second time</b><small>What does not come back does not count. This takes about a third longer.</small></span></label>
+        <label class="tick" data-for="phone"><input id="replace" type="checkbox"><span><b>Remove the app and its data from the phone first</b><small>Needed when another version of it is already there.</small></span></label>
+        <div class="numbers"><label data-for="phone"><span>Minutes for trying every screen</span><input id="minutes" type="number" min="1" max="240" value="15"></label><label><span>Repeat random test number</span><input id="seed" type="number" min="0" placeholder="A new one"></label></div>
+      </section>
+    </div>
+  </details>
+</form>
+<section class="band" id="earlier" aria-label="Reports" hidden></section>
+</main>
+
+<main id="run" class="run" hidden>
+  <div class="stage">
+    <div class="say">
+      <p class="who"><span id="run-kind"></span><span><b class="wrap" id="run-target"></b></span></p>
+      <h1 tabindex="-1" id="run-name"></h1>
+      <p class="now" id="percent" aria-hidden="true">0%</p>
+      <div class="track" id="track" role="progressbar" aria-label="Progress of the test" aria-valuemin="0" aria-valuemax="100"><span><i></i></span></div>
+      <p id="now-doing" class="wrap"></p>
+      <p><button type="button" id="stop"><span data-icon="stop"></span>Stop the test</button></p>
+    </div>
+    <div class="show"><div id="live" hidden><p class="wrap" id="live-page"></p><div class="screen"><img id="live-picture" alt=""></div></div><div id="run-pile"></div><ol class="log wrap" id="log" aria-label="Finished steps"></ol></div>
+  </div>
+  <div class="board" id="run-board"></div>
+</main>
+
+<div id="report" hidden></div>
+<script src="icons.js"></script>
+<script src="view.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:fitsSystemWindows="true" android:layout_width="match_parent" android:layout_height="match_parent">
+<LinearLayout  android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+    <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="22sp" android:text="@string/app"/>
+    <ImageButton android:id="@+id/menu" android:layout_width="48dp" android:layout_height="48dp" android:src="@drawable/icon" android:contentDescription="@string/menu"/>
+  </LinearLayout>
+  <EditText android:id="@+id/email" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:hint="@string/email" android:inputType="textEmailAddress" android:autofillHints="emailAddress" android:maxLength="100"/>
+  <EditText android:id="@+id/password" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:hint="@string/password" android:inputType="textPassword" android:autofillHints="password" android:maxLength="100"/>
+  <Button android:id="@+id/login" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/login"/>
+  <Button android:id="@+id/products" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/products"/>
+  <Button android:id="@+id/buy" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/buy"/>
+  <Button android:id="@+id/photo" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/photo"/>
+  <TextView android:id="@+id/terms" android:layout_width="wrap_content" android:layout_height="wrap_content" android:padding="8dp" android:textSize="18sp" android:text="@string/terms"/>
+</LinearLayout>
+</ScrollView>

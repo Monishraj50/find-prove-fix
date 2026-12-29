@@ -1,0 +1,8 @@
+<resources>
+  <string name="app">Shop</string><string name="email">Email</string><string name="password">Password</string><string name="login">Log in</string>
+  <string name="products">Products</string><string name="buy">Buy now</string><string name="photo">Take photo</string><string name="menu">Menu</string><string name="offers">Offers</string>
+  <string name="terms">Terms and conditions</string><string name="welcome">Welcome %1$s</string><string name="news">Newsletter</string><string name="price">20 euros</string>
+  <string name="more">More</string><string name="fewer">Fewer</string><string name="stock">Check stock</string><string name="pieces">Pieces: %1$d</string><string name="each">Discount for each piece: %1$d cents</string>
+  <string name="about">About us</string><string name="smile">Smile!</string><string name="no_camera">Without the camera there is no photo. Everything else works.</string>
+  <string name="offline">You are not connected to the internet.</string><string name="again">Try again</string><string name="need_at">The email address needs an @</string><string name="wrong_password">Wrong password. Try again</string><string name="need_email">Enter your email address</string><string name="thanks">Thank you for your order</string>
+</resources>
