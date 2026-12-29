@@ -1,0 +1,45 @@
+# Only on the branch "trial": in this change, the sample shop got a broken page and a wrong link, and two old problems were repaired.
+# The Action comes from the main branch, as in every other project. It must stop, and name what is new.
+name: Trial
+on:
+  push:
+    branches: [trial]
+permissions:
+  contents: read
+jobs:
+  stop:
+    name: A new problem is stopped
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Monishraj50/find-prove-fix@main
+        id: qa
+        continue-on-error: true
+        with:
+          name: Sample shop on Linux
+          start: node demo-site/serve.js
+          target: http://localhost:4000
+          login: |
+            login: Mia
+            open /account
+            fill User with mia
+            fill Password with $SHOP_PASSWORD
+            click Log in
+            expect text Hello mia
+          journeys: demo-site/journeys.txt
+          api: demo-site/api.txt
+          allowed: yes
+          share-report: yes
+        env:
+          SHOP_PASSWORD: green-leaf
+      - name: Did it stop?
+        run: |
+          echo "The step ended with: $OUTCOME. Stopped: $STOPPED. New: $NEW. Fixed: $FIXED. Points: $POINTS"
+          [ "$OUTCOME" = failure ] && [ "$STOPPED" = yes ] && [ "$NEW" -ge 1 ] && [ "$FIXED" -ge 1 ]
+        env:
+          OUTCOME: ${{ steps.qa.outcome }}
+          STOPPED: ${{ steps.qa.outputs.stopped }}
+          NEW: ${{ steps.qa.outputs.new }}
+          FIXED: ${{ steps.qa.outputs.fixed }}
+          POINTS: ${{ steps.qa.outputs.points }}
