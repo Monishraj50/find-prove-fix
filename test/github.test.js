@@ -179,7 +179,7 @@ test('the memory: quick and full tests each keep their last one, and a quick tes
     const id = String(++day).padStart(3, '0'), p = { id, memory, folder: path.join(dir, `run${id}`), when, onlyNew: true }, methods = [{ id: 'links', ran: true }, { id: 'scan', ran: !quick }, { id: 'regression', ran: true }];
     fs.mkdirSync(p.folder, { recursive: true }); open(p); const seen = shelf(memory).map((x) => `${path.basename(x.dir)}${x.good ? '' : ' bad'}`);
     fs.mkdirSync(path.join(memory, id, 'screenshots'), { recursive: true }); for (const f of ['screenshots/0.png', 'index.html']) fs.writeFileSync(path.join(memory, id, f), 'x');
-    fs.writeFileSync(path.join(memory, id, 'report.json'), JSON.stringify({ kind: 'web', startedAt: new Date(day * 1e9).toISOString(), quick, methods, comparison: null, proofs: [1], pages: [{ url: 'http://localhost/', title: 'Shop', screenshots: { desktop: 'screenshots/0.png', tablet: 'screenshots/1.png' }, issues: [{ method: 'links', severity: 'info', title: 'Note' }, { method: 'scan', severity: 'major', title: 'Hole', detail: 'x', fix: 'y' }] }] }));
+    fs.writeFileSync(path.join(memory, id, 'report.json'), JSON.stringify({ kind: 'web', startedAt: new Date(day * 1e9).toISOString(), quick, methods, comparison: null, proofs: [1], login: { passed: true, steps: ['fill User with mia'] }, accounts: ['Mia'], load: { users: 50, seconds: 5, p95: 9 }, stress: { peak: 40, steps: [] }, settings: { login: 'fill User with mia' }, pages: [{ url: 'http://localhost/', title: 'Shop', screenshots: { desktop: 'screenshots/0.png', tablet: 'screenshots/1.png' }, issues: [{ method: 'links', severity: 'info', title: 'Note' }, { method: 'scan', severity: 'major', title: 'Hole', detail: 'x', fix: 'y' }] }] }));
     if (when !== 'change') keep(p, { code: stops.length ? 2 : 0, stops: stops.map((method) => ({ method, title: 'T', page: 'http://localhost/' })) });
     const known = fs.existsSync(path.join(p.folder, 'known.json')) ? JSON.parse(fs.readFileSync(path.join(p.folder, 'known.json'), 'utf8')) : [];
     return { seen, known, left: shelf(memory).map((x) => path.basename(x.dir)) };
@@ -194,7 +194,8 @@ test('the memory: quick and full tests each keep their last one, and a quick tes
     assert.equal(r.left.length, 12); assert.ok(r.left.includes('004') && r.left.includes('001'), 'the last full ones, good and bad');
     assert.deepEqual(after(false).known, ['scan|T|/']); assert.deepEqual(after(true).known, [], 'a full test found it repaired');
     const files = fs.readdirSync(memory, { recursive: true }).filter((f) => /png|html/.test(f)); assert.deepEqual(files.map((f) => f.split(path.sep)[0]), ['004', '019'], 'pictures only of the newest good and the newest bad test');
-    const kept = JSON.parse(fs.readFileSync(path.join(memory, '019', 'report.json'), 'utf8')); assert.deepEqual([kept.proofs, kept.pages[0].issues], [undefined, [{ method: 'scan', severity: 'major', title: 'Hole', detail: 'x' }]]);
+    const kept = JSON.parse(fs.readFileSync(path.join(memory, '019', 'report.json'), 'utf8')); assert.deepEqual([kept.proofs, kept.settings, kept.pages[0].issues], [undefined, undefined, [{ method: 'scan', severity: 'major', title: 'Hole', detail: 'x' }]]);
+    assert.deepEqual([kept.login, kept.accounts, kept.load, kept.stress], [{ passed: true }, ['Mia'], { users: 50, seconds: 5 }, { peak: 40 }], 'so much was asked, which decides what can be called fixed');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

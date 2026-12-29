@@ -79,8 +79,11 @@ What you marked as fine is kept in `reports/fine.json`. Copy this file into your
 automatic build: `--fine fine.json`. `--new-look` approves all new pictures of a run.
 
 **What is new, what is fixed.** A run is compared with the newest earlier one that had the same tests. So a quick test in
-between does not hide what changed since the last full test. When a page only shows an error, its other problems are not called
-fixed, because nobody can see them. "Test again" on a report fills in everything as it was. Only what you wrote for
+between does not hide what changed since the last full test. "Fixed" is only said when the new run could have met the problem
+again. So nothing is called fixed on a page that only shows an error now, on a screen that was not chosen this time, or by a
+run without your login or without the API test or journey that failed.
+
+**"Test again"** on a report fills in everything as it was. Only what you wrote for
 `fill Password with` and in `header` lines must be written again after the page was closed, because a report never contains it.
 Addresses are shown in the report, so write a key in an address as `$NAME`, see "API tests" below.
 
@@ -329,7 +332,7 @@ the security holes. The project's code, the app and the reports stay with you. T
 | `src/again.js`, `src/fine.js` | The second look, and what somebody marked as fine |
 | `src/settings.js` | What a report keeps of the settings, for "Test again". Passwords are left out |
 | `src/scoring.js`, `src/finish.js` | Grade, comparison with the last run, saving |
-| `src/compare.js`, `src/verdict.js` | What is new, and whether it stops a release |
+| `src/compare.js`, `src/asked.js`, `src/verdict.js` | What is new, what is fixed, and whether a new problem stops a release |
 | `action.yml`, `github` | The action for GitHub: `plan.js`, `run.js`, `memory.js`, `tell.js` and `end.js` are its steps, in this order. `words.js` writes the message |
 | `public/pipeline.js` | Writes the workflow file for the page "Automatic" |
 | `.github/workflows` | `own-tests.yml` runs the tests of `npm test` in three parts side by side, and the first start as on a new computer. `sample.yml` tries the action on the sample shop, on this project and on the sample app. Every change is tried on Linux and Windows. The Mac takes part when somebody starts them by hand |

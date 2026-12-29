@@ -148,7 +148,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
     say('Reading the description of the API');
     const doc = await api.readDescription(ctx.request, site.origin, o.openapi, found.bare ? { url: site.url, body: start.body } : undefined);
     const r = doc && (await api.testDescription(ctx.request, site.origin, doc, { loggedIn: !!options.storageState, keys, shown: o.apiList.shown }));
-    if (r) { onSite(r.issues); notes.push(`${plural(r.tested, 'request')} from ${doc.from}${r.skipped ? `, ${r.skipped} skipped because an example value is missing` : ''}${r.writes ? `. ${plural(r.writes, 'operation')} that can change data ${r.writes === 1 ? 'was' : 'were'} left out` : ''}`); }
+    if (r) { extra.described = true; onSite(r.issues); notes.push(`${plural(r.tested, 'request')} from ${doc.from}${r.skipped ? `, ${r.skipped} skipped because an example value is missing` : ''}${r.writes ? `. ${plural(r.writes, 'operation')} that can change data ${r.writes === 1 ? 'was' : 'were'} left out` : ''}`); }
     if (notes.length) did('api', notes.join('; ')); else if (!found.bare) none('api', 'The pages made no background calls, and no API description was found');
     return r?.fine || [];
   };
@@ -278,7 +278,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
   if (on('access') && (o.accounts.length < 2 || loginFailed)) none('access', loginFailed ? 'The login failed' : 'Needs the login steps of two or more accounts');
   await part('access', 'access', async (say) => {
     const t = await access(browser, { startUrl: start.url, accounts: o.accounts, first: { session: options.storageState, landed }, pages: whole, site, options, shotDir, patience: o.patience, say });
-    onSite(t.out);
+    extra.accounts = t.accounts; onSite(t.out);
     if (t.none) none('access', t.none); else did('access', t.note);
   });
   if (!o.people.length && on('personas')) none('personas', 'No persona was chosen');

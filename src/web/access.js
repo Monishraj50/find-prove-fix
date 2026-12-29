@@ -52,11 +52,12 @@ async function access(browser, { startUrl, accounts, first, pages, site, options
     }
     people.push({ name: a.name, typed, landed, staff: STAFF.test(a.name), options: { ...asGuest, storageState: session } });
   }
-  if (people.length < 2) return { none: 'Only one account could log in', out };
+  const names = people.map((p) => p.name);
+  if (people.length < 2) return { none: 'Only one account could log in', out, accounts: names };
   const mine = (p) => p.typed.filter((v) => people.every((o) => o === p || !o.typed.includes(v)));
   /** The word in an answer that shows best whose data it is, such as the whole e-mail address and not only the user name. */
   const telling = (p, text) => mine(p).map((v) => text.match(new RegExp(`[\\w.+-]*${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\w.@+-]*`, 'gi')) || []).flat().sort((a, b) => b.length - a.length)[0];
-  if (people.some((p, i) => people.some((o, j) => j > i && p.typed.join() && p.typed.join() === o.typed.join()))) return { none: 'The accounts have the same user name. Two different ones are needed', out };
+  if (people.some((p, i) => people.some((o, j) => j > i && p.typed.join() && p.typed.join() === o.typed.join()))) return { none: 'The accounts have the same user name. Two different ones are needed', out, accounts: names };
 
   const known = pages.filter((p) => p.dom).map((p) => plain(p.finalUrl)).slice(0, 8), nobody = { name: 'nobody', options: asGuest };
   await pool([nobody, ...people], 3, async (p) => { say(`Looking around: ${p === nobody ? 'without a login' : p.name}`); Object.assign(p, await collect(browser, p.options, startUrl, site, p === people[0] ? known : [], p.landed)); });
@@ -94,7 +95,7 @@ async function access(browser, { startUrl, accounts, first, pages, site, options
         }
       });
     }
-    return { out, note: `${people.map((p) => p.name).join(', ')}: ${tried} addresses tried with the other accounts and without a login. Only reading was tested` };
+    return { out, accounts: names, note: `${names.join(', ')}: ${tried} addresses tried with the other accounts and without a login. Only reading was tested` };
   } finally { for (const p of [nobody, ...people]) await p.ctx?.close(); }
 }
 

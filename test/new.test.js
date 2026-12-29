@@ -9,6 +9,7 @@ const { compareWithPrevious } = require('../src/compare');
 const { applyFine, fineEntry } = require('../src/fine');
 const { verdict } = require('../src/verdict');
 const { issue } = require('../src/util');
+const { runTest } = require('../src/web');
 const { good, serve, tmp } = require('./helpers');
 
 /** Reports of the same shop, one after the other. pages: { address: [findings] }. Returns what is new in the last one, as "method title /page". */
@@ -99,6 +100,62 @@ test('what several pages have together is not fixed while one of them cannot be 
     s.run({ '/': [same('"Plants" on /a, /b, /d and 1 more')], '/a': [], '/b': [], '/c': [], '/d': [] });
     assert.deepEqual(said(s.run({ '/': [], '/a': [], '/b': [], '/c': broken, '/d': [] })), [['Server error'], []], 'the list was cut, so nobody knows');
   } finally { s.end(); }
+});
+test('fixed is only said when this test could have met the problem again', () => {
+  const at = (i, more) => ({ ...i, site: true, ...more }), own = 'POST /login {"user":"mia","password":"••••"} -> 200', table = (goals, ...people) => ({ personas: { goals, people: people.map(([name, ...states]) => ({ name, results: states.map((state) => ({ state })) })) } });
+  const sideways = (device) => ({ ...issue('phones', 'major', 'Page scrolls sideways', '300 pixels'), device }), stuck = at(issue('personas', 'critical', 'Goal cannot be reached on a phone', 'Mia and Ben, "Buy", at "click Buy": not found')), same = at(issue('seo', 'minor', 'Several pages have the same title', '"Plants" on /a, /b')), peep = at(issue('access', 'critical', 'One account can see the data of another', '/orders/7 shows data of Mia to Ben'));
+  // What it is: [the problems of the last test, what the last test had, what this one has when it cannot say anything, and when it can].
+  const CASES = {
+    'an API test of my own': [[at(issue('api', 'critical', 'Your API test failed', `${own}: HTTP 500`), { what: own })], {}, [{}, { settings: { api: 'GET /a -> 200' } }], [{ settings: { api: `GET /a -> 200\n  ${own.replace('••••', '???')}` } }]],
+    'the description of an API': [[at(issue('api', 'critical', 'API gives a server error', 'GET /orders: HTTP 500'), { described: true })], {}, [{}], [{ described: true }]],
+    'a call that a page makes itself': [[at(call('https://shop.example/api/list'))], {}, [], [{}]],
+    'a journey': [[at(issue('journeys', 'critical', 'User journey fails: Buy', 'At "click Buy": not found'))], {}, [{}, { flows: [{ name: 'Look' }] }], [{ flows: [{ name: 'Look' }, { name: 'Buy' }] }]],
+    'the login steps': [[at(issue('functional', 'critical', 'Login steps failed', 'At "click Log in": not found'))], { login: { passed: false } }, [{}, { login: { passed: false } }], [{ login: { passed: true } }]],
+    'different people': [[stuck], {}, [{}, table(['Look'], ['Mia', 'reached'], ['Ben', 'reached']), table(['Look', 'Buy'], ['Mia', 'reached', 'reached']), table(['Look', 'Buy'], ['Mia', 'reached', 'reached'], ['Ben', 'reached', 'skipped'])], [table(['Look', 'Buy'], ['Mia', 'skipped', 'reached'], ['Ben', 'reached', 'reached'])]],
+    'a screen': [[sideways('iPhone size')], {}, [{ devices: ['Desktop', 'Tablet'] }], [{ devices: ['Desktop', 'iPhone size'] }]],
+    'one of two screens': [[sideways('Small Android'), sideways('iPhone size')], {}, [{ devices: ['iPhone size'] }, { devices: ['Small Android'] }], [{ devices: ['Small Android', 'iPhone size'] }]],
+    'a browser': [[{ ...issue('browsers', 'major', 'Script error only in Firefox', 'x'), device: 'Firefox' }], {}, [{ devices: ['Desktop'], browsers: ['Chrome', 'Safari engine'] }], [{ devices: ['Desktop'], browsers: ['Chrome', 'Firefox'] }]],
+    'somebody who is logged in sees other things': [[error('x')], { login: { passed: true } }, [{}, { login: { passed: false } }], [{ login: { passed: true } }]],
+    'somebody without a login too': [[error('x')], {}, [{ login: { passed: true } }], [{}]],
+    'two accounts': [[peep], { accounts: ['Mia', 'Ben', 'Tom'] }, [{ accounts: ['Mia', 'Tom'] }], [{ accounts: ['Mia', 'Ben'] }]],
+    'the login of a second account': [[at(issue('access', 'major', 'Login steps of an account failed', 'Tom, at "click Log in": not found'))], { accounts: ['Mia'] }, [{ accounts: ['Mia', 'Ben'] }], [{ accounts: ['Mia', 'Tom'] }]],
+    'as many visitors': [[at(issue('load', 'major', 'Slow under load', '1 of 20 requests takes longer than 2500 ms'))], { load: { users: 50, seconds: 30 } }, [{ load: { users: 10, seconds: 30 } }, { load: { users: 50, seconds: 5 } }], [{ load: { users: 50, seconds: 30 } }]],
+    'as many visitors at a peak': [[at(issue('stress', 'major', 'Limit reached', 'Fine with 20 visitors at the same time. With 40, 10% of requests fail'))], { stress: { peak: 40 } }, [{ stress: { peak: 20 } }], [{ stress: { peak: 80 } }]],
+    'a page that was left out': [[same], { without: '/b' }, [{ untested: 3 }], [{}]], // when no page was left out, /b is really gone
+  };
+  for (const [what, [list, { without, ...before }, unsure, sure]] of Object.entries(CASES)) for (const [more, says] of [...unsure.map((x) => [x, false]), ...sure.map((x) => [x, true])]) {
+    const s = shop();
+    try {
+      s.run({ '/': list, '/a': [], ...(without && { [without]: [] }) }, before);
+      const { comparison: c } = s.run({ '/': [], '/a': [] }, { score: 60, ...more });
+      assert.deepEqual([c.fixed.map((i) => i.title), c.previousScore, c.added], says ? [[list[0].title], 50, []] : [[], null, []], `${what}: ${JSON.stringify(more)}`);
+    } finally { s.end(); }
+  }
+  // Two tests of my own failed. This run has only one of them, so it says which one is fixed.
+  const s = shop(), mine = (line) => at(issue('api', 'critical', 'Your API test failed', `${line}: HTTP 500`), { what: line });
+  try {
+    s.run({ '/': [mine('GET /a -> 200'), mine('GET /b -> 200')] });
+    assert.deepEqual(s.run({ '/': [] }, { settings: { api: 'GET /b -> 200' } }).comparison.fixed.map((i) => i.detail), ['GET /b -> 200: HTTP 500']);
+  } finally { s.end(); }
+});
+test('what a real test was not given is not called fixed, and what it was given is', async () => {
+  let repaired = false;
+  const orders = JSON.stringify({ openapi: '3.0.0', info: { title: 'Shop', version: '1' }, paths: { '/api/orders': { get: { responses: { 200: { description: 'All orders' } } } } } });
+  const site = await serve({
+    '/': () => good(repaired ? '<a href="/a">One</a> <button>Buy now</button>' : '<a class="w" href="/a">One</a><div style="width:700px">Wide</div>', { title: 'Shop', head: '<style>@media (max-width:500px){.w{display:none}}</style>' }),
+    '/a': good('<p>First</p>', { title: 'One' }), '/docs/api.json': { type: 'application/json', body: orders }, '/api/orders': () => (repaired ? { type: 'application/json', body: '[]' } : { status: 500, type: 'text/plain', body: 'no' }),
+  }), dir = tmp(), only = ['regression', 'functional', 'api', 'phones', 'journeys', 'personas'], people = { ownPersonas: 'Mia: phone', personas: [] };
+  const all = { ...people, devices: ['desktop', 'mobile'], api: 'GET /api/orders -> 200', openapi: '/docs/api.json', flows: 'test: Buy\nclick Buy now\ntest: Look\nclick One\nexpect text First' }, other = { ...people, devices: ['desktop', 'tablet'], api: 'GET /a -> 200', flows: 'test: Read\nexpect text Shop' };
+  const run = async (o, ...at) => (await runTest(site.url, { only, browsers: [], again: false, patience: 1500, ...o, outDir: path.join(dir, ...at) })).report, titles = (l) => [...new Set(l.map((i) => i.title))].sort();
+  const five = ['API gives a server error', 'Goal cannot be reached on a phone', 'Page scrolls sideways', 'User journey fails: Buy', 'Your API test failed'];
+  try {
+    const first = await run(all, 'less', '1');
+    assert.deepEqual(titles(first.pages.flatMap((p) => p.issues).filter((i) => i.severity !== 'info')), five);
+    fs.cpSync(path.join(dir, 'less', '1'), path.join(dir, 'same', '1'), { recursive: true });
+    assert.deepEqual(titles((await run(other, 'less', '2')).comparison.fixed), [], 'nothing was repaired');
+    repaired = true;
+    assert.deepEqual(titles((await run(all, 'same', '2')).comparison.fixed), five);
+  } finally { await site.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('what was seen only once, what is fine and what is only a note are not new', () => {
   const s = shop();

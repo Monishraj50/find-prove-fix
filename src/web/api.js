@@ -91,7 +91,7 @@ function toJsonSchema(node) {
 
 /** Calls every reading operation of the description and compares the answer with what is promised. keys: headers with a login. */
 async function testDescription(request, origin, { doc, from }, { loggedIn, keys = {}, shown = {} } = {}) {
-  const withKeys = Object.keys(keys).length > 0, fine = [], issues = [], add = (sev, title, detail, fix, proof) => issues.push(issue('api', sev, title, detail, fix, proof));
+  const withKeys = Object.keys(keys).length > 0, fine = [], issues = [], add = (sev, title, detail, fix, proof) => issues.push({ ...issue('api', sev, title, detail, fix, proof), described: true });
   const follow = (x) => { for (let n = 0; x?.$ref && n < 10; n++) x = x.$ref.replace(/^#\//, '').split('/').reduce((o, k) => o?.[decodeURIComponent(k).replace(/~1/g, '/').replace(/~0/g, '~')], doc); return x; };
   const server = doc.swagger ? `${doc.schemes?.[0] || new URL(origin).protocol.slice(0, -1)}://${doc.host || new URL(origin).host}${doc.basePath || ''}` : doc.servers?.[0]?.url || '/';
   const base = new URL(server.replace(/\{[^}]*\}/g, ''), /^https?:/.test(from) ? from : origin).href.replace(/\/$/, '');

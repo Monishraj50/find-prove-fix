@@ -22,7 +22,7 @@ const three = [login(1, 'Anna'), login(2, 'Bert'), login(3, 'Admin')].join('\n')
 
 test('a shop that checks every request gives no problem, and shared pages are no leak', { timeout: 180000 }, async () => {
   const r = await run({}); assert.equal(problems(r), '');
-  assert.match(r.methods.find((m) => m.id === 'access').note, /Anna, Bert, Admin: \d+ addresses/);
+  assert.match(r.methods.find((m) => m.id === 'access').note, /Anna, Bert, Admin: \d+ addresses/); assert.deepEqual(r.accounts, ['Anna', 'Bert', 'Admin']);
 });
 test('orders, background calls and staff pages that are not checked are found', { timeout: 180000 }, async () => {
   const [a, b, c, d, e] = await Promise.all([run({ orders: true }), run({ api: true }), run({ reports: true }), run({ open: true }), run({ bare: true })]);
@@ -35,7 +35,7 @@ test('orders, background calls and staff pages that are not checked are found', 
 test('one login is not enough, and a login that fails is explained', { timeout: 180000 }, async () => {
   const [a, b] = await Promise.all([run({}, login(1, 'Anna')), run({}, `${login(1, 'Anna')}\nlogin: Tom\nfill User with tom@example.com\nclick Log in\nexpect text Hello`)]);
   assert.match(a.methods.find((m) => m.id === 'access').note, /two or more accounts/);
-  has(b, /Login steps of an account failed Tom, at "expect text Hello"/);
+  has(b, /Login steps of an account failed Tom, at "expect text Hello"/); assert.deepEqual(b.accounts, ['Anna']);
 });
 test('a link that is shown only right after the login counts, and a visit to the login page ends nothing', { timeout: 180000 }, async () => {
   const who = (q) => /id=(\w+)/.exec(q.headers.cookie || '')?.[1];
