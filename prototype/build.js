@@ -5,6 +5,7 @@ const path = require('path');
 const { GROUPS, METHODS } = require('../src/methods');
 const { builtIn } = require('../src/personas');
 const DEVICES = require('../src/devices');
+const { PRIVATE } = require('../src/settings');
 const { launch } = require('../src/web/browser');
 const { CSS } = require('../src/report');
 
@@ -60,7 +61,7 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
   await browser.close();
 
   const inside = (js) => js.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-  const sample = { info: { groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') } }, texts, runs, proofs: Object.fromEntries([...proofs].map(([data, name]) => [name, data])) };
+  const sample = { info: { groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') }, private: PRIVATE.source }, texts, runs, proofs: Object.fromEntries([...proofs].map(([data, name]) => [name, data])) };
   const module = (name) => `Object.assign(window.QA_SAMPLE, (function () { const module = { exports: {} };\n${read('src', name)}return module.exports; }()));`; // the real rules, unchanged
   const day = new Date(runs.at(-1).report.startedAt).toLocaleDateString('en-GB', { dateStyle: 'long' }), phones = [...new Set(runs.filter((r) => r.group === 'app').flatMap((r) => r.report.devices.map((d) => +d.match(/Android (\d+)/)?.[1])).filter(Boolean))].sort((a, b) => a - b);
   const note = `<aside class="note" aria-label="About this prototype"><details><summary>Prototype with recorded results</summary><p>The pages and the rules are those of the real tool, and all results come from real test runs on ${day}: a sample shop, a small app with and without planted mistakes on Google's virtual phone (Android ${phones.join(' and ')}), two public practice apps and a sample project. What takes minutes, or on the virtual phone up to an hour, is shown in ten seconds. The real tool tests anything you enter, and also saves its reports as PDF, ZIP and CSV.</p></details></aside>`;
@@ -70,7 +71,7 @@ const [records = path.join(ROOT, 'prototype', 'recordings')] = process.argv.slic
     .replace('<body>', () => `<body>\n${note}`)
     // keep-input.html: when the page is published on claude.ai, a new version puts back what people typed. It does nothing elsewhere.
     .replace('</body>', () => `${read('prototype', 'keep-input.html')}</body>`)
-    .replace(/<script src="icons\.js">[^]*<script src="app\.js"><\/script>/, () => `<script>window.QA_SAMPLE = ${inside(JSON.stringify(sample))};\n${['methods.js', 'scoring.js', 'fine.js'].map(module).join('\n')}</script>\n${[read('public', 'icons.js'), read('prototype', 'api.js'), read('public', 'view.js'), read('public', 'app.js')].map((js) => `<script>\n${inside(js)}</script>`).join('\n')}`);
+    .replace(/<script src="icons\.js">[^]*<script src="app\.js"><\/script>/, () => `<script>window.QA_SAMPLE = ${inside(JSON.stringify(sample))};\n${['methods.js', 'scoring.js', 'fine.js'].map(module).join('\n')}</script>\n${[read('public', 'icons.js'), read('prototype', 'api.js'), read('public', 'view.js'), read('public', 'pipeline.js'), read('public', 'app.js')].map((js) => `<script>\n${inside(js)}</script>`).join('\n')}`);
   const out = path.join(__dirname, 'qa-tester-prototype.html');
   fs.writeFileSync(out, html);
   console.log(`${out}: ${(html.length / 1e6).toFixed(1)} MB, ${runs.length} recorded runs, ${kept.size} pictures`);

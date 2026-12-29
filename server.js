@@ -13,6 +13,7 @@ const { TESTS, APP_FILE, withHome, reportsFolder } = require('./src/run');
 const { markFine, unmarkFine, approveLook } = require('./src/finish');
 const { listPhones } = require('./src/apps/adb');
 const { renderPdf } = require('./src/report');
+const { PRIVATE } = require('./src/settings');
 const { firstLine } = require('./src/util');
 const { cover } = require('./public/view');
 
@@ -44,7 +45,7 @@ app.use('/reports', express.static(REPORTS, { redirect: false }));
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, express.json({ limit: '1mb' }));
 
 // ---- What can be tested ----
-app.get('/api/methods', (req, res) => res.json({ groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') } }));
+app.get('/api/methods', (req, res) => res.json({ groups: GROUPS, methods: METHODS, screens: Object.entries(DEVICES).map(([id, d]) => ({ id, name: d.name })), browsers: [{ id: 'firefox', name: 'Firefox' }, { id: 'webkit', name: 'Safari engine' }], personas: { web: builtIn('web'), android: builtIn('android') }, private: PRIVATE.source }));
 /** A small shop with planted mistakes, to see a report without a product of your own. It starts when somebody asks for it. */
 let shop = null;
 const openShop = () => (shop ||= new Promise((ready, fail) => {
@@ -87,7 +88,7 @@ function next() {
 }
 
 /** Takes over only known settings of the right type. The tests check their values. */
-const SETTINGS = { sample: 'boolean', quick: 'boolean', again: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', minutes: 'number', seed: 'number', login: 'string', flows: 'string', ownPersonas: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', personas: 'list', load: 'object', stress: 'object' };
+const SETTINGS = { product: 'string', sample: 'boolean', quick: 'boolean', again: 'boolean', authorized: 'boolean', replace: 'boolean', maxPages: 'number', minutes: 'number', seed: 'number', login: 'string', flows: 'string', ownPersonas: 'string', api: 'string', openapi: 'string', phone: 'string', only: 'list', skip: 'list', devices: 'list', browsers: 'list', personas: 'list', load: 'object', stress: 'object' };
 function settings(body) {
   const opts = {};
   for (const [name, type] of Object.entries(SETTINGS)) {
@@ -160,14 +161,15 @@ function summaries() {
   return fs.readdirSync(REPORTS).map((id) => {
     try {
       const file = path.join(REPORTS, id, 'report.json'), time = fs.statSync(file).mtimeMs;
-      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, key: r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick, held: r.methods.filter((m) => m.blocked && !m.ran).length, ran: r.methods.filter((m) => m.ran && m.id !== 'regression').map((m) => m.id), picture: cover(r) } }); }
+      if (known.get(id)?.time !== time) { const r = JSON.parse(fs.readFileSync(file, 'utf8')); known.set(id, { time, summary: r.groups && { id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, product: r.product, key: r.product ? `name ${r.product}` : r.app?.Identifier || r.folder || r.target, startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick, held: r.methods.filter((m) => m.blocked && !m.ran).length, ran: r.methods.filter((m) => m.ran && m.id !== 'regression').map((m) => m.id), picture: cover(r) } }); }
       return known.get(id).summary; // reports of the first version have no groups and can only be opened as files
     } catch { return null; }
   }).filter(Boolean).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 app.get('/api/reports', (req, res) => res.json(summaries()));
 app.param('report', (req, res, go, id) => { req.dir = path.join(REPORTS, id); if (/^[\w-]{1,80}$/.test(id) && fs.existsSync(path.join(req.dir, 'report.json'))) go(); else refuse(res, 404, 'This report does not exist'); });
-const fileName = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8')).target.replace(/^https?:\/\//, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'report';
+const nameIn = (dir) => { const r = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8')); return r.product || r.target; };
+const fileName = (dir) => nameIn(dir).replace(/^https?:\/\//, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'report';
 app.get('/api/reports/:report', (req, res) => res.sendFile(path.join(req.dir, 'report.json'), { dotfiles: 'allow' }));
 app.get('/api/reports/:report/zip', (req, res) => { const zip = new AdmZip(); zip.addLocalFolder(req.dir); res.attachment(`${fileName(req.dir)}.zip`).send(zip.toBuffer()); });
 app.get('/api/reports/:report/pdf', async (req, res) => {
@@ -197,7 +199,7 @@ function listen(port, left = 20) {
     console.log(`QA Tester is ready: open http://localhost:${port} in your browser. Press Ctrl+C to end it.`);
     show(`http://localhost:${port}`);
   }).on('error', async (e) => {
-    if (e.code !== 'EADDRINUSE' || !left) { console.error(e.message); process.exit(1); }
+    if (!/^(EADDRINUSE|EACCES)$/.test(e.code) || !left) { process.stderr.write(`${e.message}\n`, () => process.exit(1)); return; } // Windows says EACCES when a port is taken, or kept for itself
     const same = await fetch(`http://127.0.0.1:${port}/api/methods`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((x) => !!(x.groups && x.personas), () => false);
     if (same) { console.log(`QA Tester is already running: open http://localhost:${port} in your browser.`); show(`http://localhost:${port}`); process.exit(0); }
     listen(port + 1, left - 1);

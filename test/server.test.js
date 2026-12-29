@@ -138,7 +138,7 @@ test('dashboard: takes the next port when one is in use, does not start twice, a
     const one = start();
     for (let i = 0; i < 100 && !/ready/.test(one.text); i++) await wait(100);
     const [address] = one.text.match(/http:\/\/localhost:\d+/) || [];
-    assert.ok(address && !address.endsWith(`:${port}`), one.text);
+    assert.ok(address && !address.endsWith(`:${port}`), one.text || `it says nothing. Its end: ${one.p.exitCode}`);
     assert.equal((await fetch(address)).status, 200);
     const two = start();
     assert.equal(await two.end, 0); assert.match(two.text, new RegExp(`already running: open ${address} in`));

@@ -5,7 +5,7 @@ window.QA_API = (function () {
   const { info, runs, texts, proofs, choose, counts, summarize, applyFine, fineEntry, targetOf } = window.QA_SAMPLE;
   const copy = (x) => JSON.parse(JSON.stringify(x)), done = new Map(runs.map((r) => [r.id, r.report])), jobs = new Map();
   const fine = new Map(), looks = new Set(); // what was marked as fine for each target, and the new looks that were approved
-  const key = (r) => r.app?.Identifier || r.folder || r.target, short = (address) => address.trim().replace(/^https?:\/\//, '').replace(/\/$/, ''), look = (r, v) => `${key(r)}|${v.url}|${v.screen}`;
+  const key = (r) => (r.product ? `name ${r.product}` : r.app?.Identifier || r.folder || r.target), short = (address) => address.trim().replace(/^https?:\/\//, '').replace(/\/$/, ''), look = (r, v) => `${key(r)}|${v.url}|${v.screen}`;
   const grade = (r) => Object.assign(r, summarize(r.pages, r.methods), r.opened === false && { score: 0, grade: 'F', next: undefined });
   let count = 0;
   // The pictures of the proofs are in this file as text. Each one gets a short address, because several problems show the same one.
@@ -92,7 +92,7 @@ window.QA_API = (function () {
       }, 110);
       return () => clearInterval(job.timer);
     },
-    reports: async () => [...done].map(([id, r]) => ({ id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, key: key(r), startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick, held: r.methods.filter((m) => m.blocked && !m.ran).length, ran: r.methods.filter((m) => m.ran && m.id !== 'regression').map((m) => m.id), picture: window.QAView.cover(r) })).sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+    reports: async () => [...done].map(([id, r]) => ({ id, kind: r.kind, onlyApi: r.onlyApi, target: r.target, product: r.product, key: key(r), startedAt: r.startedAt, score: r.score, grade: r.grade, totals: r.totals, quick: r.quick, held: r.methods.filter((m) => m.blocked && !m.ran).length, ran: r.methods.filter((m) => m.ran && m.id !== 'regression').map((m) => m.id), picture: window.QAView.cover(r) })).sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
     async report(id) { if (!done.has(id)) throw new Error('This report does not exist'); return done.get(id); },
     async remove(id) { done.delete(id); },
     fine: async (id, what) => change(id, (r) => { const entry = fineEntry(r, what); if (!entry) throw new Error('This problem is not in the report'); const t = targetOf(r); fine.set(t, [...(fine.get(t) || []), entry]); applyFine(r, fine.get(t)); }),

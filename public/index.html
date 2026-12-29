@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="bar"><a class="home" href="#start"><span data-logo></span>QA Tester</a><nav aria-label="Main"><a href="#start">New test</a><a href="#earlier" id="to-earlier" hidden>Reports</a></nav></header>
+<header class="bar"><a class="home" href="#start"><span data-logo></span><span class="word">QA Tester</span></a><nav aria-label="Main"><a href="#start">New test</a><a href="#earlier" id="to-earlier" hidden>Reports</a><a href="#automatic">Automatic</a></nav></header>
 <div id="news" class="unseen" role="status"></div>
 
 <main id="start">
@@ -101,9 +101,53 @@
   <div class="board" id="run-board"></div>
 </main>
 
+<main id="automatic" hidden>
+  <form class="stage" id="auto" novalidate>
+    <div class="say">
+      <h1 tabindex="-1">Let GitHub test every change</h1>
+      <p>Set this up once, and nobody has to think of testing any more. Every change is tested before it reaches your customers, and you hear only of what is new.</p>
+      <fieldset class="has"><legend>What is in your repository?</legend>
+        <label><input type="checkbox" id="has-web" checked><span data-icon="globe"></span><b>Website</b></label>
+        <label><input type="checkbox" id="has-app"><span data-icon="phone"></span><b>Android app</b></label>
+        <label><input type="checkbox" id="has-code" checked><span data-icon="code"></span><b>Source code</b></label>
+      </fieldset>
+      <fieldset class="about" data-part="has-web"><legend>The website</legend>
+        <label><span>Commands that build it</span><textarea id="web-build" rows="2" spellcheck="false" autocapitalize="off">npm ci</textarea></label>
+        <div class="numbers"><label><span>Command that starts it</span><input id="web-start" type="text" spellcheck="false" autocapitalize="off" value="npm start"></label><label><span>Its address then</span><input id="web-address" type="text" inputmode="url" spellcheck="false" autocapitalize="off" value="http://localhost:3000"></label></div>
+        <details class="small" id="inside"><summary>Login and user journeys</summary>
+          <label><span>Login steps</span><textarea id="web-login" rows="4" spellcheck="false" autocapitalize="off" placeholder="open /login&#10;fill Email with me@example.com&#10;fill Password with my-password&#10;click Log in"></textarea></label>
+          <label><span>User journeys</span><textarea id="web-journeys" rows="4" spellcheck="false" autocapitalize="off" placeholder="test: Buy something&#10;open /shop&#10;click Put in cart&#10;expect text In your cart"></textarea></label>
+        </details>
+      </fieldset>
+      <fieldset class="about" data-part="has-app" hidden><legend>The Android app</legend>
+        <div class="numbers"><label><span>Command that builds it</span><input id="app-build" type="text" spellcheck="false" autocapitalize="off" value="./gradlew assembleDebug"></label><label><span>The file that comes out</span><input id="app-file" type="text" spellcheck="false" autocapitalize="off" value="app/build/outputs/apk/debug/*.apk"></label></div>
+        <label class="tick"><input type="checkbox" id="app-phone" checked><span><b>Use it on a virtual phone</b><small>GitHub starts one with Android 14. No phone of your own is needed.</small></span></label>
+      </fieldset>
+      <label class="switch"><input type="checkbox" role="switch" id="has-live"><span><b>Look at the live website every night</b><small>It is only read. Nothing is bought, sent or changed.</small></span></label>
+      <label class="field" id="live-box" hidden><span>Address of the live website</span><input id="live-address" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="https://www.my-shop.com"></label>
+      <label class="field"><span>What may stop a change?</span><select id="level"><option value="critical">New critical problems</option><option value="major">New critical and major problems</option><option value="never">Nothing. Only tell me</option></select></label>
+    </div>
+    <div class="show">
+      <div class="numbers"><label class="field"><span>Your repository on GitHub</span><input id="repository" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="my-name/my-shop"></label><label class="field"><span>Main branch</span><input id="branch" type="text" spellcheck="false" autocapitalize="off" value="main"></label></div>
+      <p class="actions"><a class="button main" id="to-github" target="_blank" rel="noopener"><span data-icon="out"></span>Open it on GitHub</a><button type="button" id="copy-file"><span data-icon="copy"></span><span>Copy the file</span></button></p>
+      <div class="way"><ol id="auto-steps"></ol></div>
+      <figure class="code"><figcaption class="wrap" id="file-path"></figcaption><pre class="numbered" id="file-text" tabindex="0" aria-label="The file"></pre></figure>
+    </div>
+  </form>
+  <section class="band" id="then"><div class="head"><h2>What you get</h2></div>
+    <div class="gets">
+      <div><h3><span data-icon="change"></span>With every change</h3><p>The quick test runs by itself. The pull request gets one message with the grade, what is new and what is fixed. Old problems stop nothing.</p></div>
+      <div><h3><span data-icon="night"></span>Every night</h3><p>The full test runs while nobody works. You get a message only when something is new, and it closes by itself when everything is repaired.</p></div>
+      <div><h3><span data-icon="release"></span>Before a release</h3><p>Start the full test on GitHub: Actions, QA Tester, Run workflow. There you can also say that everything is fine as it is.</p></div>
+    </div>
+    <div class="price"><p>GitHub takes no money for public repositories. Everybody can read the results there, so QA Tester shows only numbers in them. Private repositories have some free minutes each month, and show everything.</p></div>
+  </section>
+</main>
+
 <div id="report" hidden></div>
 <script src="icons.js"></script>
 <script src="view.js"></script>
+<script src="pipeline.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

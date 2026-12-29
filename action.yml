@@ -1,0 +1,191 @@
+name: QA Tester
+description: Tests a website, an app or source code, and tells in the pull request what is new, with a picture and the steps for every problem
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  target:
+    description: What is tested. An address such as http://localhost:3000, the file of an app such as build/*.apk, or . for the source code
+    required: true
+  start:
+    description: The command that starts the product, such as npm start. It is stopped after the test
+  wait:
+    description: So many seconds the address may take until it answers
+    default: '120'
+  name:
+    description: The name of the product. Tests with the same name are compared. Without it, the name of the repository is taken, so it is needed when a repository has several websites or apps
+  test:
+    description: quick or full. Without it, a change gets the quick test, and a release or a night the full one
+  stop-at:
+    description: The level from which on a problem stops the run. critical, major, minor or never
+    default: critical
+  stop-for:
+    description: new, for problems that the main branch does not have. Or all
+    default: new
+  login:
+    description: The steps to log in, as a file or as text. $SHOP_PASSWORD takes the password from "env"
+  journeys:
+    description: What visitors do, step by step in plain English, as a file or as text
+  personas:
+    description: Who tries the journeys in a full test. newcomer, impatient, older, blind, careless, abroad. Without it, all of them
+  api:
+    description: Your own tests of the API, as a file or as text
+  fine:
+    description: The file fine.json with what was marked as fine in the dashboard
+  allowed:
+    description: yes, when you may test this target hard. Adds load, stress and the security scan, and the project's own tests for source code
+    default: 'no'
+  phone:
+    description: yes, to run an Android app on a virtual phone with Android 14. Or another version from 11 to 16
+    default: 'no'
+  share-report:
+    description: yes, to show the problems and the report in a public repository, where everybody can read them
+    default: 'no'
+  keep-days:
+    description: So many days GitHub keeps the report, from 1 to 90
+    default: '14'
+  more:
+    description: More settings of the command line, such as --pages 50 --browsers firefox
+  token:
+    description: The key for the comment in the pull request. The one that every run has is enough
+    default: ${{ github.token }}
+
+outputs:
+  grade: { description: From A to F, value: '${{ steps.tell.outputs.grade }}' }
+  points: { description: From 0 to 100, value: '${{ steps.tell.outputs.points }}' }
+  new: { description: How many problems are new, value: '${{ steps.tell.outputs.new }}' }
+  fixed: { description: How many problems are fixed, value: '${{ steps.tell.outputs.fixed }}' }
+  stopped: { description: yes or no, value: '${{ steps.tell.outputs.stopped }}' }
+  report: { description: The address of the report, value: '${{ steps.report.outputs.artifact-url }}' }
+
+runs:
+  using: composite
+  steps:
+    - id: node
+      name: Find Node.js
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/github/node.sh"
+    - name: Get Node.js
+      if: ${{ !steps.node.outputs.path }}
+      uses: actions/setup-node@v7
+      with: { node-version: 22 }
+    - name: Get QA Tester ready
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        PATH="${QA_FOLDER:+$QA_FOLDER:}$PATH" npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      env:
+        QA_FOLDER: ${{ steps.node.outputs.folder }}
+
+    - id: plan
+      name: Plan the test
+      shell: bash
+      run: '"$QA_NODE" "$GITHUB_ACTION_PATH/github/plan.js"'
+      env:
+        QA_NODE: ${{ steps.node.outputs.path || 'node' }}
+        QA_TARGET: ${{ inputs.target }}
+        QA_START: ${{ inputs.start }}
+        QA_WAIT: ${{ inputs.wait }}
+        QA_NAME: ${{ inputs.name }}
+        QA_TEST: ${{ inputs.test }}
+        QA_STOP_AT: ${{ inputs.stop-at }}
+        QA_STOP_FOR: ${{ inputs.stop-for }}
+        QA_LOGIN: ${{ inputs.login }}
+        QA_JOURNEYS: ${{ inputs.journeys }}
+        QA_PERSONAS: ${{ inputs.personas }}
+        QA_API: ${{ inputs.api }}
+        QA_FINE: ${{ inputs.fine }}
+        QA_ALLOWED: ${{ inputs.allowed }}
+        QA_PHONE: ${{ inputs.phone }}
+        QA_SHARE_REPORT: ${{ inputs.share-report }}
+        QA_KEEP_DAYS: ${{ inputs.keep-days }}
+        QA_MORE: ${{ inputs.more }}
+        QA_TOKEN: ${{ inputs.token }}
+    - id: browsers
+      name: Get the browsers
+      if: ${{ steps.plan.outputs.browsers }}
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        export PATH="${QA_FOLDER:+$QA_FOLDER:}$PATH"
+        npx playwright install --only-shell --with-deps $QA_BROWSERS || npx playwright install --only-shell $QA_BROWSERS
+      env:
+        QA_FOLDER: ${{ steps.node.outputs.folder }}
+        QA_BROWSERS: ${{ steps.plan.outputs.browsers }}
+    - name: Remember the last tests
+      uses: actions/cache/restore@v6
+      continue-on-error: true
+      with:
+        path: ${{ steps.plan.outputs.memory }}
+        key: ${{ steps.plan.outputs.key }}
+        restore-keys: ${{ steps.plan.outputs.before }}
+
+    - name: Test
+      if: ${{ !steps.plan.outputs.android }}
+      shell: bash
+      run: '"$QA_NODE" "$GITHUB_ACTION_PATH/github/run.js" "$QA_PLAN"'
+      env:
+        QA_NODE: ${{ steps.node.outputs.path || 'node' }}
+        QA_PLAN: ${{ steps.plan.outputs.file }}
+    - name: Let the virtual phone be fast
+      if: ${{ steps.plan.outputs.android }}
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Test on a virtual phone
+      if: ${{ steps.plan.outputs.android }}
+      uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+      with:
+        api-level: ${{ steps.plan.outputs.android }}
+        target: google_apis
+        arch: x86_64
+        profile: pixel_6
+        disable-animations: false
+        script: '"$QA_NODE" "$QA_HERE/github/run.js" "$QA_PLAN"'
+      env:
+        QA_NODE: ${{ steps.node.outputs.path || 'node' }}
+        QA_HERE: ${{ steps.plan.outputs.here }}
+        QA_PLAN: ${{ steps.plan.outputs.file }}
+
+    - id: keep
+      name: Keep what the next test needs
+      shell: bash
+      run: '"$QA_NODE" "$GITHUB_ACTION_PATH/github/memory.js" "$QA_PLAN"'
+      env:
+        QA_NODE: ${{ steps.node.outputs.path || 'node' }}
+        QA_PLAN: ${{ steps.plan.outputs.file }}
+    - name: Remember this test
+      if: ${{ steps.keep.outputs.save }}
+      uses: actions/cache/save@v6
+      continue-on-error: true
+      with:
+        path: ${{ steps.plan.outputs.memory }}
+        key: ${{ steps.plan.outputs.key }}
+    - id: report
+      name: Attach the report
+      if: ${{ steps.keep.outputs.report }}
+      uses: actions/upload-artifact@v7
+      continue-on-error: true
+      with:
+        path: ${{ steps.keep.outputs.report }}
+        archive: false
+        overwrite: true
+        retention-days: ${{ steps.plan.outputs.days }}
+    - id: tell
+      name: Tell the result
+      shell: bash
+      run: '"$QA_NODE" "$GITHUB_ACTION_PATH/github/tell.js" "$QA_PLAN"'
+      env:
+        QA_NODE: ${{ steps.node.outputs.path || 'node' }}
+        QA_PLAN: ${{ steps.plan.outputs.file }}
+        QA_TOKEN: ${{ inputs.token }}
+        QA_REPORT_LINK: ${{ steps.report.outputs.artifact-url }}
+    - name: Go on or stop
+      shell: bash
+      run: '"$QA_NODE" "$GITHUB_ACTION_PATH/github/end.js" "$QA_PLAN"'
+      env:
+        QA_NODE: ${{ steps.node.outputs.path || 'node' }}
+        QA_PLAN: ${{ steps.plan.outputs.file }}

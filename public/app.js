@@ -1,7 +1,7 @@
 // The dashboard. All data comes from `api`, so the prototype can use the same page with recorded results.
 (function () {
   'use strict';
-  const { render, wire, headline, esc, icon, logo, mark, pile, when, many, names, counts, KIND, PEOPLE } = window.QAView;
+  const { render, wire, copy, headline, esc, icon, logo, mark, pile, when, many, names, counts, KIND, PEOPLE } = window.QAView;
   const $ = (id) => document.getElementById(id), all = (q, el = document) => [...el.querySelectorAll(q)], html = (el, text) => { el.innerHTML = text; };
   all('[data-icon]').forEach((e) => { e.outerHTML = icon(e.dataset.icon, e.dataset.class); });
   all('[data-logo]').forEach((e) => { e.outerHTML = logo(); });
@@ -50,7 +50,7 @@
   }
 
   // ---- the form ----
-  let known, kind = 'web', phones = null, unwatch = null, usual = '', shop = ''; // usual: the phone of the test that is repeated. shop: the address of the sample shop
+  let known, kind = 'web', phones = null, unwatch = null, usual = '', shop = '', named = {}; // usual: the phone of the test that is repeated. shop: the address of the sample shop. named: the name of a product, from a report, and its address
   const typed = new Map(); // what was written for each test that was started here, with its passwords. This is not saved anywhere
   const without = new Set(); // personas that are switched off
   const picked = {}; // for each kind of target the tests that are switched on
@@ -153,6 +153,7 @@
     const to = { web: 'web', code: 'code' }[r.kind] || 'app', l = r.kind, every = known.methods[l].map((m) => m.id);
     let s = { ...r.settings, ...api.samples?.texts[to], ...typed.get(id) }, target = r.kind === 'code' ? r.folder : r.target;
     if (s.sample) { const x = await api.sample(); shop = target = x.target; s = { ...s, ...x }; } // the shop may have to be started first
+    named = { target, product: s.product };
     usual = r.devices?.length && l === 'android' ? r.devices[0] : ''; phones = null;
     const set = (values) => { for (const [k, v] of Object.entries(values)) $(k).value = v ?? $(k).defaultValue; }, tick = (box, ids) => all('input', $(box)).forEach((i) => { i.checked = !ids || ids.includes(i.value); });
     if (to !== 'code') set({ login: s.login, flows: s.flows, api: s.api });
@@ -183,6 +184,7 @@
     const number = (id) => ($(id).value === '' ? undefined : Number($(id).value)), ticks = (id) => all('input:checked', $(id)).map((i) => i.value), text = (id) => (shown(id) ? $(id).value : ''), l = list();
     const s = { kind, target: ($('sample') && kind === 'app' ? $('sample') : $({ web: 'address', app: 'file', code: 'folder' }[kind])).value.trim(), quick: depth() === 'quick', again: $('again').checked, authorized: allowed(), seed: number('seed'), login: text('login'), flows: text('flows') };
     if (kind === 'web' && shop && s.target === shop) s.sample = true;
+    if (named.product && s.target === named.target) s.product = named.product;
     if (kind !== 'code') Object.assign(s, { personas: ticks('crowd'), ownPersonas: $('own-personas').value });
     if (kind === 'web') Object.assign(s, { maxPages: number('most-pages'), devices: ticks('screens'), browsers: ticks('browsers'), api: $('api').value, openapi: $('openapi').value.trim(), load: { users: number('users'), seconds: number('seconds') }, stress: { maxUsers: number('max-users') } });
     if (kind === 'app') Object.assign(s, { authorized: false, phone: phone(), minutes: number('minutes'), replace: $('replace').checked });
@@ -234,8 +236,8 @@
       $('try').addEventListener('click', trySample);
       return;
     }
-    const bin = (r) => `<button type="button" class="bin" data-remove="${esc(r.id)}" aria-label="Delete the report of ${esc(r.target)}, ${esc(when(r.startedAt))}">${icon('trash')}</button>`, totals = (r) => `<ul class="counts small">${r.score === null ? '' : counts({ ...r.totals, info: 0 })}${r.held ? `<li>${mark('held')}<b>${r.held}</b> could not run</li>` : ''}</ul>`;
-    const row = ([r, ...older]) => `<li><a class="thumb${r.kind === 'web' ? '' : ' upright'}" href="#report-${esc(r.id)}" tabindex="-1" aria-hidden="true">${r.picture ? `<img src="${esc(api.folder(r.id) + r.picture)}" alt="" loading="lazy">` : icon(r.onlyApi ? 'api' : KIND[r.kind])}</a><div><h3><a class="wrap" href="#report-${esc(r.id)}">${esc(r.target)}</a></h3><p class="soft small">${r.onlyApi ? 'API' : KINDS[r.kind]}${r.quick ? ', quick test' : ''}, ${esc(when(r.startedAt))}</p>${totals(r)}</div><p class="result">${r.score === null ? '<span>No points</span>' : `<b>${r.score}</b><span>points, grade ${esc(r.grade)}</span>`}</p><div class="trend">${trend([r, ...older].filter((o) => o.score !== null && alike(o, r)).slice(0, 10).map((o) => o.score).reverse())}</div>${bin(r)}${older.length ? `<details class="older small"><summary>${many(older.length, 'older test')}</summary><ul>${older.map((o) => `<li><a href="#report-${esc(o.id)}">${esc(when(o.startedAt))}</a><span>${o.score === null ? 'No points' : `${many(o.score, 'point')}, ${esc(o.grade)}`}</span>${totals(o)}${bin(o)}</li>`).join('')}</ul></details>` : ''}</li>`;
+    const bin = (r) => `<button type="button" class="bin" data-remove="${esc(r.id)}" aria-label="Delete the report of ${esc(r.product || r.target)}, ${esc(when(r.startedAt))}">${icon('trash')}</button>`, totals = (r) => `<ul class="counts small">${r.score === null ? '' : counts({ ...r.totals, info: 0 })}${r.held ? `<li>${mark('held')}<b>${r.held}</b> could not run</li>` : ''}</ul>`;
+    const row = ([r, ...older]) => `<li><a class="thumb${r.kind === 'web' ? '' : ' upright'}" href="#report-${esc(r.id)}" tabindex="-1" aria-hidden="true">${r.picture ? `<img src="${esc(api.folder(r.id) + r.picture)}" alt="" loading="lazy">` : icon(r.onlyApi ? 'api' : KIND[r.kind])}</a><div><h3><a class="wrap" href="#report-${esc(r.id)}">${esc(r.product || r.target)}</a></h3><p class="soft small">${r.product ? `${esc(r.target)}, ` : ''}${r.onlyApi ? 'API' : KINDS[r.kind]}${r.quick ? ', quick test' : ''}, ${esc(when(r.startedAt))}</p>${totals(r)}</div><p class="result">${r.score === null ? '<span>No points</span>' : `<b>${r.score}</b><span>points, grade ${esc(r.grade)}</span>`}</p><div class="trend">${trend([r, ...older].filter((o) => o.score !== null && alike(o, r)).slice(0, 10).map((o) => o.score).reverse())}</div>${bin(r)}${older.length ? `<details class="older small"><summary>${many(older.length, 'older test')}</summary><ul>${older.map((o) => `<li><a href="#report-${esc(o.id)}">${esc(when(o.startedAt))}</a><span>${o.score === null ? 'No points' : `${many(o.score, 'point')}, ${esc(o.grade)}`}</span>${totals(o)}${bin(o)}</li>`).join('')}</ul></details>` : ''}</li>`;
     html(box, `${running.length ? `<div class="head"><h2>Running now</h2></div><ul class="live">${running.map((j) => `<li><a class="wrap" href="#run-${esc(j.id)}"><b>${esc(j.name)}</b></a><span data-job="${esc(j.id)}">${doing(j)}</span></li>`).join('')}</ul>` : ''}
 ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports</h2><p class="soft">${many(reports.length, 'test')} of ${many(products.size, 'product')}</p></div><ul class="tested">${[...products.values()].map(row).join('')}</ul>` : ''}`);
     keepUp(running);
@@ -339,7 +341,7 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
       wire(box, r, { keep, act });
       $('test-again').addEventListener('click', testAgain);
       savePdf(box.querySelector('[href$="/pdf"]'));
-      document.title = `${headline(r)}: ${r.target}`;
+      document.title = `${headline(r)}: ${r.product || r.target}`;
       scrollTo({ top: y, behavior: 'instant' });
     };
     const points = (before) => (r.score === before ? `The points stay at ${r.score}` : `The points went from ${before} to ${r.score}`);
@@ -404,15 +406,44 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     fill();
   }
 
+  // ---- automatic tests: the file for GitHub ----
+  const { workflow, repository, open: newFile, FILE } = window.QAPipeline;
+  let written = '';
+  function writeFile() {
+    const on = (id) => $(id).checked, value = (id) => $(id).value.trim(), repo = repository(value('repository')), branch = value('branch') || 'main', live = on('has-live') && value('live-address');
+    all('[data-part]').forEach((e) => { e.hidden = !on(e.dataset.part); });
+    $('live-box').hidden = !on('has-live');
+    const { text, names } = workflow({ branch, stop: value('level'), code: on('has-code'), live, web: on('has-web') && { build: $('web-build').value, start: value('web-start'), address: value('web-address'), login: $('web-login').value, journeys: $('web-journeys').value }, app: on('has-app') && { build: value('app-build'), file: value('app-file'), phone: on('app-phone') } }, new RegExp(known.private, 'i'));
+    written = text;
+    const some = ['has-web', 'has-app', 'has-code'].some(on) || live, link = $('to-github'), secret = `https://github.com/${repo}/settings/secrets/actions/new`, page = repo && newFile(repo, branch, text);
+    $('file-path').textContent = FILE;
+    html($('file-text'), some ? text.trimEnd().split('\n').map((l, i) => `<span data-n="${i + 1}">${esc(l) || ' '}</span>`).join('') : '');
+    link.hidden = !repo || !some; $('copy-file').disabled = !some; $('copy-file').classList.toggle('main', !repo);
+    if (repo && some) link.href = page.address;
+    html($('auto-steps'), !some ? '<li><span>Choose what is in your repository.</span></li>' : [
+      ...names.map((n) => `<li><span>${repo ? `Save the password as <a href="${esc(secret)}" target="_blank" rel="noopener">a secret of the repository</a>` : 'Save the password on GitHub, under Settings, Secrets and variables, Actions,'} with the name <b class="wrap">${esc(n)}</b>. The file holds only this name.</span></li>`),
+      `<li><span>${!repo ? `Copy the file, and save it in your repository as <b class="wrap">${esc(FILE)}</b>.` : page.full ? 'Open it on GitHub. The file is filled in already.' : 'Copy the file, open it on GitHub, and paste it there.'}</span></li>`, '<li><span>Press "Commit changes" there. From then on, every change is tested.</span></li>'].join(''));
+  }
+  /** What was typed for a test here is a good start for the file as well. */
+  function setUp() {
+    for (const [to, from] of [['web-login', 'login'], ['web-journeys', 'flows']]) if (!$(to).value && kind === 'web') $(to).value = $(from).value;
+    if ($('web-login').value || $('web-journeys').value) $('inside').open = true;
+    writeFile();
+  }
+  $('auto').addEventListener('input', writeFile);
+  $('auto').addEventListener('submit', (e) => e.preventDefault());
+  $('copy-file').addEventListener('click', async (e) => { const word = e.currentTarget.lastElementChild, done = await copy(written, e.currentTarget); word.textContent = done ? 'Copied' : 'Press Ctrl+C to copy'; setTimeout(() => { word.textContent = 'Copy the file'; }, 2500); });
+
   // ---- moving between the parts ----
   async function show() {
-    const [, part, id] = location.hash.match(/^#(run|report)-([\w-]+)$/) || [0, 'start'];
+    const [, part, id] = location.hash.match(/^#(run|report)-([\w-]+)$/) || [0, location.hash === '#automatic' ? 'automatic' : 'start'];
     unwatch?.(); unwatch = null;
     if ($('news').querySelector('button')) hush(); // "Undo" belongs to the page on which it was offered
-    for (const p of ['start', 'run', 'report']) $(p).hidden = p !== part;
+    for (const p of ['start', 'run', 'report', 'automatic']) $(p).hidden = p !== part;
     document.title = 'QA Tester';
     if (part !== 'start') $('to-earlier').hidden = false;
     if (part === 'start') await earlier().catch((e) => complain(e.message));
+    if (part === 'automatic') setUp();
     if (part === 'run') follow(id);
     if (part === 'report') await open(id);
     if (location.hash === '#earlier' && !$('earlier').hidden) { $('earlier').scrollIntoView({ behavior: 'instant' }); return; }

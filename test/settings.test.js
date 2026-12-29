@@ -12,11 +12,11 @@ const { launch } = require('../src/web/browser');
 test('passwords and keys are left out, and everything else is kept', () => {
   const s = keep({
     quick: false, only: undefined, maxPages: 5, openapi: '', phone: 'abc', outDir: '/tmp/x', env: { A: 1 },
-    login: 'login: Mia\nopen /account\nfill User with mia\nfill Password with green leaf 77\n  Fill Neues Passwort with a$b\nfill PIN with $SHOP_PIN\nclick Log in',
+    login: 'login: Mia\nopen /account\nfill User with mia\nfill Password with green leaf 77\n  Fill Neues Passwort with a$b\nfill PIN with $SHOP_PIN\nfill Password with pa$SWORD\nclick Log in',
     api: 'header Authorization: Bearer abc123\nheader X-Api-Key: $KEY\nheader Accept: text/html\nPOST /login {"user": "mia", "password": "a\\"b", "pin": 1234, "remember": true} -> 200 has ok\nGET /orders -> 200',
   });
   assert.deepEqual(Object.keys(s), ['quick', 'maxPages', 'login', 'api']);
-  assert.equal(s.login, 'login: Mia\nopen /account\nfill User with mia\nfill Password with ???\n  Fill Neues Passwort with ???\nfill PIN with $SHOP_PIN\nclick Log in');
+  assert.equal(s.login, 'login: Mia\nopen /account\nfill User with mia\nfill Password with ???\n  Fill Neues Passwort with ???\nfill PIN with $SHOP_PIN\nfill Password with ???\nclick Log in');
   assert.equal(s.api, 'header Authorization: ???\nheader X-Api-Key: $KEY\nheader Accept: text/html\nPOST /login {"user": "mia", "password": "???", "pin": "???", "remember": true} -> 200 has ok\nGET /orders -> 200');
 });
 
