@@ -85,6 +85,6 @@ if (require.main === module) plan(process.env).then((p) => {
   const file = path.join(p.folder, 'plan.json');
   fs.writeFileSync(file, JSON.stringify(p, null, 1));
   output({ file, memory: p.memory, key: p.key, before: p.before, browsers: p.browsers.join(' '), android: p.android || '', days: p.days, here: path.join(__dirname, '..') });
-  console.log(`${p.name}: ${p.quick ? 'quick' : 'full'} test of ${p.target}. ${p.level === 'never' ? 'Nothing stops this run.' : `It stops for ${p.onlyNew ? 'new problems' : 'problems'} from the level "${p.level}" on.`}${p.without.length ? ` GitHub gives no passwords to this change, so this is left out: ${p.without.join(', ')}.` : ''}`);
+  console.log(`${p.name}: ${p.quick ? 'quick' : 'full'} test of ${p.target === '.' ? 'this repository' : p.target}. ${p.level === 'never' ? 'Nothing stops this run.' : `It stops for ${p.onlyNew ? 'new problems' : 'problems'} from the level "${p.level}" on.`}${p.without.length ? ` GitHub gives no passwords to this change, so this is left out: ${p.without.join(', ')}.` : ''}`);
 }, (e) => stop(e.message));
 module.exports = { plan, split };

@@ -106,11 +106,9 @@ runs:
       name: Get the browsers
       if: ${{ steps.plan.outputs.browsers }}
       shell: bash
-      run: |
-        cd "$GITHUB_ACTION_PATH"
-        export PATH="${QA_FOLDER:+$QA_FOLDER:}$PATH"
-        npx playwright install --only-shell --with-deps $QA_BROWSERS || npx playwright install --only-shell $QA_BROWSERS
+      run: bash "$GITHUB_ACTION_PATH/github/browsers.sh"
       env:
+        QA_NODE: ${{ steps.node.outputs.path || 'node' }}
         QA_FOLDER: ${{ steps.node.outputs.folder }}
         QA_BROWSERS: ${{ steps.plan.outputs.browsers }}
     - name: Remember the last tests
@@ -144,6 +142,7 @@ runs:
         arch: x86_64
         profile: pixel_6
         disable-animations: false
+        emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics # as usual, but it sends no data about its use
         script: '"$QA_NODE" "$QA_HERE/github/run.js" "$QA_PLAN"'
       env:
         QA_NODE: ${{ steps.node.outputs.path || 'node' }}

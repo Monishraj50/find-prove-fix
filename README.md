@@ -2,6 +2,7 @@
 
 Give it a website, an app or a folder with source code. It tests everything that a computer can test and writes one
 report: what is wrong, where, how bad it is and how to fix it, with a grade from A to F.
+It runs on your computer, and [GitHub can run it by itself](#in-a-pipeline-on-github), with every change and every night.
 
 ![The report](docs/report.png)
 
@@ -93,9 +94,12 @@ node cli.js --help
 ```
 
 The program ends with code 0 when all is well, 2 when there are critical problems (`--fail-on major` is stricter) and 1
-when the test or a part of it could not run, for example because the phone was not ready. So it can stop a build. There, install
-it with `npm ci` and `npx playwright install --with-deps`. Every report folder also has `junit.xml` for GitHub, GitLab and Jenkins,
-`problems.csv` for Excel, and `report.json`.
+when the test or a part of it could not run, for example because the phone was not ready. So it can stop a build. With `--only-new`, only
+problems do that which the last test did not have, and `--name shop` joins the tests of all copies of a product, wherever they stand. For GitHub there is a
+[ready-made action](#in-a-pipeline-on-github). Elsewhere, install the program with `npm ci` and `npx playwright install --with-deps`.
+
+Every report folder also has `junit.xml` for GitLab and Jenkins, `problems.csv` for Excel, and `report.json`. `--one-file` makes one more: the whole
+report with its pictures and films in a single file, to send it to somebody.
 
 **User journeys** are plain English, one step per line. They really send their data, so use a test account.
 
@@ -133,6 +137,156 @@ tool also tries whether one customer can open the data of another, or the pages 
 **API tests** are one line per request: `GET /api/products -> 200 has price`. A line `header Authorization: Bearer $TOKEN`
 applies to all lines after it. `$TOKEN` is taken from an environment variable, also in an address or in data. An OpenAPI
 description is found by itself or given with `--openapi`.
+
+## In a pipeline on GitHub
+
+GitHub can run these tests by itself, so that nobody has to think of them:
+
+| When | What happens |
+|---|---|
+| **With every change** | The quick test runs on a copy of your product. The pull request gets one message: the grade, what is new, what is fixed, and a link to the report with the proof. A new critical problem stops the change |
+| **Every night** | The full test runs. When something is new, a message about it is opened as an issue, and GitHub sends it to everybody who watches the repository. It closes by itself when everything is repaired |
+| **Before a release** | Start the full test by hand: on GitHub press "Actions", "QA Tester", "Run workflow". Or [put it in front of your release](#stop-a-release), and a new critical problem stops it |
+
+**Old problems stop nothing.** What the main branch already has is only counted. So you can start with a product that is far from perfect.
+
+**A red result does not lock the merge button by itself.** GitHub does that with a rule: in the repository press "Settings", "Rulesets", "New branch ruleset". Make it "Active",
+add the default branch as a target, tick "Require status checks before merging", and add the name of the job, here `Website`. GitHub allows this for public repositories, and for
+private ones with a paid plan. [GitHub explains it here](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository).
+
+**Set it up.** Press "Automatic" on the start page of QA Tester, say what is in your repository, and open the finished file on GitHub.
+
+![The page "Automatic": on the left what is in the repository, on the right the finished file](docs/automatic.png)
+
+Or write `.github/workflows/qa-tester.yml` yourself:
+
+```yaml
+# Tests this product with QA Tester: every change, every night, and whenever somebody starts it by hand.
+name: QA Tester
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '34 3 * * *'
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Everything is fine as it is. Take this result as the new standard
+        type: boolean
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+concurrency:
+  group: qa-tester-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  website:
+    name: Website
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          start: npm start
+          target: http://localhost:3000
+          login: |
+            open /login
+            fill Email with me@example.com
+            fill Password with $SHOP_PASSWORD
+            click Log in
+        env:
+          SHOP_PASSWORD: ${{ secrets.SHOP_PASSWORD }}
+  live:
+    name: Live website
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          target: https://www.my-shop.com
+          name: Live website
+```
+
+`start` starts your product, and it is tested as soon as its address answers. Passwords do not stand in the file: save them on GitHub under
+Settings, Secrets and variables, Actions, and name them under `env`. Without a live website, leave out the job `live`, and the line with `if` in the other one.
+Then the copy is also tested at night.
+
+**An app** is one step after its build. GitHub starts a virtual phone for it:
+
+```yaml
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          target: app/build/outputs/apk/debug/*.apk
+          phone: yes
+```
+
+**Source code** needs only `target: .`
+
+### Stop a release
+
+Put the test in front of the job that publishes your product. With `needs`, that job only starts when the test let it pass:
+
+```yaml
+on:
+  push:
+    tags: ['v*']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          start: npm start
+          target: http://localhost:3000
+          test: full
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Here come your own steps that publish the product"
+```
+
+Is there a test copy on a server? Then leave out `start` and write its address, such as `target: https://test.my-shop.com`.
+
+### Settings and limits
+
+**When something stops a change that should pass**, there are three ways. Repair it. Or press "This is fine" in the dashboard on your computer, copy `reports/fine.json`
+into the repository and add `fine: fine.json`. Or let everything pass as it is: "Run workflow" on the main branch, with a tick at "Everything is fine as it is".
+
+| Setting | What it does |
+|---|---|
+| `target` | What is tested: an address, the file of an app, or `.` for the source code |
+| `start`, `wait` | The command that starts the product, and how many seconds it may take until it answers (120) |
+| `name` | The name of the product. Needed when a repository has several websites or apps |
+| `test` | `quick` or `full`. Without it, a change gets the quick test, a night and a start by hand the full one |
+| `stop-at`, `stop-for` | From which level on a problem stops the run: `critical`, `major`, `minor` or `never`. And whether `new` problems do that, or `all` |
+| `login`, `journeys`, `api`, `personas` | As described above, as text or as a file of the repository |
+| `allowed` | `yes` adds load, stress and the security scan. For source code, it also runs the project's own tests |
+| `phone` | `yes` for a virtual phone with Android 14, or another version from 11 to 16 |
+| `fine` | The file with what was marked as fine |
+| `share-report`, `keep-days` | `yes` shows everything in a public repository too. And how many days GitHub keeps the report (14) |
+| `more` | More settings of the command line, such as `--pages 50` |
+| `token` | Only for special cases. Without it, the key that every run gets from GitHub is used |
+
+**Who can see it?** In a private repository, everybody who can open the repository. In a public one, everybody. So QA Tester shows only the numbers there, and writes no
+message about a problem, unless you set `share-report: yes`. To compare, it keeps a short version of the last reports and some pictures of the pages in GitHub's cache, and
+in a public repository somebody who tries hard can read them. So for a product that is not public yet, use a private repository.
+
+**What it costs.** Public repositories pay nothing. Private ones have some free minutes each month, and GitHub shows what is left in your settings under "Billing".
+This is how long the samples in this repository take there: 4 minutes for the full test of a small shop, with journeys and personas, 17 minutes for the quick test of
+a small app on a virtual phone, and 10 seconds for source code. A large product needs longer.
+
+**Good to know.** A change from a copy of the repository (a fork) gets no passwords from GitHub. So what needs one is left out there, such as the login, and the message says so.
+When nothing was tested for a week, GitHub forgets the last test, and the next one is the new standard. In a public repository without any activity for 60 days, GitHub stops the nights.
+iPhone apps are tested as a file only.
 
 ## On an Android phone
 
@@ -173,6 +327,10 @@ the security holes. The project's code, the app and the reports stay with you. T
 | `src/again.js`, `src/fine.js` | The second look, and what somebody marked as fine |
 | `src/settings.js` | What a report keeps of the settings, for "Test again". Passwords are left out |
 | `src/scoring.js`, `src/finish.js` | Grade, comparison with the last run, saving |
+| `src/compare.js`, `src/verdict.js` | What is new, and whether it stops a release |
+| `action.yml`, `github` | The action for GitHub: `plan.js`, `run.js`, `memory.js`, `tell.js` and `end.js` are its steps, in this order. `words.js` writes the message |
+| `public/pipeline.js` | Writes the workflow file for the page "Automatic" |
+| `.github/workflows` | `own-tests.yml` runs `npm test` on Linux, Windows and Mac. `sample.yml` tries the action on the sample shop, on this project and on the sample app |
 | `public/view.js`, `public/style.css` | The report. The same files draw it in the dashboard, in the saved file and in the prototype |
 | `public/icons.js`, `public/fonts` | Icons from [Lucide](https://lucide.dev) (ISC licence) and a shortened copy of the font [Mona Sans](https://github.com/github/mona-sans) (SIL Open Font License). They are included, so nothing is loaded from the internet |
 | `test` | `npm test`. Every check has a planted mistake that it must find and a clean page on which it must stay silent |

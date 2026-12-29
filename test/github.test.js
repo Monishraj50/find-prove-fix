@@ -3,12 +3,14 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { good, serve, tmp } = require('./helpers');
 const { github } = require('./pretend-github');
 const { plan, split } = require('../github/plan');
 const { open, keep, shelf } = require('../github/memory');
 const { message } = require('../github/words');
 
+const ROOT = path.join(__dirname, '..');
 const FEW = '--once --screens desktop --only functional,links,regression'; // enough to find something, and fast
 const titleOf = (text) => text.match(/^## (.*)$/m)?.[1];
 /** A shop whose pages can be changed between two runs. */
@@ -123,6 +125,26 @@ test('the command that starts the product: waited for, stopped afterwards, and s
   } finally { await box.end(); fs.rmSync(folder, { recursive: true, force: true }); }
 });
 
+test('the browsers: more programs are only fetched on Linux, or when a browser does not start', () => {
+  const folder = tmp(), asked = path.join(folder, 'asked.txt');
+  try {
+    fs.writeFileSync(path.join(folder, 'npx'), '#!/bin/sh\necho "$@" >> "$ASKED"\necho "words of npx"\n[ "$4" != "$NOT" ]\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(folder, 'broken'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const get = (system, { node = process.execPath, not = '-' } = {}) => {
+      fs.rmSync(asked, { force: true });
+      const r = spawnSync('bash', [path.join(ROOT, 'github', 'browsers.sh')], { cwd: folder, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: folder, RUNNER_OS: system, QA_NODE: node, QA_FOLDER: folder, QA_BROWSERS: 'chromium', ASKED: asked, NOT: not } });
+      return [r.status, r.stdout, fs.readFileSync(asked, 'utf8').trim().split('\n').map((l) => l.replace('playwright install ', ''))];
+    };
+    const plain = '--only-shell chromium', all = '--only-shell --with-deps chromium', ready = 'Ready: chromium\n', broken = path.join(folder, 'broken');
+    assert.deepEqual(get('Linux'), [0, ready, [all]]);
+    assert.deepEqual(get('Linux', { not: '--with-deps' }), [0, ready, [all, plain]], 'a machine on which nothing more may be installed');
+    for (const system of ['Windows', 'macOS']) assert.deepEqual(get(system), [0, ready, [plain]], 'the browser starts, so nothing more is needed');
+    assert.deepEqual(get('Windows', { node: broken }), [0, ready, [plain, all]]);
+    const [code, log, tried] = get('Windows', { node: broken, not: '--with-deps' });
+    assert.equal(code, 1); assert.deepEqual(tried, [plain, all]); assert.match(log, /words of npx[\s\S]*::error::The browsers for the test could not be fetched: chromium/);
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
 test('the plan: what is tested, how, and with what it is compared', async () => {
   const dir = tmp(), at = process.cwd(), event = (e) => { fs.writeFileSync(path.join(dir, 'event.json'), JSON.stringify({ repository: { default_branch: 'main', private: true }, ...e })); return path.join(dir, 'event.json'); };
   const of = (name, ref, e, more) => plan({ GITHUB_EVENT_NAME: name, GITHUB_REF: ref, GITHUB_EVENT_PATH: event(e), GITHUB_REPOSITORY: 'me/shop', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1', GITHUB_SERVER_URL: 'https://github.com', RUNNER_TEMP: dir, RUNNER_OS: 'Linux', QA_TARGET: 'http://localhost:3000', ...more }), pick = ({ when, main, quick, save }) => [when, main, quick, save];
@@ -181,6 +203,8 @@ test('the words for an app, for source code, and for a test that is not complete
   const app = report('android'); app.comparison.added = [{ method: 'looks', severity: 'major', title: 'Text is cut off', page: 'Main (2)', detail: 'Total', was: 'minor' }, { method: 'security', severity: 'major', title: 'Password in the log', page: 'Main', detail: 'x' }];
   const { text, title, all } = message(p, { code: 0, reached: true, stops: [], gaps: [] }, app, {});
   assert.equal(title, '2 new problems, but nothing that stops this change'); assert.match(text, /\*\*Major: Text is cut off\*\* on Cart, was minor before {2}\n {2}`Total`/); assert.match(text, /\*\*Major: Password in the log\*\* {2}\n/, 'it belongs to the whole app'); assert.match(text, /70 of 100 points, grade C\.\*\* As before\.[\s\S]*The report could not be kept[\s\S]*Quick test of shop\.apk in 2 minutes/); assert.match(all, /All problems: 2 major/);
+  const both = report('web'); both.comparison.added = [{ method: 'looks', severity: 'major', title: 'Text is cut off', page: 'http://a/x' }, { method: 'functional', severity: 'critical', title: 'Server error', page: 'http://a/y' }];
+  assert.match(message(p, { code: 2, reached: true, stops: [problem('functional', 'Server error', 'http://a/y', { severity: 'critical' })], gaps: [] }, both, {}).text, /### Must be repaired\n- \*\*Critical: Server error\*\* on `\/y`[^]*### Also new\n- \*\*Major: Text is cut off\*\* on `\/x`/, 'one of two stops the change');
   const gap = message(p, { code: 1, reached: true, stops: [], gaps: [{ name: 'Security scan', note: 'The website did not answer' }] }, report('web'), { link: 'x' });
   assert.equal(gap.title, 'A test could not run'); assert.match(gap.text, /### Could not be tested\nThis ran last time, so the result is not complete\.\n- Security scan: The website did not answer/);
   const every = message({ ...p, onlyNew: false, when: 'push', main: true, kind: 'code' }, { code: 2, reached: true, stops: [problem('secrets', 'Secret in the code', 'Project')], gaps: [] }, report('code', { problems: [problem('secrets', 'Secret in the code', 'Project')] }), { link: 'x' });

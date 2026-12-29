@@ -45,17 +45,18 @@ Ordered by one question: will somebody fix a real problem sooner because of this
 | | Feature | Why | Needs |
 |---|---|---|---|
 | 0 | **Run the phone tests on phones in the hand** | The Android tests work on real Android systems in Google's emulator. Phones from Samsung, Xiaomi and others have their own windows and rules, and only a real phone shows real speed | An Android phone with a cable, or phones rented by the minute |
-| 1 | **Test by itself every night, and send a message only about new problems** | Problems are found before customers find them. It also shows whether the site was reachable | GitHub, or a computer that stays on |
-| 2 | **Spelling check** | Cheap, and everybody sees such mistakes | Word lists for each language |
-| 3 | **Record a journey** | Click through the site once, and the tool writes the steps | Nothing |
-| 4 | **Update an app over its older version** | Data and login must survive the update | Step 0, and the older app file |
-| 5 | **Connection for AI assistants (MCP)** | Claude or Cursor can start a test, read the report and repair the code | Nothing |
+| 1 | **Spelling check** | Cheap, and everybody sees such mistakes | Word lists for each language |
+| 2 | **Record a journey** | Click through the site once, and the tool writes the steps | Nothing |
+| 3 | **Update an app over its older version** | Data and login must survive the update | Step 0, and the older app file |
+| 4 | **Connection for AI assistants (MCP)** | Claude or Cursor can start a test, read the report and repair the code | Nothing |
+| 5 | **The pipeline for GitLab, Jenkins and others** | The parts that decide, remember and write the message are ready. Each service only needs its own way in | Somebody who uses one of them |
 | 6 | **Security check of source code** | Finds dangerous lines, such as a database question built from typed text | Nothing |
 | 7 | **AI help and AI personas** | Explains problems in simple words, writes journeys from one sentence, and looks for the way to a goal without written steps. Fixed rules keep deciding what counts as a problem | An AI account; costs a little per run |
 
 Built since the first plan: the check between accounts, personas, a second look at every problem (what does not come back is shown
-apart and does not count), "This is fine" for problems and for the new look of a page, and the proof for every problem: a picture
-with the place marked or the lines of code, the exact steps, and the technical details.
+apart and does not count), "This is fine" for problems and for the new look of a page, the proof for every problem (a picture
+with the place marked or the lines of code, the exact steps, and the technical details), and the pipeline on GitHub: it tests every change
+and every night by itself, stops only for new problems, and writes a message only when something is new.
 
 Later, when other people use it: many real phones (rented by the minute), iPhone apps while they run (a Mac or rented
 phones), reports shared by link, accounts and teams. The last two need a server, and then the reports no longer stay on

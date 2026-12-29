@@ -130,7 +130,8 @@
     <div class="show">
       <div class="numbers"><label class="field"><span>Your repository on GitHub</span><input id="repository" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="my-name/my-shop"></label><label class="field"><span>Main branch</span><input id="branch" type="text" spellcheck="false" autocapitalize="off" value="main"></label></div>
       <p class="actions"><a class="button main" id="to-github" target="_blank" rel="noopener"><span data-icon="out"></span>Open it on GitHub</a><button type="button" id="copy-file"><span data-icon="copy"></span><span>Copy the file</span></button></p>
-      <div class="way"><ol id="auto-steps"></ol></div>
+      <div><div class="way"><ol id="auto-steps"></ol></div>
+      <details class="small" id="lock"><summary>Lock the merge button while a test is red</summary><p>Without a rule, GitHub only shows the red result, and everybody can still merge. This is the rule: in the repository press Settings, Rulesets, "New branch ruleset". Make it "Active", add the default branch as a target, tick "Require status checks before merging", and add <span id="checks"></span>. GitHub allows this for public repositories, and for private ones with a paid plan. <a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository" target="_blank" rel="noopener">GitHub explains it here</a>.</p></details></div>
       <figure class="code"><figcaption class="wrap" id="file-path"></figcaption><pre class="numbered" id="file-text" tabindex="0" aria-label="The file"></pre></figure>
     </div>
   </form>
@@ -138,7 +139,7 @@
     <div class="gets">
       <div><h3><span data-icon="change"></span>With every change</h3><p>The quick test runs by itself. The pull request gets one message with the grade, what is new and what is fixed. Old problems stop nothing.</p></div>
       <div><h3><span data-icon="night"></span>Every night</h3><p>The full test runs while nobody works. You get a message only when something is new, and it closes by itself when everything is repaired.</p></div>
-      <div><h3><span data-icon="release"></span>Before a release</h3><p>Start the full test on GitHub: Actions, QA Tester, Run workflow. There you can also say that everything is fine as it is.</p></div>
+      <div><h3><span data-icon="release"></span>Before a release</h3><p>Start the full test on GitHub: Actions, QA Tester, Run workflow. Or <a href="https://github.com/Monishraj50/find-prove-fix#stop-a-release" target="_blank" rel="noopener">put it in front of your release</a>, and a new critical problem stops it.</p></div>
     </div>
     <div class="price"><p>GitHub takes no money for public repositories. Everybody can read the results there, so QA Tester shows only numbers in them. Private repositories have some free minutes each month, and show everything.</p></div>
   </section>

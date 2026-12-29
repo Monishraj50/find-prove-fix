@@ -413,15 +413,17 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     const on = (id) => $(id).checked, value = (id) => $(id).value.trim(), repo = repository(value('repository')), branch = value('branch') || 'main', live = on('has-live') && value('live-address');
     all('[data-part]').forEach((e) => { e.hidden = !on(e.dataset.part); });
     $('live-box').hidden = !on('has-live');
-    const { text, names } = workflow({ branch, stop: value('level'), code: on('has-code'), live, web: on('has-web') && { build: $('web-build').value, start: value('web-start'), address: value('web-address'), login: $('web-login').value, journeys: $('web-journeys').value }, app: on('has-app') && { build: value('app-build'), file: value('app-file'), phone: on('app-phone') } }, new RegExp(known.private, 'i'));
+    const { text, names: keys, checks } = workflow({ branch, stop: value('level'), code: on('has-code'), live, web: on('has-web') && { build: $('web-build').value, start: value('web-start'), address: value('web-address'), login: $('web-login').value, journeys: $('web-journeys').value }, app: on('has-app') && { build: value('app-build'), file: value('app-file'), phone: on('app-phone') } }, new RegExp(known.private, 'i'));
     written = text;
     const some = ['has-web', 'has-app', 'has-code'].some(on) || live, link = $('to-github'), secret = `https://github.com/${repo}/settings/secrets/actions/new`, page = repo && newFile(repo, branch, text);
     $('file-path').textContent = FILE;
     html($('file-text'), some ? text.trimEnd().split('\n').map((l, i) => `<span data-n="${i + 1}">${esc(l) || ' '}</span>`).join('') : '');
     link.hidden = !repo || !some; $('copy-file').disabled = !some; $('copy-file').classList.toggle('main', !repo);
     if (repo && some) link.href = page.address;
+    $('lock').hidden = !checks.length || value('level') === 'never';
+    html($('checks'), `the ${checks.length > 1 ? 'names' : 'name'} ${names(checks.map((c) => `<b>${esc(c)}</b>`))}`);
     html($('auto-steps'), !some ? '<li><span>Choose what is in your repository.</span></li>' : [
-      ...names.map((n) => `<li><span>${repo ? `Save the password as <a href="${esc(secret)}" target="_blank" rel="noopener">a secret of the repository</a>` : 'Save the password on GitHub, under Settings, Secrets and variables, Actions,'} with the name <b class="wrap">${esc(n)}</b>. The file holds only this name.</span></li>`),
+      ...(keys.length ? [`<li><span>${keys.length > 1 ? 'Save the passwords' : 'Save the password'} ${repo ? `as <a href="${esc(secret)}" target="_blank" rel="noopener">${keys.length > 1 ? 'secrets' : 'a secret'} of the repository</a>,` : 'on GitHub, under Settings, Secrets and variables, Actions,'} with the ${keys.length > 1 ? 'names' : 'name'} ${names(keys.map((k) => `<b class="wrap">${esc(k)}</b>`))}. The file holds only ${keys.length > 1 ? 'these names' : 'this name'}.</span></li>`] : []),
       `<li><span>${!repo ? `Copy the file, and save it in your repository as <b class="wrap">${esc(FILE)}</b>.` : page.full ? 'Open it on GitHub. The file is filled in already.' : 'Copy the file, open it on GitHub, and paste it there.'}</span></li>`, '<li><span>Press "Commit changes" there. From then on, every change is tested.</span></li>'].join(''));
   }
   /** What was typed for a test here is a good start for the file as well. */
@@ -440,6 +442,8 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     unwatch?.(); unwatch = null;
     if ($('news').querySelector('button')) hush(); // "Undo" belongs to the page on which it was offered
     for (const p of ['start', 'run', 'report', 'automatic']) $(p).hidden = p !== part;
+    const here = { start: location.hash === '#earlier' ? '#earlier' : '#start', report: '#earlier', automatic: '#automatic' }[part];
+    for (const a of all('.bar nav a')) if (a.getAttribute('href') === here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     document.title = 'QA Tester';
     if (part !== 'start') $('to-earlier').hidden = false;
     if (part === 'start') await earlier().catch((e) => complain(e.message));

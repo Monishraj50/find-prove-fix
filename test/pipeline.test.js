@@ -40,11 +40,12 @@ test('the file for GitHub has everything that was chosen, and the action underst
 });
 
 test('a password never gets into the file, and one password has one name', () => {
-  const { text, names } = workflow({ web: { login: `${LOGIN}\nfill PIN with 4711`, journeys: 'test: New password\nfill Password with green leaf 77\n  Fill New password with blue$LEAF\r\nfill Card number with $CARD\nfill Name with $NAME_OF_USER\nfill Email with a$RANDOM@example.com\nfill Token with $RANDOM' } }, PRIVATE);
-  for (const secret of ['green', 'an-old-one', '4711', 'blue']) assert.ok(!text.includes(secret), secret);
-  assert.deepEqual(names, ['QA_PASSWORD', 'QA_PASSWORD_2', 'QA_PASSWORD_3', 'CARD', 'NAME_OF_USER']);
+  const { text, names } = workflow({ web: { login: `${LOGIN}\nfill PIN with 4711\nlogin: Zoë B.\nfill Contraseña with rot-1\nlogin: Admin\nfill Password with rot-2`, journeys: 'test: New password\nfill Password with green leaf 77\n  Fill New password with blue$LEAF\r\nfill Card number with $CARD\nfill Name with $NAME_OF_USER\nfill Email with a$RANDOM@example.com\nfill Token with $RANDOM' } }, PRIVATE);
+  for (const secret of ['green', 'an-old-one', '4711', 'blue', 'rot-']) assert.ok(!text.includes(secret), secret);
+  assert.deepEqual(names, ['QA_PASSWORD', 'QA_PIN', 'QA_ZOE_B_CONTRASENA', 'QA_ADMIN_PASSWORD', 'QA_NEW_PASSWORD', 'CARD', 'NAME_OF_USER']);
+  assert.deepEqual(workflow({ web: { login: 'fill Password with one\nfill Password with two\nfill пароль (token) with three' } }, PRIVATE).names, ['QA_PASSWORD', 'QA_PASSWORD_2', 'QA_TOKEN']);
   const { with: w, env } = step(YAML.parse(text).jobs.website);
-  assert.equal(w.journeys, 'test: New password\nfill Password with $QA_PASSWORD\n  Fill New password with $QA_PASSWORD_3\nfill Card number with $CARD\nfill Name with $NAME_OF_USER\nfill Email with a$RANDOM@example.com\nfill Token with $RANDOM\n');
+  assert.equal(w.journeys, 'test: New password\nfill Password with $QA_PASSWORD\n  Fill New password with $QA_NEW_PASSWORD\nfill Card number with $CARD\nfill Name with $NAME_OF_USER\nfill Email with a$RANDOM@example.com\nfill Token with $RANDOM\n');
   assert.deepEqual(Object.keys(env), names);
 });
 
@@ -65,6 +66,15 @@ test('the address of a repository is understood however it is written', () => {
   assert.deepEqual(open('me/shop', '', 'x'.repeat(9000)), { address: `https://github.com/me/shop/new/main?filename=${encodeURIComponent(FILE)}`, full: false }, 'too long for an address');
 });
 
+test('the README shows the file that the page writes, names every setting of the action, and its examples work', () => {
+  const [, part] = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8').match(/\n## In a pipeline on GitHub\n([^]*?)\n## /), [, shown] = part.match(/```yaml\n([^]*?)```/), { website, live } = YAML.parse(shown).jobs, { start, target, login } = step(website).with;
+  assert.equal(shown, workflow({ web: { build: website.steps[1].run, start, address: target, login }, live: step(live).with.target }, PRIVATE).text);
+  assert.deepEqual(Object.keys(ACTION.inputs).filter((k) => !new RegExp(`\\|[^|]*\`${k}\`[^|]*\\|`).test(part)), []);
+  const examples = [...part.matchAll(/```yaml\n([^]*?)```/g)].map(([, text]) => YAML.parse(text)), uses = examples.flatMap((e) => (e.jobs ? Object.values(e.jobs).flatMap((j) => j.steps) : e)).filter((s) => /find-prove-fix/.test(s.uses));
+  assert.equal(uses.length, 4); for (const s of uses) assert.deepEqual(Object.keys(s.with).filter((k) => !ACTION.inputs[k]), []);
+  const release = examples.find((e) => e.on?.push?.tags); assert.equal(release.jobs.publish.needs, 'test', 'the release waits for the test');
+});
+
 test('the page writes the file while somebody chooses, and shows no password in it', { timeout: 60000 }, async () => {
   const browser = await launch();
   try {
@@ -75,6 +85,7 @@ test('the page writes the file while somebody chooses, and shows no password in 
       // What was written for a test here is taken over.
       await p.goto(base); await p.click('#more>summary'); await p.fill('#login', LOGIN);
       await p.click('.bar a[href="#automatic"]'); await p.waitForSelector('#automatic:visible');
+      const current = () => p.locator('.bar [aria-current]').allTextContents(); assert.deepEqual(await current(), ['Automatic']);
       assert.equal(await p.inputValue('#web-login'), LOGIN); assert.deepEqual(await jobs(), ['website', 'code']);
       assert.ok(!(await file()).includes('green')); assert.equal(await p.locator('#to-github').isVisible(), false, 'nobody knows yet where to open it');
       assert.match((await steps()).join('\n'), /Settings, Secrets and variables, Actions, with the name QA_PASSWORD[^]*\.github\/workflows\/qa-tester\.yml/);
@@ -83,11 +94,14 @@ test('the page writes the file while somebody chooses, and shows no password in 
       const link = new URL(await p.getAttribute('#to-github', 'href'));
       assert.deepEqual([link.origin + link.pathname, link.searchParams.get('filename'), link.searchParams.get('value').trimEnd()], ['https://github.com/me/shop/new/trunk', FILE, await file()]);
       assert.equal(await p.getAttribute('#auto-steps a', 'href'), 'https://github.com/me/shop/settings/secrets/actions/new');
+      const lock = async () => (await p.locator('#lock').isVisible()) && p.textContent('#checks');
+      assert.equal(await lock(), 'the names Website and Source code');
 
       await p.check('#has-app'); await p.check('#has-live'); assert.deepEqual(await jobs(), ['website', 'app', 'code'], 'an address is still missing');
       await p.fill('#live-address', 'https://www.my-shop.com'); await p.uncheck('#has-code'); assert.deepEqual(await jobs(), ['website', 'app', 'live']);
       await p.uncheck('#has-web'); assert.equal(await p.locator('#web-start').isVisible(), false); assert.deepEqual([await jobs(), (await steps()).length], [['app', 'live'], 2]);
-      await p.selectOption('#level', 'never'); assert.match(await file(), /stop-at: never/);
+      assert.equal(await lock(), 'the name Android app', 'the live website is not tested with a change');
+      await p.selectOption('#level', 'never'); assert.match(await file(), /stop-at: never/); assert.equal(await lock(), false, 'nothing gets red');
       await p.click('#copy-file'); await p.waitForFunction(() => document.getElementById('copy-file').textContent.trim() === 'Copied');
       assert.equal((await p.evaluate(() => navigator.clipboard.readText())).trimEnd(), await file());
 
@@ -98,8 +112,9 @@ test('the page writes the file while somebody chooses, and shows no password in 
         await p.setViewportSize({ width, height: 900 });
         const [wide, small] = await p.evaluate(() => [document.documentElement.scrollWidth > innerWidth, [...document.querySelectorAll('#automatic :is(button,a.button,select,input:not([type=checkbox]),label:has(>input[type=checkbox]))')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < 40).map((e) => e.id || e.textContent.trim())]);
         assert.deepEqual([wide, small], [false, []], `at ${width}`);
+        const file = await p.locator('#file-text').boundingBox(); assert.ok(file.height > 300, `the file can be read at ${width}`);
       }
-      await p.click('.bar a[href="#start"]'); await p.waitForSelector('#start:visible'); assert.equal(await p.locator('#automatic').isVisible(), false);
+      await p.click('.bar a[href="#start"]'); await p.waitForSelector('#start:visible'); assert.equal(await p.locator('#automatic').isVisible(), false); assert.deepEqual(await current(), ['New test']);
       assert.deepEqual(bad, []);
     });
   } finally { await browser.close(); }

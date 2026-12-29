@@ -35,7 +35,7 @@ async function answers(p, product) {
 }
 /** Runs the tests. In a public repository everybody can read this page, so then only the progress is shown. Returns the code and the last words. */
 const check = (p, out) => new Promise((done) => {
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'cli.js'), ...settings(p, out)], { env: { ...process.env, QA_REPORTS: p.memory }, stdio: ['ignore', 'pipe', 'pipe'] }), show = (l) => { if (p.shared || /^ *\d+% {2}/.test(l)) console.log(l); };
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'cli.js'), ...settings(p, out)], { env: { ...process.env, QA_REPORTS: p.memory }, stdio: ['ignore', 'pipe', 'pipe'] }), show = (l) => { if (p.shared ? !/^Report: /.test(l) : /^ *\d+% {2}/.test(l)) console.log(l); }; // the folder of the report is gone after the run
   let rest = '', words = '';
   child.stdout.on('data', (d) => { const lines = (rest + d).split('\n'); rest = lines.pop(); lines.forEach(show); });
   child.stderr.on('data', (d) => { words = (words + d).slice(-3000); });

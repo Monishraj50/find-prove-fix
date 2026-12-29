@@ -132,7 +132,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;v
 .zoom{border:0;padding:0;background:transparent;color:inherit;max-width:96vw;max-height:94vh;overflow:auto}.zoom::backdrop{background:var(--field)}.zoom img{margin:auto;background:var(--bg);border-radius:10px}.zoom button{position:sticky;top:0;left:0;z-index:1;margin-bottom:10px}.whole{max-width:none}.whole .cut{border-radius:10px}
 
 /* dashboard */
-.bar{position:absolute;inset-inline:0;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px var(--gut)}.bar a{display:inline-flex;align-items:center;gap:12px;min-height:44px;color:inherit;font-weight:600;text-decoration:none}.bar nav{display:flex;gap:26px}.bar nav a:hover{text-decoration:underline;text-underline-offset:5px}.bar .home{font-size:19px;font-weight:640;font-stretch:108%;letter-spacing:-.01em}
+.bar{position:absolute;inset-inline:0;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px var(--gut)}.bar a{display:inline-flex;align-items:center;gap:12px;min-height:44px;color:inherit;font-weight:600;text-decoration:none}.bar nav{display:flex;gap:26px}.bar nav a:hover{text-decoration:underline;text-underline-offset:7px}.bar nav [aria-current]{text-decoration:underline 2px;text-underline-offset:7px}.bar .home{font-size:19px;font-weight:640;font-stretch:108%;letter-spacing:-.01em}
 body:has(>.bar){--top:66px}
 .toast{position:fixed;z-index:9;left:50%;bottom:24px;translate:-50%;display:flex;gap:16px;align-items:center;width:max-content;max-width:calc(100vw - 32px);padding:13px 18px;border:1px solid var(--field2);border-radius:var(--r);background:var(--bg);font-weight:600;box-shadow:var(--high)}.toast button{min-height:38px;padding:5px 14px}
 .gap{padding:26px var(--gut) 30px;background:var(--butter)}.gap h2{display:flex;gap:12px;align-items:center;font-size:24px}.gap .mark{width:22px;height:22px;color:inherit}.gap ul{display:grid;gap:12px;margin-top:14px}.gap li{display:grid;gap:2px;max-width:90ch}.gap p{margin-top:14px}
@@ -166,7 +166,7 @@ body:has(>.bar){--top:66px}
 #automatic .stage{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#automatic .say>p{max-width:56ch;font-size:18px}
 .has{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.has legend{padding-bottom:10px;font-size:17px}.has label{position:relative;display:grid;gap:12px;justify-items:start;padding:15px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);box-shadow:var(--low);cursor:pointer;transition:background-color .15s,border-color .15s}.has label:hover{border-color:var(--field2)}.has .icon{width:26px;height:26px;color:var(--soft)}.has input{position:absolute;right:13px;top:14px;margin:0}.has label:has(:checked){background:var(--zone);border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main)}.has label:has(:checked) .icon{color:var(--main)}.has label:has(:focus-visible){outline:3px solid var(--field2);outline-offset:2px}.has input:focus-visible{outline:0}
 .about{display:grid;gap:17px;padding-top:18px;border-top:2px solid var(--pencil)}.about legend{float:left;width:100%;font-size:20px;font-weight:620}.about label:not(.tick)>span,.show .field>span{display:block;padding-bottom:6px;font-weight:600}.about details>label{display:block;padding-top:14px}
-#automatic .show{display:grid;gap:22px;grid-template-rows:auto auto auto minmax(420px,1fr)}#automatic .show>.numbers{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}#automatic .code{display:grid;grid-template-rows:auto minmax(0,1fr);height:0;min-height:100%}#automatic .code pre{overflow:auto}#automatic .way li{padding:6px 0}#automatic .way li::before{background:var(--bg)}#automatic .code{box-shadow:var(--mid)}
+#automatic .show{display:grid;gap:22px;grid-template-rows:auto auto auto minmax(420px,1fr)}#automatic .show>.numbers{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}#automatic .code{display:grid;grid-template-rows:auto minmax(0,1fr);height:0;min-height:100%}#automatic .code pre{overflow:auto}#automatic .way li{padding:6px 0}#lock{margin-top:14px}#automatic .way li::before{background:var(--bg)}#automatic .code{box-shadow:var(--mid)}
 .gets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(26px,4vw,60px)}.gets h3{display:flex;gap:11px;align-items:center;margin-bottom:9px}.gets h3 .icon{width:24px;height:24px;color:var(--main)}.price{margin-top:34px;padding-top:20px;border-top:1px solid var(--line)}.price p{max-width:78ch;color:var(--soft)}
 
 /* six groups in one row or in two rows of three, so that none stands alone */
@@ -327,7 +327,8 @@ body:has(>.bar){--top:66px}
     <div class="show">
       <div class="numbers"><label class="field"><span>Your repository on GitHub</span><input id="repository" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="my-name/my-shop"></label><label class="field"><span>Main branch</span><input id="branch" type="text" spellcheck="false" autocapitalize="off" value="main"></label></div>
       <p class="actions"><a class="button main" id="to-github" target="_blank" rel="noopener"><span data-icon="out"></span>Open it on GitHub</a><button type="button" id="copy-file"><span data-icon="copy"></span><span>Copy the file</span></button></p>
-      <div class="way"><ol id="auto-steps"></ol></div>
+      <div><div class="way"><ol id="auto-steps"></ol></div>
+      <details class="small" id="lock"><summary>Lock the merge button while a test is red</summary><p>Without a rule, GitHub only shows the red result, and everybody can still merge. This is the rule: in the repository press Settings, Rulesets, "New branch ruleset". Make it "Active", add the default branch as a target, tick "Require status checks before merging", and add <span id="checks"></span>. GitHub allows this for public repositories, and for private ones with a paid plan. <a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository" target="_blank" rel="noopener">GitHub explains it here</a>.</p></details></div>
       <figure class="code"><figcaption class="wrap" id="file-path"></figcaption><pre class="numbered" id="file-text" tabindex="0" aria-label="The file"></pre></figure>
     </div>
   </form>
@@ -335,7 +336,7 @@ body:has(>.bar){--top:66px}
     <div class="gets">
       <div><h3><span data-icon="change"></span>With every change</h3><p>The quick test runs by itself. The pull request gets one message with the grade, what is new and what is fixed. Old problems stop nothing.</p></div>
       <div><h3><span data-icon="night"></span>Every night</h3><p>The full test runs while nobody works. You get a message only when something is new, and it closes by itself when everything is repaired.</p></div>
-      <div><h3><span data-icon="release"></span>Before a release</h3><p>Start the full test on GitHub: Actions, QA Tester, Run workflow. There you can also say that everything is fine as it is.</p></div>
+      <div><h3><span data-icon="release"></span>Before a release</h3><p>Start the full test on GitHub: Actions, QA Tester, Run workflow. Or <a href="https://github.com/Monishraj50/find-prove-fix#stop-a-release" target="_blank" rel="noopener">put it in front of your release</a>, and a new critical problem stops it.</p></div>
     </div>
     <div class="price"><p>GitHub takes no money for public repositories. Everybody can read the results there, so QA Tester shows only numbers in them. Private repositories have some free minutes each month, and show everything.</p></div>
   </section>
@@ -1114,22 +1115,30 @@ ${sections.map(([id, , html]) => `<section class="band" id="${id}">${html}</sect
   /** A value for the file. Words that YAML could take for something else get quotes. */
   const safe = (v) => (/^[\w./][\w./:*@%+=~ -]*$/.test(v) && !/: |:$|^(yes|no|on|off|true|false|null)$|^[\d.]+$/i.test(v) ? v : `'${v.replace(/'/g, "''")}'`);
   const lines = (text) => String(text || '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  /** The name of a password says where it belongs, such as QA_MIA_PASSWORD. */
+  const nameFor = (who, field) => `QA_${`${who} ${field}`.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 50) || 'PASSWORD'}`;
   /** Passwords do not belong into a file that others can read. Each becomes a name, and GitHub keeps its value. Notes are left out, because a password may stand in one. secret: the words for such fields. */
   function hide(text, secret, names) {
-    return lines(text).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^(\s*fill\s+(.+?)\s+with\s+)(\S.*)$/i, (all, start, field, value) => {
-      const name = value.match(/^\$([A-Z_][A-Z0-9_]*)$/)?.[1];
-      if (name) { if (name !== 'RANDOM') names.set(name, value); return all; }
-      if (!secret.test(field)) return all;
-      if (![...names.values()].includes(value)) names.set(names.size ? `QA_PASSWORD_${names.size + 1}` : 'QA_PASSWORD', value);
-      return `${start}$${[...names].find(([, v]) => v === value)[0]}`;
-    }));
+    let who = '';
+    return lines(text).filter((l) => !/^\s*#/.test(l)).map((l) => {
+      const part = l.match(/^\s*(test|login|account):\s*(.+)$/i);
+      if (part) who = /test/i.test(part[1]) ? '' : part[2];
+      return l.replace(/^(\s*fill\s+(.+?)\s+with\s+)(\S.*)$/i, (all, start, field, value) => {
+        const given = value.match(/^\$([A-Z_][A-Z0-9_]*)$/)?.[1];
+        if (given) { if (given !== 'RANDOM') names.set(given, value); return all; }
+        if (!secret.test(field)) return all;
+        let [name] = [...names].find(([, v]) => v === value) || [];
+        if (!name) { const plain = nameFor(who, field); name = plain; for (let n = 2; names.has(name); n++) name = `${plain}_${n}`; names.set(name, value); }
+        return `${start}$${name}`;
+      });
+    });
   }
   /** Takes "https://github.com/me/shop" and the like, and returns me/shop, or ''. */
   const repository = (text) => String(text || '').trim().replace(/^(https?:\/\/)?(www\.)?github\.com\/|^git@github\.com:/i, '').match(/^([\w-]+\/[\w.-]+?)(\.git)?([/?#].*)?$/)?.[1] || '';
 
   /**
    * s: { branch, web: { build, start, address, login, journeys }, app: { build, file, phone }, code: true, live: address, stop: critical, major or never }.
-   * Returns { text, names }. names: the passwords that must be saved on GitHub.
+   * Returns { text, names, checks }. names: the passwords that must be saved on GitHub. checks: what GitHub shows at a change, one for each part.
    */
   function workflow(s, secret = /pass|secret|token|\bpin\b/i) {
     const names = new Map(), level = s.stop && s.stop !== 'critical' ? [`stop-at: ${s.stop}`] : [], minute = 11 + ((s.live || s.web?.address || '').length % 40); // most timers start at the full hour, and then GitHub is late
@@ -1170,7 +1179,7 @@ concurrency:
 jobs:
 ${jobs.join('\n')}
 `;
-    return { text, names: [...names.keys()] };
+    return { text, names: [...names.keys()], checks: [s.web && 'Website', s.app && 'Android app', s.code && 'Source code'].filter(Boolean) };
   }
   /** GitHub's own page for a new file, already filled in. An address has a limit, so a very long file must be pasted there. */
   function open(repo, branch, text) {
@@ -1598,15 +1607,17 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     const on = (id) => $(id).checked, value = (id) => $(id).value.trim(), repo = repository(value('repository')), branch = value('branch') || 'main', live = on('has-live') && value('live-address');
     all('[data-part]').forEach((e) => { e.hidden = !on(e.dataset.part); });
     $('live-box').hidden = !on('has-live');
-    const { text, names } = workflow({ branch, stop: value('level'), code: on('has-code'), live, web: on('has-web') && { build: $('web-build').value, start: value('web-start'), address: value('web-address'), login: $('web-login').value, journeys: $('web-journeys').value }, app: on('has-app') && { build: value('app-build'), file: value('app-file'), phone: on('app-phone') } }, new RegExp(known.private, 'i'));
+    const { text, names: keys, checks } = workflow({ branch, stop: value('level'), code: on('has-code'), live, web: on('has-web') && { build: $('web-build').value, start: value('web-start'), address: value('web-address'), login: $('web-login').value, journeys: $('web-journeys').value }, app: on('has-app') && { build: value('app-build'), file: value('app-file'), phone: on('app-phone') } }, new RegExp(known.private, 'i'));
     written = text;
     const some = ['has-web', 'has-app', 'has-code'].some(on) || live, link = $('to-github'), secret = `https://github.com/${repo}/settings/secrets/actions/new`, page = repo && newFile(repo, branch, text);
     $('file-path').textContent = FILE;
     html($('file-text'), some ? text.trimEnd().split('\n').map((l, i) => `<span data-n="${i + 1}">${esc(l) || ' '}</span>`).join('') : '');
     link.hidden = !repo || !some; $('copy-file').disabled = !some; $('copy-file').classList.toggle('main', !repo);
     if (repo && some) link.href = page.address;
+    $('lock').hidden = !checks.length || value('level') === 'never';
+    html($('checks'), `the ${checks.length > 1 ? 'names' : 'name'} ${names(checks.map((c) => `<b>${esc(c)}</b>`))}`);
     html($('auto-steps'), !some ? '<li><span>Choose what is in your repository.</span></li>' : [
-      ...names.map((n) => `<li><span>${repo ? `Save the password as <a href="${esc(secret)}" target="_blank" rel="noopener">a secret of the repository</a>` : 'Save the password on GitHub, under Settings, Secrets and variables, Actions,'} with the name <b class="wrap">${esc(n)}</b>. The file holds only this name.</span></li>`),
+      ...(keys.length ? [`<li><span>${keys.length > 1 ? 'Save the passwords' : 'Save the password'} ${repo ? `as <a href="${esc(secret)}" target="_blank" rel="noopener">${keys.length > 1 ? 'secrets' : 'a secret'} of the repository</a>,` : 'on GitHub, under Settings, Secrets and variables, Actions,'} with the ${keys.length > 1 ? 'names' : 'name'} ${names(keys.map((k) => `<b class="wrap">${esc(k)}</b>`))}. The file holds only ${keys.length > 1 ? 'these names' : 'this name'}.</span></li>`] : []),
       `<li><span>${!repo ? `Copy the file, and save it in your repository as <b class="wrap">${esc(FILE)}</b>.` : page.full ? 'Open it on GitHub. The file is filled in already.' : 'Copy the file, open it on GitHub, and paste it there.'}</span></li>`, '<li><span>Press "Commit changes" there. From then on, every change is tested.</span></li>'].join(''));
   }
   /** What was typed for a test here is a good start for the file as well. */
@@ -1625,6 +1636,8 @@ ${reports.length ? `<div class="head${running.length ? ' sub' : ''}"><h2>Reports
     unwatch?.(); unwatch = null;
     if ($('news').querySelector('button')) hush(); // "Undo" belongs to the page on which it was offered
     for (const p of ['start', 'run', 'report', 'automatic']) $(p).hidden = p !== part;
+    const here = { start: location.hash === '#earlier' ? '#earlier' : '#start', report: '#earlier', automatic: '#automatic' }[part];
+    for (const a of all('.bar nav a')) if (a.getAttribute('href') === here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     document.title = 'QA Tester';
     if (part !== 'start') $('to-earlier').hidden = false;
     if (part === 'start') await earlier().catch((e) => complain(e.message));

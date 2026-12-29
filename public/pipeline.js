@@ -5,22 +5,30 @@
   /** A value for the file. Words that YAML could take for something else get quotes. */
   const safe = (v) => (/^[\w./][\w./:*@%+=~ -]*$/.test(v) && !/: |:$|^(yes|no|on|off|true|false|null)$|^[\d.]+$/i.test(v) ? v : `'${v.replace(/'/g, "''")}'`);
   const lines = (text) => String(text || '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  /** The name of a password says where it belongs, such as QA_MIA_PASSWORD. */
+  const nameFor = (who, field) => `QA_${`${who} ${field}`.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 50) || 'PASSWORD'}`;
   /** Passwords do not belong into a file that others can read. Each becomes a name, and GitHub keeps its value. Notes are left out, because a password may stand in one. secret: the words for such fields. */
   function hide(text, secret, names) {
-    return lines(text).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^(\s*fill\s+(.+?)\s+with\s+)(\S.*)$/i, (all, start, field, value) => {
-      const name = value.match(/^\$([A-Z_][A-Z0-9_]*)$/)?.[1];
-      if (name) { if (name !== 'RANDOM') names.set(name, value); return all; }
-      if (!secret.test(field)) return all;
-      if (![...names.values()].includes(value)) names.set(names.size ? `QA_PASSWORD_${names.size + 1}` : 'QA_PASSWORD', value);
-      return `${start}$${[...names].find(([, v]) => v === value)[0]}`;
-    }));
+    let who = '';
+    return lines(text).filter((l) => !/^\s*#/.test(l)).map((l) => {
+      const part = l.match(/^\s*(test|login|account):\s*(.+)$/i);
+      if (part) who = /test/i.test(part[1]) ? '' : part[2];
+      return l.replace(/^(\s*fill\s+(.+?)\s+with\s+)(\S.*)$/i, (all, start, field, value) => {
+        const given = value.match(/^\$([A-Z_][A-Z0-9_]*)$/)?.[1];
+        if (given) { if (given !== 'RANDOM') names.set(given, value); return all; }
+        if (!secret.test(field)) return all;
+        let [name] = [...names].find(([, v]) => v === value) || [];
+        if (!name) { const plain = nameFor(who, field); name = plain; for (let n = 2; names.has(name); n++) name = `${plain}_${n}`; names.set(name, value); }
+        return `${start}$${name}`;
+      });
+    });
   }
   /** Takes "https://github.com/me/shop" and the like, and returns me/shop, or ''. */
   const repository = (text) => String(text || '').trim().replace(/^(https?:\/\/)?(www\.)?github\.com\/|^git@github\.com:/i, '').match(/^([\w-]+\/[\w.-]+?)(\.git)?([/?#].*)?$/)?.[1] || '';
 
   /**
    * s: { branch, web: { build, start, address, login, journeys }, app: { build, file, phone }, code: true, live: address, stop: critical, major or never }.
-   * Returns { text, names }. names: the passwords that must be saved on GitHub.
+   * Returns { text, names, checks }. names: the passwords that must be saved on GitHub. checks: what GitHub shows at a change, one for each part.
    */
   function workflow(s, secret = /pass|secret|token|\bpin\b/i) {
     const names = new Map(), level = s.stop && s.stop !== 'critical' ? [`stop-at: ${s.stop}`] : [], minute = 11 + ((s.live || s.web?.address || '').length % 40); // most timers start at the full hour, and then GitHub is late
@@ -61,7 +69,7 @@ concurrency:
 jobs:
 ${jobs.join('\n')}
 `;
-    return { text, names: [...names.keys()] };
+    return { text, names: [...names.keys()], checks: [s.web && 'Website', s.app && 'Android app', s.code && 'Source code'].filter(Boolean) };
   }
   /** GitHub's own page for a new file, already filled in. An address has a limit, so a very long file must be pasted there. */
   function open(repo, branch, text) {

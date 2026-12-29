@@ -1,4 +1,5 @@
 # The Action of this repository, tried on products with planted problems: a website, an Android app and source code.
+# GitHub often has no free Mac for a quarter of an hour, and then the whole run counts as failed. So the Mac only takes part when somebody starts this by hand.
 name: Sample products
 on:
   push:
@@ -15,25 +16,22 @@ concurrency:
   group: sample-${{ github.ref }}
 jobs:
   website:
-    name: Website on ${{ matrix.name }}
-    runs-on: ${{ matrix.on }}
-    timeout-minutes: 30
+    name: Website on ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Linux, on: ubuntu-latest, test: full }
-          - { name: Windows, on: windows-latest, test: quick }
-          - { name: Mac, on: macos-latest, test: quick }
+        system: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref_name == 'pipeline') && '["Linux", "Windows", "Mac"]' || '["Linux", "Windows"]') }}
+    runs-on: ${{ matrix.system == 'Mac' && 'macos-26-intel' || matrix.system == 'Windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: ./
         id: qa
         with:
-          name: Sample shop on ${{ matrix.name }}
+          name: Sample shop on ${{ matrix.system }}
           start: node demo-site/serve.js
           target: http://localhost:4000
-          test: ${{ matrix.test }}
+          test: ${{ matrix.system == 'Linux' && 'full' || 'quick' }}
           login: |
             login: Mia
             open /account
