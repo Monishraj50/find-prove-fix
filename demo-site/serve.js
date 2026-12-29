@@ -25,7 +25,7 @@ const PAGES = {
   '/': home,
   '/plants': page('Plants', `<h1>All plants</h1><p id="note">Loading prices…</p><ul>${PLANTS.map(([id, name]) => `<li><a href="/plants/${id}">${name}</a></li>`).join('')}<li><a href="/plants/orchid">Orchid</a></li></ul><script>fetch('/api/prices').then(r=>r.json()).then(()=>note.remove());showFilters()</script>`),
   '/care': page('Plants', `<h4>How to water your plants</h4><p style="color:#b9c4bb">Most plants like water once a week.</p><p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p><p>Written by undefined on ${new Date(0).toISOString().slice(0, 10)}</p><iframe src="about:blank"></iframe>`),
-  '/about': page('About us', `<h1>About us</h1><p>We grow plants since 1998. <a href="/team">Our team</a></p>${OLD ? '' : '<div style="width:1250px;background:#e4f1e6;padding:20px;white-space:nowrap">Summer sale: 20% off all ferns, figs and lilies. Only until Sunday, while there are plants left in our greenhouse.</div>'}<div style="height:40px;overflow:hidden;width:260px;font-size:14px">Our greenhouse is open every day from nine in the morning until six in the evening. Come and see us.</div>`),
+  '/about': page('About us', `<h1>About us</h1><p>We grow plants since 1998.</p>${OLD ? '' : '<div style="width:1250px;background:#e4f1e6;padding:20px;white-space:nowrap">Summer sale: 20% off all ferns, figs and lilies. Only until Sunday, while there are plants left in our greenhouse.</div>'}<div style="height:40px;overflow:hidden;width:260px;font-size:14px">Our greenhouse is open every day from nine in the morning until six in the evening. Come and see us.</div>`),
   '/contact': page('Contact', `<h1>Contact</h1><form action="/contact" method="post"><p>Name <input name="name"></p><p>Email <input name="mail"></p><p>Message <input name="text" id="chat"></p><button>Send</button></form><a href="mailto:hello@">Write to us</a><script>chat.addEventListener('keydown',function(e){if(e.key==='Tab'){e.preventDefault();this.value+='  '}})</script>`, { h: '<meta name="viewport" content="width=device-width, user-scalable=no">' }),
   // Works for most people. Not without a mouse, not with a double tap, and a mistake empties the fields.
   '/visit': page('Visit us', `<h1>Visit our greenhouse</h1><form action="/visit" method="post" id="visit"><p><label>Your name <input name="name"></label></p><p><label>Your email <input name="mail"></label></p><div onclick="visit.submit()" style="display:inline-block;background:#17402b;color:#fff;border-radius:6px;padding:10px 16px;cursor:pointer">Book a visit</div></form>`),
@@ -57,7 +57,6 @@ const server = http.createServer((req, res) => {
   busy++;
   const answer = () => {
     busy--;
-    if (p === '/contact') return send(500, 'Internal Server Error', 'text/plain');
     if (p === '/%') return send(500, '<pre>URIError: URI malformed\n    at decodeURIComponent (<anonymous>)\n    at open (/srv/shop/server.js:41:17)</pre>');
     if (p === '/api/offers') return send(500, 'Internal Server Error', 'text/plain');
     if (p === '/api/prices') return send(200, '<html>Please log in</html>', json);
