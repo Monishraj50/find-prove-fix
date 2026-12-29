@@ -71,7 +71,7 @@ test('without the right name and password, the report says what is missing', { t
   try {
     const [nobody, wrong, elsewhere] = await Promise.all([run(site.url, '1'), run(inside(site.url, 'mia:wrong-leaf-1'), '2'), run(inside(moved.url), '3')]);
     assert.deepEqual([nobody.opened, wrong.opened], [false, false]);
-    assert.match(problems(nobody), /^critical functional: [^\n]*The server asks for a name and a password/); assert.ok(find(nobody, /asks for a name/)[0].fix.includes(`: ${inside(site.url, 'name:password')}. `));
+    assert.equal(problems(nobody), `critical functional: Site refuses the test browser | HTTP 401. The server ${site.url.slice(7)} asks for a name and a password (${site.url}/)`, 'the same words in every browser'); assert.ok(find(nobody, /asks for a name/)[0].fix.includes(`: ${inside(site.url, 'name:password')}. `));
     assert.match(problems(wrong), /^critical functional: [^\n]*The server does not accept the name and the password in the address/); assert.match(find(wrong, /does not accept/)[0].fix, /%2F/);
     assert.deepEqual(holds(path.join(dir, '2'), 'wrong-leaf-1'), []);
     // The address led to another server. That one did not get the login, so it is named.

@@ -98,7 +98,12 @@ async function testPage(ctx, url, env) {
   return Object.assign(rec, { dom: undefined, issues: [issue('functional', 'critical', HANG.title, HANG.detail, HANG.fix, { did: ['Open the page'], see: HANG.see })] });
 }
 const ASKS = /^\s*(basic|digest|ntlm|negotiate)\b/im; // the server itself asks for a name and a password, and not a page of it
-const writeIt = (address) => { const u = new URL(address); return `Write both into the address: ${u.protocol}//name:password@${u.host}. The password does not appear in the report.`; };
+/** What to say then. Some browsers show the answer of such a server, others give only an error. */
+function refusal(address, door) {
+  const { protocol, host, origin } = new URL(address), sent = door?.some((d) => d.origin === origin);
+  return ['Site refuses the test browser', `HTTP 401. ${sent ? 'The server does not accept the name and the password in the address' : `The server ${host} asks for a name and a password`}`,
+    sent ? 'Check both. In a password, write / as %2F, ? as %3F and # as %23.' : `Write both into the address: ${protocol}//name:password@${host}. The password does not appear in the report.`];
+}
 async function testOpen(page, rec, url, env) {
   const on = (id) => env.on(id, url), first = !env.site, old = env.before?.get(url); // old: the same page in the first look
   const raw = listen(page, env.scripts);
@@ -106,7 +111,7 @@ async function testOpen(page, rec, url, env) {
   const stop = (title, detail, fix, proof) => { env.dead = true; rec.issues.push(issue('functional', 'critical', title, detail, fix, proof)); return rec; }, said = (e) => ({ log: [['Browser', firstLine(e)]] });
   const opened = await open(page, url).catch((e) => e);
   if (opened instanceof Error) {
-    if (first) return stop('Site cannot be opened', explain(opened), /ERR_INVALID_AUTH_CREDENTIALS/.test(opened.message) ? writeIt(url) : 'Check the address and that the site is running.', said(opened));
+    if (first) return stop(...(/ERR_INVALID_AUTH_CREDENTIALS/.test(opened.message) ? refusal(url, env.door) : ['Site cannot be opened', explain(opened), 'Check the address and that the site is running.']), said(opened));
     rec.issues.push(issue('functional', 'critical', 'Page does not open', explain(opened), 'Open the address yourself, and check the server log for this page.', said(opened)));
     return rec;
   }
@@ -128,10 +133,7 @@ async function testOpen(page, rec, url, env) {
       }
       if (rec.status < 400) return stop('This address is a file, not a page', `${rec.finalUrl} (${type.split(';')[0]})`, 'Enter the address of a web page or an API.');
     }
-    if (rec.status === 401 && ASKS.test(raw.headers['www-authenticate'])) {
-      const { origin, host } = new URL(rec.finalUrl), sent = env.door?.some((d) => d.origin === origin);
-      return stop('Site refuses the test browser', `HTTP 401. ${sent ? 'The server does not accept the name and the password in the address' : `The server ${host} asks for a name and a password`}`, sent ? 'Check both. In a password, write / as %2F, ? as %3F and # as %23.' : writeIt(rec.finalUrl), await answered(raw.main));
-    }
+    if (rec.status === 401 && ASKS.test(raw.headers['www-authenticate'])) return stop(...refusal(rec.finalUrl, env.door), await answered(raw.main));
     if (NEEDS_ACCESS.has(rec.status)) return stop('Site refuses the test browser', `HTTP ${rec.status}. The site needs a login, or it blocks automatic visitors`, 'Add login steps, or allow this computer in the firewall or bot protection of your site.', await answered(raw.main));
     if (rec.status >= 400) return stop('Start page gives an error', `HTTP ${rec.status}`, 'Check the address and the server log. If this is an API, also give the address of its description (OpenAPI).', await answered(raw.main));
     const other = siteOf(url).has(rec.finalUrl) || new URL(url).hostname.split('.').slice(-2).join() === new URL(rec.finalUrl).hostname.split('.').slice(-2).join();
