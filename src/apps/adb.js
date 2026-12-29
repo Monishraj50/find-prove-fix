@@ -12,8 +12,10 @@ function findAdb() {
   return [process.env.ADB_PATH, ...kits.map((d) => path.join(d, 'platform-tools', exe)), ...(process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, exe))].find((f) => f && fs.existsSync(f));
 }
 
+/** How a program starts. The pretend phone of the tests is a script, and Windows does not start those by itself. */
+const how = (program, args) => (/\.js$/.test(program) ? [process.execPath, [program, ...args]] : [program, args]);
 const run = (adb, args, { timeout = 60000, binary, signal } = {}) => new Promise((resolve, reject) => {
-  execFile(adb, args, { timeout: Math.round(timeout), signal, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
+  execFile(...how(adb, args), { timeout: Math.round(timeout), signal, maxBuffer: 3e8, encoding: binary ? 'buffer' : 'utf8', windowsHide: true }, (e, out, err) => {
     if (e?.name === 'AbortError') reject(new Error('Stopped'));
     else if (e?.killed) reject(Object.assign(new Error('The phone did not answer in time. Restart it, then test again'), { late: true }));
     else if (e && /device .*not found|device offline|no devices|closed$/m.test(String(err))) reject(Object.assign(new Error('The connection to the phone was lost. Check the cable, then test again'), { lost: true }));
@@ -172,4 +174,4 @@ function aim(n, bars = []) {
   return [[5, 5], [5, 8], [5, 2], [2, 5], [8, 5], [2, 8], [8, 8], [5, 9.5], [5, 0.5]].map(([x, y]) => [a + (c - a) * x / 10, b + (d - b) * y / 10]).find(([x, y]) => !above.some((o) => x >= o[0] && x <= o[2] && y >= o[1] && y <= o[3])) || null;
 }
 
-module.exports = { listPhones, pickPhone, readCrashes, crashLines, mainThread, readScreen, spoken, called, aim, tapArea, quote };
+module.exports = { how, listPhones, pickPhone, readCrashes, crashLines, mainThread, readScreen, spoken, called, aim, tapArea, quote };

@@ -17,7 +17,7 @@ const { sentence } = require('../steps');
 const { command } = require('./show');
 const { phonePictures, image, tapOn, filled, wayTo, controls, short } = require('./phone-proof');
 const { ERROR_WORDS, TECHNICAL } = require('../web/walk');
-const { pickPhone, readCrashes, crashLines, mainThread, readScreen, spoken, called, aim, tapArea, quote } = require('./adb');
+const { how, pickPhone, readCrashes, crashLines, mainThread, readScreen, spoken, called, aim, tapArea, quote } = require('./adb');
 
 const SECRET = 'Qa7391geheim'; // typed into password fields, then looked for in the phone's log
 const PERMISSION = /permissioncontroller|packageinstaller/;
@@ -838,7 +838,7 @@ async function runOnPhone(app, phone, t) {
     async function walk() {
     await fresh(who ? who.clear : !loggedIn); // every journey starts with an empty app, or logged in
     // Without a graphics chip, filming makes an emulator several times slower. A small film helps.
-    const camera = filming && spawn(phone.adb || 'adb', ['-s', phone.serial, 'shell', 'screenrecord', '--time-limit', '170', '--size', lame() ? '360x640' : '720x1280', '--bit-rate', lame() ? '1000000' : '2000000', film], { stdio: 'ignore', windowsHide: true });
+    const camera = filming && spawn(...how(phone.adb || 'adb', ['-s', phone.serial, 'shell', 'screenrecord', '--time-limit', '170', '--size', lame() ? '360x640' : '720x1280', '--bit-rate', lame() ? '1000000' : '2000000', film]), { stdio: 'ignore', windowsHide: true });
     if (camera) camera.on('error', () => {});
     const norm = (x) => x.trim().toLowerCase(), control = (n) => { for (let x = n; x; x = x.parent) if (x.tap) return x; return null; };
     /** Exact words before parts of words, and things that can be tapped before headings with the same words. Who only hears the names does not know the ids. */
