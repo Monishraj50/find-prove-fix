@@ -1,0 +1,46 @@
+# Only for one trial of the message in a pull request. It never reaches the main branch.
+# The page "Automatic" wrote it. Three things were added by hand: the login of the sample shop, the name, so that it is compared with the
+# sample shop of the main branch, and "share-report", because this repository is public.
+# Tests this product with QA Tester: every change, every night, and whenever somebody starts it by hand.
+name: QA Tester
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '32 3 * * *'
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Everything is fine as it is. Take this result as the new standard
+        type: boolean
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+concurrency:
+  group: qa-tester-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  website:
+    name: Website
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          start: node demo-site/serve.js
+          target: http://localhost:4000
+          login: |
+            login: Mia
+            open /account
+            fill User with mia
+            fill Password with $SHOP_PASSWORD
+            click Log in
+            expect text Hello mia
+          name: Sample shop on Linux
+          share-report: yes
+        env:
+          SHOP_PASSWORD: green-leaf
