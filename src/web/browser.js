@@ -15,7 +15,8 @@ async function launch(name = 'chromium') {
     throw /Executable doesn't exist/.test(e.message) ? new Error(`The browser is not installed yet. Run once: npx playwright install ${name}`) : e;
   }
   const plain = browser.newContext.bind(browser);
-  browser.newContext = async (options) => { const ctx = await plain(options); await ctx.addInitScript(placeTool); return ctx; };
+  browser.hung = []; // the addresses of pages whose script had to be stopped
+  browser.newContext = async (options) => { const ctx = await plain(options); await ctx.addInitScript(placeTool); ctx.on('page', (page) => { lookAfter(ctx, page).catch(() => {}); }); return ctx; };
   return browser;
 }
 
@@ -114,6 +115,7 @@ async function visit(ctx, url, fn, { settle = 250, timeout = 30000 } = {}) {
  * So it is tried again, each time after a longer rest.
  */
 async function reopen(page, url, options = { waitUntil: 'load', timeout: 30000 }) {
+  if (!(await responds(page, 8000))) await free(page); // a page that hangs does not make room for the next one
   for (let i = 1; ; i++) try { return await page.goto(url, options); } catch (e) {
     if (i === 5 || !/interrupted by|_ABORTED/.test(e.message)) throw e;
     await page.waitForTimeout(100 * i * i);
@@ -186,4 +188,65 @@ async function steady(page, { path: file, ...options }) {
   fs.writeFileSync(file, seen.reduce((a, b) => (b.length > a.length ? b : a)));
 }
 
-module.exports = { launch, recordMetrics, steady, guardedContext, visit, reopen, clearOverlays, NO, YES, explain, picture, repeats };
+// ---- pages that hang ----
+// When a script never comes to an end, its page answers nothing any more, and every test would wait for it forever.
+// Chrome asks people after a while whether to stop such a page. Here its script is stopped after 20 seconds without a sign of life.
+const HANG = {
+  title: 'Page stops responding', detail: 'Its script did not come to an end within 20 seconds, so it was stopped', see: 'The page does not react any more',
+  fix: 'Do the same with the developer tools open (F12), choose the tab Sources and press Pause. It stops at the line that keeps the page busy.',
+};
+const rest = (ms) => new Promise((done) => { setTimeout(done, ms).unref(); });
+/** Does an answer come in time? An error counts as one. The time passes in small steps, because a computer can have slept in between. */
+async function comes(answer, ms) {
+  const sign = answer.then(() => true, () => true);
+  for (let left = ms; left > 0; left -= 2000) if (await Promise.race([sign, rest(Math.min(left, 2000))])) return true;
+  return false;
+}
+/** Is the page alive? Playwright answers this question also while the next page is on its way and while a message window is open, so only a page that hangs stays silent. */
+const responds = (page, ms) => comes(page.title(), ms);
+/** Can the page be used? Not while the next one is on its way. */
+const there = (page, ms) => comes(page.evaluate(() => 1), ms);
+/** Why can the page not be used right now? 'page': it is busy or hangs. 'late': the next one is still on its way. Nothing, when it can. */
+async function trouble(page) { const [alive, usable] = await Promise.all([responds(page, 2000), there(page, 2000)]); return !alive ? 'page' : usable ? '' : 'late'; }
+const lines = new WeakMap(), stopped = new WeakSet(), hung = (page) => stopped.has(page); // hung: did its script have to be stopped?
+/** Stops the script of a page that hangs. Some begin again at once, and some wait for a server: then only closing the page helps. */
+async function stopScript(page) {
+  stopped.add(page);
+  const line = lines.get(page); // only Chromium has it
+  if (line) await Promise.race([line.send('Runtime.terminateExecution').catch(() => {}), rest(2000)]);
+  if (!line || !(await there(page, 2000))) await page.close().catch(() => {});
+}
+/** The same when no test expected it. browser.hung keeps the address for the report. */
+const free = async (page) => { page.context().browser()?.hung?.push(page.url()); await stopScript(page); };
+/** Looks after a page until it is closed. */
+async function lookAfter(ctx, page) {
+  lines.set(page, await ctx.newCDPSession(page).catch(() => null)); // now, because a page that hangs opens no new line
+  for (;;) {
+    await rest(4000);
+    if (page.isClosed()) return;
+    if (!(await responds(page, 20000))) await free(page);
+    else if (!(await there(page, 60000))) await page.close().catch(() => {}); // the next page never came
+  }
+}
+
+// ---- computers at their limit ----
+// Before a click, Playwright waits until the browser has drawn the control twice in the same place, and it says what was wrong: covered, switched off, moving.
+// When it says nothing more, the browser has drawn nothing. A computer at its limit does that for seconds, and it says nothing about the page.
+const undrawn = (e) => { const text = String(e.message).replace(/\x1b\[\d+m/g, ''); return /^[^\n]*Timeout/.test(text) && /waiting for element to be [\w, ]*stable\W*$/.test(text) && !/is not (enabled|visible|stable)|intercepts pointer|outside of the|detached/.test(text); };
+const STUCK = {
+  page: 'could not be used, because the page did not react in time', late: 'could not be used, because the next page was still on its way',
+  slow: 'was pressed, but the page did not react in time', next: 'was pressed, but the next page did not open in time',
+  computer: 'could not be used, because the browser drew the page too slowly. This computer may be at its limit, or the page is very heavy',
+};
+/** Does something for which the browser has to draw, such as a click. When it draws nothing, this waits until it does and tries again. When that does not help, e.stuck says why (a key of STUCK). */
+async function patiently(page, limit, job) {
+  const drawn = () => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
+  for (let n = 1; ; n++) try { return await job(); } catch (e) {
+    if (/performing (click|tap) action/.test(e.message)) e.stuck = /(click|tap) action done/.test(e.message) ? 'next' : 'slow';
+    if (!undrawn(e)) throw e;
+    e.stuck = (await trouble(page)) || (n < 4 && (await comes(page.evaluate(drawn), Math.min(20000, 4 * limit))) ? '' : 'computer');
+    if (e.stuck) throw e;
+  }
+}
+
+module.exports = { HANG, responds, there, trouble, hung, stopScript, patiently, STUCK, launch, recordMetrics, steady, guardedContext, visit, reopen, clearOverlays, NO, YES, explain, picture, repeats };

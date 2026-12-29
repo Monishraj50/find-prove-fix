@@ -34,6 +34,43 @@ test('login steps open the pages behind the login for all tests', async () => {
   has(r, /script error "Try me": secretBug/);
   has(await check(login, { only: ['functional'], patience: 2000, login: 'click Sign in now' }), /Login steps failed At "click Sign in now"/);
 });
+/** A browser that draws nothing for a while when the page writes "stop 2500" into its console. Its script goes on. That is how a computer at its limit looks. */
+async function withStops(job) {
+  const { chromium } = require('playwright'), launch = chromium.launch.bind(chromium);
+  chromium.launch = async (...a) => {
+    const browser = await launch(...a), open = browser.newContext.bind(browser);
+    browser.newContext = async (o) => {
+      const ctx = await open(o);
+      ctx.on('page', (p) => p.on('console', async (m) => {
+        const [, ms] = m.text().match(/^stop (\d+)$/) || []; if (!ms) return;
+        const cdp = await ctx.newCDPSession(p), time = (policy) => cdp.send('Emulation.setVirtualTimePolicy', { policy }).catch(() => {});
+        await time('pause'); setTimeout(time, +ms, 'advance').unref();
+      }));
+      return ctx;
+    };
+    return browser;
+  };
+  try { return await job(); } finally { delete chromium.launch; }
+}
+test('when the computer is at its limit and draws nothing for a while, the page is not blamed', async () => {
+  const stop = (ms) => `console.log('stop ${ms}')`, form = (ms) => good(`<label>User <input oninput="${stop(ms)}"></label><label><input type="checkbox" onchange="${stop(ms)}"> Terms</label><button onclick="this.after('Welcome')">Log in</button>`), flows = 'test: In\nfill User with bob\nwait 1\ncheck Terms\nwait 1\nclick Log in\nexpect text Welcome';
+  const run = (ms) => check({ '/': form(ms) }, { only: ['journeys'], patience: 1000, flows });
+  const [short, long, busy, all] = await withStops(() => Promise.all([
+    run(3500), run(60000),
+    check({ '/': good(`<label>User <input oninput="setTimeout(() => { const end = Date.now() + 7000; while (Date.now() < end); }, 100)"></label><button>Log in</button>`) }, { only: ['journeys'], patience: 1000, flows: 'test: In\nfill User with bob\nwait 1\nclick Log in' }),
+    check({ '/': good(`<button onclick="this.after('!');${stop(4000)}">One</button><p><button onclick="this.after('!')">Two</button></p>`) }, { only: ['clicking'] }),
+  ]));
+  assert.deepEqual([short.flows[0].passed, short.flows[0].error], [true, undefined], 'it waits until the browser draws again');
+  assert.equal(long.flows[0].error, '"Terms" could not be used, because the browser drew the page too slowly. This computer may be at its limit, or the page is very heavy');
+  assert.match(busy.flows[0].error, /^The page (did not react in time|does not react any more)$/); // a page whose own script is busy is something else
+  assert.equal(show(all.pages[0].issues.filter((i) => i.severity !== 'info')), ''); assert.deepEqual(all.pages[0].actions.map((a) => [a.label, a.result]), [['One', 'works'], ['Two', 'works']]);
+});
+test('a button that opens a slow page was pressed all the same', async () => {
+  const later = () => new Promise((done) => { setTimeout(done, 4000, good('<p>Welcome</p>')); });
+  const r = await check({ '/': good('<form action="/in"><button>Log in</button></form><button onclick="location.href=\'/in?x\'">More</button>'), '/in': later }, { only: ['journeys', 'clicking'], maxPages: 1, patience: 1500, flows: 'test: In\nclick Log in\nexpect text Welcome' });
+  assert.equal(r.flows[0].error, '"Log in" was pressed, but the next page did not open in time');
+  assert.deepEqual(r.pages[0].actions.filter((a) => a.label === 'More').map((a) => a.result), ['works']); assert.equal(show(r.pages[0].issues.filter((i) => i.method === 'clicking' && i.severity !== 'info')), '');
+});
 test('a journey with an unknown step is refused with its line number', () => {
   assert.throws(() => parseFlows('open /\ndance'), /line 2.*Use for example/);
 });

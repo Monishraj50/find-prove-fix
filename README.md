@@ -65,7 +65,8 @@ this. Under "How the test runs", or with `--once`, you can switch it off.
 
 **What could not be tested is said at the top.** When the phone is not ready, a browser is missing or a check breaks off, the
 report names these tests and the reason. They get no points, so a good grade never hides a gap. When Android itself crashes on
-the phone, the app is not blamed for it.
+the phone, the app is not blamed for it. When a page hangs, its script is stopped after 20 seconds. The report names the page or
+the click that did it, and everything else is tested.
 
 **"This is fine."** Some findings are wanted. Open the problem in the dashboard and press "This is fine", with a reason if you
 like. It leaves the list and no longer costs points, also in later tests. It comes back when it gets worse or turns up in

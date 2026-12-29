@@ -1,5 +1,5 @@
 // What happens when things go wrong: failing servers, lost connections, slow phones and long use.
-const { visit, clearOverlays, explain } = require('./browser');
+const { visit, clearOverlays, explain, hung, HANG } = require('./browser');
 const { readTimings, readCauses, errorProof } = require('./page-checks');
 const { caught, snap } = require('./pictures');
 const { listControls, CONTROLS } = require('./interact');
@@ -23,8 +23,8 @@ async function recovery(browser, options, p, site, book) {
       if (loseConnection) { await ctx.setOffline(true); await page.waitForTimeout(700); await ctx.setOffline(false); await page.waitForTimeout(500); }
       const r = { hit, text: await textOf(page), errors: errors.filter((e) => !known.includes(e)) };
       const { proof } = await caught(page, name ? book : null, { method: 'recovery', severity: 'major', title: name, proof: {} }); // nobody can see this state later
-      return { ...r, ...proof, stopped, stacks };
-    } catch (e) { return { hit, text: '', errors: [explain(e)], stopped, stacks }; } finally { await ctx.close(); }
+      return { ...r, ...proof, stopped, stacks, hangs: hung(page) };
+    } catch (e) { return { hit, text: '', errors: [explain(e)], stopped, stacks, hangs: hung(page) }; } finally { await ctx.close(); }
   };
   /** What was switched off, how to do it by hand, and what the page looked like. */
   const proofOf = async (r, did, see, error) => {
@@ -38,19 +38,21 @@ async function recovery(browser, options, p, site, book) {
     look('connection lost', { loseConnection: true }),
   ]);
   const down = (r) => [`Open the developer tools (F12), tab Network, and block ${new URL(r.stopped[0].split(' ')[1]).origin}${site.has(r.stopped[0].split(' ')[1]) ? new URL(r.stopped[0].split(' ')[1]).pathname : ''}`, 'Load the page again'];
+  const hangs = async (r, when, did) => { if (r.hangs && !normal.hangs) add('critical', `${HANG.title} when ${when}`, HANG.detail, HANG.fix, await proofOf(r, did, HANG.see)); return r.hangs; };
   const tried = ['connection lost'], words = normal.text.length, lost = (r) => words > 60 && r.text.length < words * 0.4;
   if (api.hit) {
     tried.push('API down');
     const says = (r) => r.text.split('\n').some((l) => SAYS_SO.test(l) && !normal.text.includes(l));
-    if (lost(api) && !says(api)) add('major', 'Page is empty when its API fails', `${api.text.length} instead of ${words} characters of text`, 'Show the page and a message such as "Could not load. Try again".', await proofOf(api, down(api), 'Most of the page is missing, and nothing says why'));
+    if (await hangs(api, 'its API fails', down(api))) { /* it cannot say anything */ } else if (lost(api) && !says(api)) add('major', 'Page is empty when its API fails', `${api.text.length} instead of ${words} characters of text`, 'Show the page and a message such as "Could not load. Try again".', await proofOf(api, down(api), 'Most of the page is missing, and nothing says why'));
     else if (api.errors.length) add('major', 'Script error when the API fails', api.errors[0], 'Handle failed requests with try and catch, and check response.ok.', await proofOf(api, down(api), 'The console shows this error', api.errors[0]));
     else if (api.text !== normal.text && !lost(api) && !says(api)) add('minor', 'Page does not say that data could not be loaded', 'Parts are missing without a message', 'Show a short message and a button to try again.', await proofOf(api, down(api), 'Parts of the page are missing, and nothing says why'));
   }
   if (others.hit) {
     tried.push('outside services down');
-    if (lost(others)) add('critical', 'Page is empty when an outside service is down', `${others.text.length} instead of ${words} characters of text`, 'Host the files the page cannot work without yourself.', await proofOf(others, down(others), 'Most of the page is missing'));
+    if (await hangs(others, 'an outside service is down', down(others))) { /* it cannot show anything */ } else if (lost(others)) add('critical', 'Page is empty when an outside service is down', `${others.text.length} instead of ${words} characters of text`, 'Host the files the page cannot work without yourself.', await proofOf(others, down(others), 'Most of the page is missing'));
     else if (others.errors.length) add('major', 'Script error when an outside service is down', others.errors[0], 'Check that the outside script is there before using it.', await proofOf(others, down(others), 'The console shows this error', others.errors[0]));
   }
+  if (await hangs(offline, 'the connection is lost', ['Switch off the connection of the computer while the page is open'])) return tried;
   if (offline.errors.length) add('minor', 'Script error when the connection is lost', offline.errors[0], 'Expect that requests can fail at any time.', await proofOf(offline, ['Switch off the connection of the computer while the page is open'], 'The console shows this error', offline.errors[0]));
   return tried;
 }

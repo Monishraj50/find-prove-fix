@@ -31,7 +31,7 @@ test('buttons that react late are all tried, and only the one without any effect
   assert.equal(show(find(r, /^clicking/)), show(find(r, /nothing visible "Nothing"/)));
 });
 test('a page is opened again with patience when another one still gets in the way', async () => {
-  const page = (...errors) => { const p = { rests: [], goto: async () => { const e = errors.shift(); if (e) throw new Error(e); return 'open'; }, waitForTimeout: async (ms) => { p.rests.push(ms); } }; return p; };
+  const page = (...errors) => { const p = { rests: [], title: async () => '', goto: async () => { const e = errors.shift(); if (e) throw new Error(e); return 'open'; }, waitForTimeout: async (ms) => { p.rests.push(ms); } }; return p; };
   const other = 'page.goto: Navigation to "http://a/" is interrupted by another navigation to "http://a/b"', soon = page(other, 'page.goto: net::ERR_ABORTED at http://a/', other), never = page(...Array(9).fill(other));
   assert.deepEqual([await reopen(soon, 'http://a/'), soon.rests], ['open', [100, 400, 900]]);
   await assert.rejects(reopen(never, 'http://a/'), /interrupted/); assert.equal(never.rests.length, 4);

@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const DEVICES = require('../devices');
-const { guardedContext, clearOverlays, steady, reopen } = require('./browser');
+const { guardedContext, clearOverlays, steady, reopen, patiently, STUCK, responds, there, trouble, stopScript, HANG } = require('./browser');
 const { onlyReads } = require('./safety');
 const { snap, inside } = require('./pictures');
 const { HIDE } = require('../settings');
@@ -189,29 +189,32 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     try { b = (await (await all.count() ? all.first().evaluateHandle(opener, undefined, { timeout: 1000 }) : page.evaluateHandle(opener, null))).asElement(); } catch { /* the page is changing */ }
     if (!b) return;
     r.actions++;
-    try { if (has('keys')) await keyPress(b, 'the menu'); else await (touch ? b.tap({ timeout: 1500 }) : b.click({ timeout: 1500 })); } catch { r.actions--; }
+    try { if (has('keys')) await keyPress(b, 'the menu'); else await patiently(page, 1500, () => (touch ? b.tap({ timeout: 1500 }) : b.click({ timeout: 1500 }))); } catch { r.actions--; }
     await page.waitForTimeout(350);
   };
   /** Looks for the thing like a person: waits, opens the menu, and then gives up. */
   const find = async (s) => {
-    const end = Date.now() + limit;
-    let opened = 0;
-    if (has('translated')) await page.waitForFunction(() => window.__qaTranslated, null, { timeout: Math.min(limit, 4000) }).catch(() => {});
+    let opened = 0, end = Date.now() + limit;
+    if (has('translated')) await page.waitForFunction(() => window.__qaTranslated, null, { timeout: Math.min(limit, 4000), polling: 100 }).catch(() => {});
     for (;;) {
       await follow();
-      const list = look(s), all = either(list), left = end - Date.now();
+      const list = look(s), all = either(list), left = end - Date.now(), seen = async () => { for (const l of list) if (await shown(l).count().catch(() => 0)) return shown(l); return null; };
+      const why = left <= 0 && (await trouble(page)), last = left <= 0 && !why && (await seen()); // nobody can look at a page that is busy
+      if (why) throw new Stuck(why === 'page' ? 'The page did not react in time' : 'The next page did not open in time');
+      if (last) return last;
       if (left <= 0) throw new Stuck(await all.count().catch(() => 0) ? (s.action === 'text' ? `The text "${s.target}" is on the page, but it cannot be seen` : `"${place(s)}" is on the page, but it cannot be seen`) : s.action === 'text' ? `The text "${s.target}" did not appear` : `"${place(s)}" was not found`);
       try { await shown(all).waitFor({ timeout: Math.min(left, slice) }); } catch (e) {
-        if (!/Timeout/.test(e.message)) { if (page.isClosed()) throw new Stuck('The page closed itself'); await page.waitForTimeout(100); } else if (odd && opened < 3) { opened++; await reveal(all); }
+        if (!/Timeout/.test(e.message)) { if (page.isClosed()) throw new Stuck('The page closed itself'); await page.waitForTimeout(100); } else if (odd && opened < 3) { opened++; const t = Date.now(); await reveal(all); end += Date.now() - t; }
         continue;
       }
-      for (const l of list) if (await shown(l).count().catch(() => 0)) return shown(l);
+      const it = await seen();
+      if (it) return it;
     }
   };
   const missed = (e, s) => {
     if (e instanceof Stuck) throw e;
     const text = String(e.message), cover = text.match(/(<[^>]{1,80}>)[^\n]*intercepts pointer events/), what = `"${place(s)}"`;
-    throw new Stuck(cover ? `${what} is covered by ${cover[1]}` : /not enabled/.test(text) ? `${what} is switched off` : /outside of the viewport/.test(text) ? `${what} lies outside the screen` : /not stable/.test(text) ? `${what} keeps moving` : /Timeout/.test(text) ? `${what} could not be used` : firstLine(e));
+    throw new Stuck(cover ? `${what} is covered by ${cover[1]}` : /not enabled/.test(text) ? `${what} is switched off` : /outside of the viewport/.test(text) ? `${what} lies outside the screen` : /not stable/.test(text) ? `${what} keeps moving` : /Timeout/.test(text) ? `${what} ${STUCK[e.stuck] || 'could not be used'}` : firstLine(e));
   };
 
   // ---- using the keyboard only ----
@@ -289,9 +292,9 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
     if (has('taps')) { await el.scrollIntoViewIfNeeded().catch(() => {}); const b = await el.boundingBox().catch(() => null); h = await el.elementHandle().catch(() => null); if (b) spot = [b.x + b.width / 2, b.y + b.height / 2]; }
     for (let i = 0; ; i++) {
       try {
-        if (!spot) await (touch ? el.tap(o) : el.click(o));
+        if (!spot) await patiently(page, o.timeout, () => (touch ? el.tap(o) : el.click(o)));
         else { // Playwright waits for the next page after a tap. An impatient person does not
-          await (touch ? el.tap({ ...o, trial: true }) : el.click({ ...o, trial: true }));
+          await patiently(page, o.timeout, () => (touch ? el.tap({ ...o, trial: true }) : el.click({ ...o, trial: true })));
           const b = await el.boundingBox(); if (b) spot = [b.x + b.width / 2, b.y + b.height / 2];
           await (touch ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
         }
@@ -468,7 +471,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
         const el = await find(s), want = s.action === 'check', box = await el.evaluate((e, q) => e.matches(q), BOX), state = box ? el : either(words(s.target).map((t) => named(page, t).and(page.locator(BOX)))).first();
         if ((await state.isChecked().catch(() => !want)) === want) break;
         r.actions++;
-        try { if (has('keys')) await keyPress(el, s.target); else if (box) await (want ? el.check() : el.uncheck()); else await el.click({ position: { x: 4, y: 4 } }); } catch (e) { missed(e, s); } // the real box is often hidden behind a drawn one
+        try { if (has('keys')) await keyPress(el, s.target); else await patiently(page, limit, () => (!box ? el.click({ position: { x: 4, y: 4 } }) : want ? el.check() : el.uncheck())); } catch (e) { missed(e, s); } // the real box is often hidden behind a drawn one
         break;
       }
       case 'click': { const el = await find(s); await measure(el, s); await press(s, i, async (time) => hit(await find(s), s, time)); break; }
@@ -482,7 +485,7 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
       }
       case 'noText': await page.waitForTimeout(300); try { await shown(either(look({ ...s, action: 'text' }))).waitFor({ state: 'detached' }); } catch { throw new Stuck(`The text "${s.target}" is still there`); } break;
       case 'url': for (const end = Date.now() + limit; !page.url().includes(s.target); await page.waitForTimeout(50)) { await follow(); if (Date.now() > end) throw new Stuck(`The address never contained "${s.line.replace(/^expect url /i, '')}"`); } break;
-      case 'title': try { await page.waitForFunction((t) => document.title.includes(t), s.target); } catch { throw new Stuck(`The title never contained "${s.target}"`); } break;
+      case 'title': try { await page.waitForFunction((t) => document.title.includes(t), s.target, { polling: 100 }); } catch { throw new Stuck(`The title never contained "${s.target}"`); } break;
     }
     if (r.renamed || r.date) {
       const raw = await page.evaluate(() => document.body.innerText).catch(() => ''), text = has('translated') ? untranslate(raw) : raw, wrong = text.match(BROKEN_NAME);
@@ -500,16 +503,18 @@ async function walk(browser, startUrl, flow, { habits = new Set(), options = {},
       const t = Date.now();
       try { await act(s, i); r.steps.push({ step: s.line, ms: Date.now() - t, ok: true }); } catch (e) {
         r.steps.push({ step: s.line, ms: Date.now() - t, ok: false });
-        Object.assign(r, { passed: false, failedAt: s.line, error: clean(e, s) });
+        Object.assign(r, { passed: false, failedAt: s.line, error: (await responds(page, 2000)) ? clean(e, s) : HANG.see });
         break;
       }
     }
     if (r.passed && leaving && !went && page.url() !== leaving.url) await backAndForth();
     await page.waitForTimeout(300);
+    if (r.passed && !(await responds(page, 5000))) throw new Stuck(HANG.see);
   } catch (e) { Object.assign(r, { passed: false, failedAt: r.steps.length ? 'the end' : `open ${startUrl}`, error: firstLine(e) }); }
   r.ms = Date.now() - began;
+  if (!r.passed && !(await responds(page, 1000))) await stopScript(page); // for the picture of the end
   r.url = page.url();
-  r.lang = await page.evaluate(() => document.documentElement.lang.slice(0, 2).toLowerCase()).catch(() => '');
+  r.lang = (await there(page, 2000)) ? await page.evaluate(() => document.documentElement.lang.slice(0, 2).toLowerCase()).catch(() => '') : '';
   const shot = `${name}.png`, stop = !r.passed && flow.steps[r.steps.length - 1], window_ = page.viewportSize();
   await steady(page, { path: path.join(shotDir, shot), timeout: 10000 }).then(() => { r.screenshot = `screenshots/${shot}`; }).catch(() => {});
   const box = stop && /^(text|click|fill|choose|check|uncheck)$/.test(stop.action) ? await either(look(stop)).first().boundingBox({ timeout: 500 }).catch(() => null) : null;

@@ -8,7 +8,7 @@ const { finish, newRun } = require('../finish');
 const { toCheck, judge } = require('../again');
 const { manualChecks } = require('../manual');
 const { issue, attempt, pool, some, number, wait, firstLine } = require('../util');
-const { launch, recordMetrics, guardedContext } = require('./browser');
+const { launch, recordMetrics, guardedContext, HANG } = require('./browser');
 const { album, takePictures } = require('./pictures');
 const { crawl, PARALLEL } = require('./crawl');
 const { checkLinks } = require('./links');
@@ -91,7 +91,14 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
     log.ready('Done');
   };
   const onSite = (list) => pages[0].issues.push(...list.map((i) => ({ ...i, site: true })));
-  const result = () => ({ pages, found, extra, options, landed, badLinks, failedCalls, chosen });
+  const result = () => {
+    // A page can also hang in the middle of a test that does not expect it.
+    for (const url of new Set(browser.hung.splice(0))) {
+      const p = pages.find((x) => [x.url, x.finalUrl].includes(url.split('#')[0])) || pages[0];
+      if (!p.issues.some((i) => i.title.startsWith(HANG.title))) p.issues.push({ ...issue('functional', 'critical', HANG.title, `In the middle of a test, at ${url}. The script was stopped after 20 seconds`, HANG.fix, { did: ['Open the page', 'Use it for a while'], see: HANG.see }), once: true });
+    }
+    return { pages, found, extra, options, landed, badLinks, failedCalls, chosen };
+  };
 
   const log = step('crawl', WEIGHT.crawl, IN_CRAWL.filter((id) => due(id)));
   let onlyFirstLogin = null;
@@ -121,7 +128,7 @@ async function look(browser, o, chosen, { shotDir, tell, again, book }) {
     found = { ...first.found, pages: seen.pages, scripts: seen.scripts };
   }
   pages = found.pages;
-  if (found.dead && !again && !o.single && /cannot be opened|gives an error/.test(pages[0].issues[0].title) && !/does not exist/.test(pages[0].issues[0].detail)) { // a server that restarts at this moment is not a broken site
+  if (found.dead && !again && !o.single && /cannot be opened|gives an error|stops responding/.test(pages[0].issues[0].title) && !/does not exist/.test(pages[0].issues[0].detail)) { // a server that restarts at this moment is not a broken site
     log('The site does not open. Trying once more in a few seconds');
     await wait(Math.min(5000, o.patience ?? 5000));
     const second = await visit(), problem = pages[0].issues[0];

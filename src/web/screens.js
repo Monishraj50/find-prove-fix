@@ -3,7 +3,7 @@ const path = require('path');
 const DEVICES = require('../devices');
 const checks = require('./page-checks');
 const { phoneLayout, tooWide } = require('./people');
-const { launch, clearOverlays, explain, picture } = require('./browser');
+const { launch, clearOverlays, explain, picture, hung, HANG } = require('./browser');
 const { caught } = require('./pictures');
 const { issue, attempt, pool, firstLine } = require('../util');
 
@@ -23,7 +23,8 @@ async function onDevices(browser, pages, names, { shotDir, options, log, worked 
         await clearOverlays(page);
         await attempt('phones', found, () => phoneLayout(page, phone, p.source), worked);
         if (key === 'mobile') await attempt('phones', found, () => checks.tapTargets(page));
-      } catch (e) { found.push(issue('phones', 'major', 'Page does not open on this screen', explain(e), '', { log: [['Browser', firstLine(e)]] })); }
+      } catch (e) { if (!hung(page)) found.push(issue('phones', 'major', 'Page does not open on this screen', explain(e), '', { log: [['Browser', firstLine(e)]] })); }
+      if (hung(page)) found.push(issue('phones', 'critical', HANG.title, HANG.detail, HANG.fix, { did: ['Open the page on this screen'], see: HANG.see }));
       p.issues.push(...found.map((i) => ({ ...i, device: name })));
       await page.close().catch(() => {});
     });
@@ -58,7 +59,8 @@ async function inBrowsers(pages, names, { shotDir, options, log, book }) {
           const before = p.dom.texts.join(' ').length;
           if (before > 40 && now.text < before * 0.3) await add('critical', `Page is empty or incomplete in ${NAMES[key]}`, `${now.text} characters of text instead of about ${before}`, 'Open the page in this browser and check its console. A feature it does not support often stops the whole script.', { log: [['Errors in this browser', errors.slice(0, 5).join('\n')]] });
           if (now.wide > 20) { const who = await tooWide(page).catch(() => []); await add('minor', `Page scrolls sideways in ${NAMES[key]}`, `${now.wide} pixels`, 'Compare the screenshots of this page.', { log: [['Too wide', who.map(([name]) => name).join('\n')]] }, who.map(([, place]) => place)); }
-        } catch (e) { await add('major', `Page does not open in ${NAMES[key]}`, explain(e), '', { log: [['Browser', firstLine(e)]] }); }
+        } catch (e) { if (!hung(page)) await add('major', `Page does not open in ${NAMES[key]}`, explain(e), '', { log: [['Browser', firstLine(e)]] }); }
+        if (hung(page)) await add('critical', `${HANG.title} in ${NAMES[key]}`, HANG.detail, HANG.fix, { did: ['Open the page in this browser'], see: HANG.see });
         // Every browser words the same error differently, so pages that also fail in Chrome are not reported again.
         const [fresh] = errors.filter((e) => !known.includes(e));
         if (errors.length > known.length && fresh) await add('major', `Script error only in ${NAMES[key]}`, fresh, 'Check that this browser supports the feature named here, and add a fallback.', await checks.errorProof(fresh, stacks.get(fresh), p.code));

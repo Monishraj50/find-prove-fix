@@ -1,7 +1,7 @@
 // Uses pages like a curious visitor: clicks controls, tries forms, and does random things.
 // Nothing is changed on the server: guardedContext (browser.js) stops every request that could write.
 const { RISKY_LABEL } = require('./safety');
-const { clearOverlays, reopen } = require('./browser');
+const { clearOverlays, reopen, patiently, STUCK, responds, stopScript, HANG } = require('./browser');
 const { caught } = require('./pictures');
 const { errorProof } = require('./page-checks');
 const { answered } = require('../proof');
@@ -56,17 +56,22 @@ async function explore({ ctx, blocked, book }, p, tried, max = 40) {
     if (!now) { await openPage(); now = await find(c); }
     if (!now) return;
     const el = page.locator(CONTROLS).nth(now.index), before = await state(now.index), writes = blocked(page), handle = await el.elementHandle().catch(() => null), did = [c.kind === 'select' ? `Choose the last entry of "${label}"` : `Click "${label}"`];
+    const hangs = async () => { changed = true; await stopScript(page); await add('critical', HANG.title, `After a click on "${label}"`, HANG.fix, { did, see: HANG.see }, [handle]); note('the page hangs'); };
     seen.reset();
     try {
-      if (c.kind === 'select') { if (c.options < 2) return; await el.selectOption({ index: c.options - 1 }, { timeout: 2500 }); } else await el.click({ timeout: 2500 });
+      if (c.kind === 'select') { if (c.options < 2) return; await el.selectOption({ index: c.options - 1 }, { timeout: 2500 }); } else await patiently(page, 2500, () => el.click({ timeout: 2500 }));
     } catch (e) {
+      if (/^(next|slow|page)$/.test(e.stuck) && !(await responds(page, 7500))) return hangs();
+      if (/^(next|slow)$/.test(e.stuck)) { changed = true; return note('works'); } // slowly, and other tests look at that
+      if (/^(computer|late)$/.test(e.stuck)) { changed = true; return note(STUCK[e.stuck]); }
       const cover = String(e.message).match(/(<[^>]{1,80}>)[^\n]*intercepts pointer events/);
       if (cover) await add('major', 'Control cannot be clicked', `"${label}" is covered by ${cover[1]}`, 'Move or close the element on top of it, or give it pointer-events: none.', { did, see: 'Nothing happens, because something else lies on top of it', log: [['On top of it', cover[1]]] }, [handle]);
-      else await add('minor', 'Control does not react to a click', `"${label}" keeps moving, or is outside the screen`, 'Try the control by hand on this page.', { did }, [handle]);
+      else await add('minor', 'Control does not react to a click', `"${label}" ${e.stuck ? STUCK.page : 'keeps moving, or is outside the screen'}`, 'Try the control by hand on this page.', { did }, [handle]);
       return note('cannot be clicked');
     }
     for (const ms of [400, 800]) { // a page that has shown nothing at all gets a little more time
       await page.waitForTimeout(ms);
+      if (!(await responds(page, 10000))) return hangs();
       changed = (await state(now.index)) !== before;
       if (changed || seen.activity || seen.errors.length || blocked(page) > writes) break;
     }
@@ -134,8 +139,10 @@ async function tryForms({ ctx, blocked, book }, p, tried) {
       }
       const writes = blocked(page);
       seen.reset();
-      await form.locator('button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]').first().click({ timeout: 2500 });
-      await page.waitForTimeout(600);
+      const fault = await patiently(page, 2500, () => form.locator('button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]').first().click({ timeout: 2500 })).then(() => null, (e) => e);
+      if (!fault) await page.waitForTimeout(600);
+      if (!(await responds(page, 10000))) throw Object.assign(new Error(HANG.see), { hangs: true });
+      if (fault) throw fault;
       return blocked(page) > writes;
     };
     try {
@@ -155,7 +162,9 @@ async function tryForms({ ctx, blocked, book }, p, tried) {
         const mail = f.fields.find((x) => isMail(x) && !/^hidden$/.test(x.type));
         if (mail && (await submit(sample))) add('minor', 'Form accepts a wrong email address', `"not-an-email" was accepted in form ${name}`, 'Use <input type="email">, and check the address on the server too.', { at: [mail.at], type: f.fields.filter((x) => x.at && /^(text|email|password|tel|url|number|search|textarea)$/.test(x.type)).map((x) => [x.at, sample(x)]), did: [`Type "not-an-email" into ${field(mail)} and something into the other fields`, press], see: stopped });
       }
-    } catch { /* the form is hidden or changes while loading: clicking reports controls that do not work */ }
+    } catch (e) { // otherwise the form is hidden or changes while loading: clicking reports controls that do not work
+      if (e.hangs) { await stopScript(page); await now('critical', HANG.title, `After form ${name} was sent`, HANG.fix, { did: ['Fill in the form', press], see: HANG.see }); }
+    }
     await page.close().catch(() => {});
   }
   return count;
@@ -185,7 +194,7 @@ async function monkey({ ctx, blocked, book }, p, { seed, actions = 60 }) {
   const add = (sev, title, detail, fix, proof) => p.issues.push(issue('monkey', sev, title, detail, fix, proof)), steps = () => ({ did: before.slice(-6).map(asSteps), log: [['Seed', `${seed}. The same seed repeats the same actions`]] });
   try {
     await openPage();
-    for (; did < actions && !seen.crashed; did++) {
+    for (const end = Date.now() + 120000; did < actions && !seen.crashed && Date.now() < end; did++) { // two minutes are enough, also when a server is very slow
       // Always three numbers for one action. Otherwise a page that reacts a little later would change everything after it.
       const [r, a, b] = [random(), random(), random()], of = (list) => list[Math.floor(a * list.length)], writes = blocked(page);
       if (r < 0.55) {
@@ -200,8 +209,8 @@ async function monkey({ ctx, blocked, book }, p, { seed, actions = 60 }) {
       else { last = `key ${of(KEYS)}`; await page.keyboard.press(of(KEYS)); }
       before.push(last);
       const state = page.evaluate(async () => { await new Promise((done) => setTimeout(done, 60)); return document.body?.innerText.trim() || document.querySelector('img,canvas,video') ? 'ok' : 'empty'; }).catch(() => 'leaving');
-      const alive = await Promise.race([state, page.waitForTimeout(6000).then(() => 'frozen')]);
-      if (alive === 'frozen') { add('critical', 'Page stops responding', `After ${last} (action ${did + 1}, seed ${seed})`, 'Look for an endless loop in the script behind this action.', { ...steps(), see: 'The page does not react any more' }); break; }
+      const alive = await Promise.race([state, page.waitForTimeout(6000).then(() => 'late')]);
+      if (alive === 'late' && !(await responds(page, 2000))) { if (![...(p.first?.issues || []), ...p.issues].some((i) => i.method === 'clicking' && i.title === HANG.title)) add('critical', HANG.title, `After ${last} (action ${did + 1}, seed ${seed})`, HANG.fix, { ...steps(), see: HANG.see }); break; }
       const stopped = blocked(page) > writes, errors = seen.errors.slice(read, gone); // errors may come from our own safety stop
       if (!stopped) for (const e of errors) if (!(p.known || []).includes(e) && !found.has(e)) found.set(e, [`after ${last}`, await errorIn(e)]);
       if (alive === 'empty' && !stopped && !leaving && !found.has('The page became empty')) found.set('The page became empty', [`after ${last}`, await caught(page, book, { ...looks, proof: { ...steps(), see: 'Nothing is visible any more' } })]);
