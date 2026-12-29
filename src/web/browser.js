@@ -46,7 +46,7 @@ function recordMetrics() {
   watch('largest-contentful-paint', (e) => { q.lcp = Math.round(e.startTime); q.main = e.element; });
   watch('long-animation-frame', (e) => { for (const s of e.scripts) if (s.duration >= 30) q.busy.push([Math.round(s.duration), [s.sourceURL || s.invoker, s.sourceFunctionName].filter(Boolean).join(', function ')]); });
   watch('longtask', (e) => { q.tbt += Math.max(0, Math.round(e.duration - 50)); });
-  watch('event', (e) => { if (e.interactionId) q.slowest = Math.max(q.slowest, e.duration); }, { durationThreshold: 40 });
+  watch('event', (e) => { if (e.interactionId && e.duration < performance.now()) q.slowest = Math.max(q.slowest, e.duration); }, { durationThreshold: 40 }); // longer than the page is open: the browser has mixed up its clocks
   watch('layout-shift', (e) => { // Google's rule: the worst burst of shifts counts, not the total
     if (e.hadRecentInput) return;
     if (e.startTime - last > 1000 || e.startTime - start > 5000) { start = e.startTime; sum = 0; }
@@ -248,5 +248,13 @@ async function patiently(page, limit, job) {
     if (e.stuck) throw e;
   }
 }
+/** Is this computer at its limit now? It is when even an empty page is drawn slowly. Then a slow reaction says nothing about the page that was tested. */
+async function atItsLimit(ctx) {
+  const page = await ctx.newPage(), draw = () => new Promise((done) => { const begin = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now() - begin))); });
+  try {
+    const best = (async () => { let least = Infinity; for (let i = 0; i < 4 && least > 100; i++) least = Math.min(least, await page.evaluate(draw)); return least; })();
+    return !(await comes(best, 10000)) || (await best) > 100; // two frames need 33 milliseconds
+  } catch { return true; } finally { await page.close().catch(() => {}); }
+}
 
-module.exports = { HANG, responds, there, trouble, hung, stopScript, patiently, STUCK, launch, recordMetrics, steady, guardedContext, visit, reopen, clearOverlays, NO, YES, explain, picture, repeats };
+module.exports = { HANG, atItsLimit, responds, there, trouble, hung, stopScript, patiently, STUCK, launch, recordMetrics, steady, guardedContext, visit, reopen, clearOverlays, NO, YES, explain, picture, repeats };

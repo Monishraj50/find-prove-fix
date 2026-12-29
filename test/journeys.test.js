@@ -65,6 +65,15 @@ test('when the computer is at its limit and draws nothing for a while, the page 
   assert.match(busy.flows[0].error, /^The page (did not react in time|does not react any more)$/); // a page whose own script is busy is something else
   assert.equal(show(all.pages[0].issues.filter((i) => i.severity !== 'info')), ''); assert.deepEqual(all.pages[0].actions.map((a) => [a.label, a.result]), [['One', 'works'], ['Two', 'works']]);
 });
+test('a slow reaction to a click is blamed on the page only when the computer draws an empty page quickly', async () => {
+  const run = () => check({ '/': good(`<button onclick="const end = Date.now() + 1200; while (Date.now() < end); this.after('!')">Show</button>`) }, { only: ['clicking', 'speed'] }), of = (r, title) => r.pages[0].issues.filter((i) => title.test(i.title)).map((i) => i.severity);
+  const { chromium } = require('playwright'), launch = chromium.launch.bind(chromium), usual = await run();
+  chromium.launch = async (...a) => { const browser = await launch(...a), open = browser.newContext.bind(browser); browser.newContext = async (o) => { const ctx = await open(o); await ctx.addInitScript(() => { const draw = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 200); }); return ctx; }; return browser; };
+  try {
+    const slow = await run();
+    assert.deepEqual([usual, slow].map((r) => [of(r, /^Slow reaction to a click/), of(r, /^Reactions to clicks could not be timed/)]), [[['major'], []], [[], ['info']]]);
+  } finally { delete chromium.launch; }
+});
 test('a button that opens a slow page was pressed all the same', async () => {
   const later = () => new Promise((done) => { setTimeout(done, 4000, good('<p>Welcome</p>')); });
   const r = await check({ '/': good('<form action="/in"><button>Log in</button></form><button onclick="location.href=\'/in?x\'">More</button>'), '/in': later }, { only: ['journeys', 'clicking'], maxPages: 1, patience: 1500, flows: 'test: In\nclick Log in\nexpect text Welcome' });
