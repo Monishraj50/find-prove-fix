@@ -1,0 +1,51 @@
+# Tests this product with QA Tester: every change, every night, and whenever somebody starts it by hand.
+name: QA Tester
+on:
+  pull_request:
+  push:
+    branches: [try-file]
+  schedule:
+    - cron: '32 3 * * *'
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Everything is fine as it is. Take this result as the new standard
+        type: boolean
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+concurrency:
+  group: qa-tester-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  website:
+    name: Website
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          start: node demo-site/serve.js
+          target: http://localhost:4000
+  app:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          target: test/apps/shop-*.apk
+          phone: yes
+  code:
+    name: Source code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Monishraj50/find-prove-fix@main
+        with:
+          target: .
